@@ -1091,7 +1091,7 @@ step "compart stands on its own"
 # files (see harnesses/README). history/ is exempt: it's the design
 # notes from when compart was part of that project, as written.
 # The pattern is split, so it doesn't match itself.
-if grep -r -n -I --exclude-dir=history -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-desktop|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
+if grep -r -n -I --exclude-dir=.git --exclude-dir=history -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-desktop|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
   cat "$tmp/outside" >&2
   failed "these lines are about one site, not compart"
 fi

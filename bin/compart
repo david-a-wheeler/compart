@@ -32,17 +32,17 @@
 # policy/; see compartments.md, "Workspace policy") lets its agents do
 # beyond the shared defaults; "compart policy add FILE VALUE",
 # "compart policy remove FILE VALUE", and "compart policy set approvals
-# ask|none" change it. Changes take effect at the next launch. No agent
+# ask|none" (or network broad|narrow) change it. Changes take effect at the next launch. No agent
 # can do this from inside a compartment, which can't see the dossier.
 #
 # The sandbox policy every harness shares (files and network) is nono's
 # "default" profile (profiles/default.json), which install.sh installs
-# and every nono pack extends. Outside ~/sensitive, we also add
-# compart-broad (GET and HEAD to the whole web). To allow one more host
-# for one run, set NONO_ALLOW_DOMAIN, e.g.,
-# NONO_ALLOW_DOMAIN=docs.example.org compart claude; that matters only
-# under ~/sensitive, since elsewhere compart-broad's GET-only rules
-# still apply to it.
+# and every nono pack extends. When the workspace's policy says its
+# network is broad, we also add compart-broad (GET and HEAD to the
+# whole web). To allow one more host for one run, set
+# NONO_ALLOW_DOMAIN, e.g., NONO_ALLOW_DOMAIN=docs.example.org compart
+# claude; that matters only when it's narrow, since otherwise
+# compart-broad's GET-only rules still apply to it.
 
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
@@ -60,6 +60,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
+       compart policy set network broad|narrow
 
 Run an AI harness, or a command, in this workspace's compartment.
 
@@ -174,15 +175,18 @@ env_lines() {
   done
 }
 
-# approvals FILE: print "ask" (the default) or "none", the one word
-# FILE may hold.
-approvals() {
-  ap_value="$(policy_lines "$1")"
-  case "$ap_value" in
-    '') echo ask ;;
-    ask | none) echo "$ap_value" ;;
-    *) die "policy/${1##*/}: give one line, ask or none." ;;
-  esac
+# choice FILE DEFAULT WORD...: print the one WORD that FILE holds, or
+# DEFAULT if it holds none (or doesn't exist).
+choice() {
+  ch_file="$1"
+  ch_default="$2"
+  shift 2
+  ch_value="$(policy_lines "$ch_file")"
+  [ -n "$ch_value" ] || { echo "$ch_default"; return; }
+  for ch_word; do
+    [ "$ch_value" != "$ch_word" ] || { echo "$ch_value"; return; }
+  done
+  die "policy/${ch_file##*/}: give one line: $*."
 }
 
 # compart-loopback (profiles/compart-loopback.json) also opens port 0
@@ -213,7 +217,7 @@ check_forward() {
 
 # read_policy DIR: read and check the policy in DIR (the dossier's
 # policy/, or a changed copy of it), setting $local_ports,
-# $expose_ports, $forward_ports, $env_lines, $approvals, and
+# $expose_ports, $forward_ports, $env_lines, $approvals, $network, and
 # $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
 # why) if any of that fails, but still runs every check it can.
 read_policy() {
@@ -225,7 +229,9 @@ read_policy() {
     check_forward policy/forward-ports "$p" || rp_ok=false
   done
   env_lines="$(env_lines "$1/env")" || rp_ok=false
-  approvals="$(approvals "$1/approvals")" || rp_ok=false
+  # Missing, each is the safer choice.
+  approvals="$(choice "$1/approvals" ask ask none)" || rp_ok=false
+  network="$(choice "$1/network" narrow broad narrow)" || rp_ok=false
   nono_extra=""
   if [ -e "$1/nono-profile.json" ]; then
     if nono profile show "$1/nono-profile.json" --format manifest > /dev/null 2>&1; then
@@ -313,7 +319,7 @@ policy_append() {
 policy_show() {
   ps_dir="$dossier/policy"
   echo "Policy for $("$bin/compart-workspace" root), in $ps_dir:"
-  printf '  %-18s %s\n' approvals "$approvals"
+  printf '  %-18s %s\n' approvals "$approvals" network "$network"
   for ps_f in local-ports expose-ports forward-ports; do
     ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
     ps_list="${ps_list% }"
@@ -338,6 +344,7 @@ policy_usage() {
 Usage: compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
+       compart policy set network broad|narrow
        compart policy help
 
 Show or change this workspace's policy: what its agents may do beyond
@@ -350,7 +357,10 @@ agent can see. Changes take effect at the next launch.
                   remove VALUE from FILE (for env, VALUE is NAME)
   set approvals ask|none
                   "none" turns off each harness's approval prompts
-                  ("YOLO"); refused under ~/sensitive
+                  ("YOLO")
+  set network broad|narrow
+                  "broad" lets agents GET any site; "narrow", only the
+                  allowlist
 
   FILE            VALUE
   local-ports     a port agents may serve on, on their own loopback
@@ -393,10 +403,8 @@ policy_cmd() {
     return
   fi
   case "$1 $2" in
-    "set approvals")
-      case "$3" in ask | none) ;; *) die "approvals must be ask or none, not $3." ;; esac
-      ;;
-    "set "*) die "only approvals can be set (to ask or none)." ;;
+    "set approvals" | "set network") ;;
+    "set "*) die "only approvals and network can be set." ;;
     *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
     "add env") check_env "$2" "$3" ;;
     "remove env") check_env "$2" "$3=x" ;;
@@ -412,7 +420,7 @@ policy_cmd() {
   pc_file="$pc_new/$2"
   [ -e "$pc_file" ] || : > "$pc_file"
   case "$1 $2" in
-    "set approvals") policy_drop "$pc_file" any "" ;;
+    "set "*) policy_drop "$pc_file" any "" ;;
     "add env") policy_drop "$pc_file" name "${3%%=*}" ;;
     "remove env") policy_drop "$pc_file" name "$3" ;;
     "remove "*) policy_drop "$pc_file" line "$3" ;;
@@ -424,9 +432,10 @@ policy_cmd() {
   fi
   read_policy "$pc_new" || die "not changing $2 (see above)."
   mv "$pc_file" "$pc_dir/$2"
-  case "$1 $3" in
-    "set none") say "approvals is now none: from the next launch, agents here act without asking you." ;;
-    "set ask") say "approvals is now ask: from the next launch, agents here ask you as usual." ;;
+  case "$1 $2 $3" in
+    "set approvals none") say "approvals is now none: from the next launch, agents here act without asking you." ;;
+    "set network broad") say "network is now broad: from the next launch, agents here may GET any site." ;;
+    "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
     "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
     *) say "removed $3 from $2; that takes effect at the next launch." ;;
   esac
@@ -468,18 +477,11 @@ launch_checks false || exit 1
 # After the git check, so we run git only on settings you approved.
 "$bin/compart-snapshot" take ||
   die "not starting without a snapshot of the workspace (see above)."
-# Most work isn't sensitive, so we add compart-broad (GET and HEAD to
-# the whole web), except under ~/sensitive (by real path), where only
-# the narrow allowlist in nono's "default" profile applies, and agents
-# must ask you before they act: there, a person's judgment is the point
-# (see compartments.md, "Workspace policy").
-broad=compart-broad
-sensitive="$(cd "$HOME/sensitive" 2> /dev/null && pwd -P)" || sensitive=""
-case "$(pwd -P)/" in
-  "${sensitive:-/nonexistent}"/*) broad="" ;;
-esac
-[ "$approvals" = ask ] || [ -n "$broad" ] ||
-  die "policy/approvals says none, but this workspace is under ~/sensitive, where agents must ask; set it to ask (compart policy set approvals ask)."
+# With policy/network broad, we add compart-broad (GET and HEAD to the
+# whole web); narrow, only the allowlist in nono's "default" profile
+# applies.
+broad=""
+[ "$network" = narrow ] || broad=compart-broad
 # Whether policy/approvals says "none": then the harness turns off its
 # own approval prompts, if it has any.
 yolo=false

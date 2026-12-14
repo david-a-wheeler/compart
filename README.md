@@ -16,7 +16,7 @@ compart check           # before you run git after a session you didn't watch
 An agent in a compartment can read and write its workspace, read
 public programs and data (e.g., your installed tools and their
 documentation), and reach the web as the network policy allows
-(outside `~/sensitive`, GET and HEAD to any site, plus its model
+(unless its policy says otherwise, GET and HEAD to any site, plus its model
 provider). It can't read another project's files or state, reach the
 machine's local services, see your other processes or terminals, or
 get your SSH agent or tokens. `compartments.md` says exactly what it

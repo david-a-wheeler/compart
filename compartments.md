@@ -30,8 +30,9 @@ An agent in a compartment **can**:
   `settings.json`, skills, and plugins, and pi's setup in `~/.pi`), so it
   applies everywhere.
 - Reach the web through nono's proxy, as the network policy allows:
-  outside `~/sensitive`, GET and HEAD to any site plus the harness's
-  own hosts (e.g., Claude's API); under `~/sensitive`, only the narrow
+  with the workspace's `network` policy broad, GET and HEAD to any site
+  plus the harness's own hosts (e.g., Claude's API); narrow, only the
+  narrow
   allowlist.
 - Reach sites by name: nono's proxy looks them up, through the VM's
   resolver.
@@ -71,8 +72,10 @@ An agent in a compartment **can't**:
   session bus, systemd's, and your SSH and GPG agents): it has its own
   empty `/run`, with only the sockets `compartment-paths` lists (e.g.,
   speech-dispatcher).
-- See other workspaces: `~/projects` and `~/sensitive` are empty but
-  for its own workspace and its dossier's `inbox/` and `outbox/`.
+- See other workspaces, or other dossiers: they aren't in its view at
+  all, which has only its own workspace, and its dossier's `inbox/`,
+  `outbox/`, and `logs/` (for nono, which grants the agent none of
+  `logs/`).
 - Read or leave kernel keys for another compartment: it has its own
   session keyring, and its `/proc/keys` is empty.
 - Use a fixed loopback port below 32768 or above 60999 that you
@@ -104,8 +107,8 @@ What a compartment does **not** protect against:
   so an agent can use your login through nono's proxy while it runs,
   but can't take it elsewhere.
 - Broad GET to the web is a way to send data out (e.g., in a URL's
-  query string). That's a policy choice for workspaces outside
-  `~/sensitive`; put a workspace under `~/sensitive` when that matters.
+  query string). That's each workspace's policy choice: set its
+  `network` to narrow when that matters (see "Workspace policy").
 - An agent's own servers on fixed ports below 32768 (e.g., Rails's
   3000) need those ports listed in `local-ports` (see "Ports").
 - Git runs commands named in a repository's local files, so an agent
@@ -479,7 +482,10 @@ that the agent controls everything that server sends you:
 
 Each workspace's dossier has a `policy/` directory: what you let its
 agents do beyond the shared defaults. By default it lets them do
-nothing extra. Only you can change it, from outside every compartment;
+nothing extra but GET from the whole web (`network`), except under
+`~/sensitive`, where a new workspace's `network` is narrow. Where a
+workspace is only sets these starting points; after that, its policy
+is what counts, and `compart` shows it to you when it makes a dossier. Only you can change it, from outside every compartment;
 agents can't see it, so no agent can grant itself anything. That makes
 it the place to poke a hole for one workspace when you need to, and
 only there.
@@ -493,6 +499,7 @@ compart policy add forward-ports 5432       # add a port to a port list
 compart policy add env PGHOST=127.0.0.1     # set a variable (replaces its old value)
 compart policy remove env PGHOST            # remove a port, or a variable by name
 compart policy set approvals none           # "YOLO" here; "ask" undoes it
+compart policy set network narrow           # only the allowlist; "broad" undoes it
 compart policy help                         # explain these
 ```
 
@@ -510,10 +517,15 @@ keeps what it started with.
 | `forward-ports` | port numbers | connect to these services on the VM, at `127.0.0.1:PORT` |
 | `env` | `NAME=VALUE` lines | have these environment variables |
 | `approvals` | `ask` or `none` | act without asking you first, with `none` |
+| `network` | `broad` or `narrow` | GET and HEAD any site, with `broad`; with `narrow`, reach only the allowlist |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
 In each file but `nono-profile.json`, blank lines and lines starting
-with `#` don't count.
+with `#` don't count. A missing `approvals` means `ask`, and a missing
+`network` means `narrow`, the safer choices; `compart-workspace
+prepare` (which every launch runs) adds a missing file, from
+`lib/policy/`, or under `~/sensitive`, `lib/policy-sensitive/` where it
+has a stricter one, and says so.
 
 #### forward-ports: reaching a service on the VM
 
@@ -609,8 +621,8 @@ the git check still work. What you lose is a person seeing each step
 first. So, unasked, an agent can change the workspace (snapshots undo
 changes to tracked files), send data out through broad GET, and use
 every hole this policy pokes, e.g., change the data behind a
-`forward-ports` service. `compart` refuses `none` under `~/sensitive`,
-where a person's judgment is the point. An agent can't change this
+`forward-ports` service. Where a person's judgment is the point, keep
+`ask` (and probably a narrow `network`). An agent can't change this
 setting, since it can't see `policy/`.
 
 #### nono-profile.json: anything else nono can grant
@@ -865,7 +877,8 @@ harness's `nono run` command, adding:
 
 - `--extends compart-loopback` always (port 0 and the ephemeral range;
   see "Ports").
-- `--extends compart-broad` outside `~/sensitive` (broad GET and HEAD).
+- `--extends compart-broad` when the policy's `network` is broad (GET
+  and HEAD to any site).
 - `--log-file` in the dossier's `logs/`, outside every sandbox grant.
 - `--read DOSSIER/inbox`, `--read DOSSIER/outbox` plus `--write
   DOSSIER/outbox` (nono merges them into read-write; nono splits

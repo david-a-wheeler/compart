@@ -188,16 +188,35 @@ chmod 700 "$dossier"
 for d in state logs policy git inbox outbox; do
   [ -d "$dossier/$d" ] || mkdir -m 700 "$dossier/$d"
 done
-# Each policy file (lib/policy/), only if missing, so your edits stay.
+# policy_values FILE: print FILE's settings on one line.
+policy_values() {
+  pv_values="$(grep -v -e '^#' -e '^$' "$1" | tr '\n' ' ')" || :
+  pv_values="${pv_values% }"
+  printf '%s\n' "${pv_values:-(none)}"
+}
+# Each policy file, only if missing, so your edits stay: lib/policy/'s,
+# or under ~/sensitive, lib/policy-sensitive/'s stricter one, if it has
+# one. That's just a starting point: you change it with compart policy.
+sensitive="$(cd "$home/sensitive" 2> /dev/null && pwd -P)" || sensitive=""
 for f in "$lib"/policy/*; do
-  [ -e "$dossier/policy/${f##*/}" ] || cp "$f" "$dossier/policy/"
+  name="${f##*/}"
+  [ ! -e "$dossier/policy/$name" ] || continue
+  if [ -n "$sensitive" ] && under "$root" "$sensitive" && [ -e "$lib/policy-sensitive/$name" ]; then
+    f="$lib/policy-sensitive/$name"
+  fi
+  cp "$f" "$dossier/policy/"
+  "$new" || say "added policy/$name to $dossier: $(policy_values "$f")"
 done
 
 # DOSSIER/workspace records the workspace it's for, so we notice a
 # dossier moved by hand.
 recorded="$(recorded "$dossier")"
 if "$new"; then
-  say "created $dossier for this workspace. If you moved $root here from elsewhere without compart move, move its old dossier here instead (see compart-workspace orphans)."
+  say "created $dossier for this workspace, with this policy (change it with compart policy, outside any compartment):"
+  for f in "$dossier"/policy/*; do
+    printf '  %-14s %s\n' "${f##*/}" "$(policy_values "$f")" >&2
+  done
+  say "If you moved $root here from elsewhere without compart move, move its old dossier here instead (see compart-workspace orphans)."
 elif [ "$recorded" != "$root" ]; then
   say "$dossier was for ${recorded:-an unrecorded path}; it's now for $root (you moved them together, I assume)."
 fi

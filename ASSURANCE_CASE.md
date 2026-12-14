@@ -40,8 +40,8 @@ harness, e.g., Claude Code, and everything it runs):
 - **R4. Network containment.** An agent can't reach the machine's local
   services, except the ports you or its harness forward to it, and
   reaches other machines only through nono's proxy, as the network
-  policy allows: outside `~/sensitive`, GET and HEAD to any site;
-  under it, a narrow allowlist; and either way, its model provider and
+  policy allows: with the workspace's `network` policy broad, GET and
+  HEAD to any site; narrow, a narrow allowlist; and either way, its model provider and
   the few writes the policy names (`profiles/README.md`).
 - **R5. Separation from your session.** An agent can't reach your
   desktop (other windows, input, or what's on your clipboard), your
@@ -60,7 +60,8 @@ What compart deliberately doesn't promise (see section 9 for why):
 
 - Keeping an agent from damaging its own workspace (beyond R7's
   snapshots), or from misusing what its policy grants.
-- Keeping data the agent can read from leaving outside `~/sensitive`.
+- Keeping data the agent can read from leaving, when its workspace's
+  network is broad.
 - Availability: CPU, memory, disk, or model quotas.
 
 ## 2. Threat model
@@ -130,7 +131,8 @@ writes to your terminal, and text it copies out of its display.
   compart's components (section 3) is in scope, in that compart's
   design should limit what it can do, but its fix belongs upstream.
 - An agent misusing what it's legitimately granted: its workspace, its
-  model provider, GET requests to the web outside `~/sensitive`, and
+  model provider, GET requests to the web when its network is broad,
+  and
   ports you forward to it.
 - Denial of service against the machine.
 - Your approving a risky change, or a hook, without reading it.
@@ -380,8 +382,8 @@ From Saltzer and Schroeder, and others widely used since:
 
 - **Least privilege.** Each compartment starts empty, gets only what
   its harness's profile grants, mostly read-only, and reaches only
-  listed ports. Under `~/sensitive`, agents get only a narrow network
-  allowlist, and must ask before they act.
+  listed ports. A workspace's policy can narrow its network to an
+  allowlist, and a new one under `~/sensitive` starts that way.
 - **Fail-safe defaults.** Anything a profile lets agents write is
   private unless declared otherwise; compart refuses to start rather
   than run without a compartment (missing files, a profile nono can't
@@ -493,13 +495,13 @@ parentheses):
 
 ## 9. Residual risks and known limits
 
-- **Exfiltration outside `~/sensitive`.** An agent that reads its
+- **Exfiltration with a broad network.** An agent that reads its
   workspace and the web, and can send a GET, can be tricked into
   sending what it reads in a URL (the "lethal trifecta"); the model's
   own API carries its context by design. Filters don't stop an agent
-  that chooses what to send. So outside `~/sensitive`, the limit is
-  what's in the workspace; put a workspace whose data mustn't leave
-  under `~/sensitive`.
+  that chooses what to send. So with a broad network, the limit is
+  what's in the workspace; make the network narrow for a workspace
+  whose data mustn't leave (`compart policy set network narrow`).
 - **Credentials compart doesn't know.** It removes known variables,
   not all but known-safe ones, so another secret in your environment
   reaches the agent unless your site's `env.sh` removes it; and a file

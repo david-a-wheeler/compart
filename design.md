@@ -113,10 +113,17 @@ can't deny a file inside a granted directory. See
 pasta gives each run its own network namespace, so an agent can't see
 or reach the machine's local services, except the ports its policy
 forwards. nono's proxy then limits which hosts it may reach and how.
-Outside `~/sensitive`, agents may GET and HEAD any site, since most
-work isn't sensitive and a narrow list breaks too much; under
-`~/sensitive`, only a narrow list applies, and agents must ask before
-they act. `history/agent-network-plan.md` has the details.
+
+Each workspace's policy (`network`) says whether its agents may GET and
+HEAD any site (broad) or reach only a narrow allowlist (narrow). A new
+workspace starts broad, since most work isn't sensitive and a narrow
+list breaks too much, but under `~/sensitive` it starts narrow. Where a
+workspace is sets only that starting point, and compart shows you the
+policy when it makes the dossier; from then on, the policy decides, and
+you change it with `compart policy`. A rule by path alone would tie a
+workspace's protection to where it happens to be, and couldn't express
+a sensitive workspace anywhere else. `history/agent-network-plan.md`
+has the details.
 
 ## Remove known credentials from the environment
 

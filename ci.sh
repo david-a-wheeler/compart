@@ -248,6 +248,7 @@ chmod 755 "$fh/ro"
 [ ! -e "$d1" ] || failed "prepare refused but made the dossier anyway"
 out="$(prep "$fh/projects/p1" 2>&1)" || failed "prepare ran"
 case "$out" in *created*) ;; *) failed "prepare said it created the dossier: $out" ;; esac
+case "$out" in *"network        broad"*"compart policy"*|*"compart policy"*"network        broad"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
 case "$out" in *"no .git"*) ;; *) failed "prepare noted there's no .git: $out" ;; esac
 for d in state logs policy git inbox outbox; do
   [ -d "$d1/$d" ] || failed "prepare made the dossier's $d"
@@ -432,11 +433,21 @@ inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$
   grep -q -- '|--|ls|-l|$' || failed "compart sh: command"
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" SHELL=/bin/myshell "$cbin/compart" sh 2> /dev/null) |
   grep -q -- '|--|/bin/myshell|$' || failed "compart sh: \$SHELL"
+# policy/network: a new workspace's is broad (compart-broad), but under
+# ~/sensitive, narrow (no compart-broad); either way, it's the policy's
+# to change, and a missing one is made, saying so.
+case "$(cargs "$fh/projects/p1")" in *"|--extends|compart-broad|"*) ;; *) failed "compart didn't use compart-broad" ;; esac
 case "$(cargs "$fh/sensitive/s1")" in
   *compart-broad*) failed "compart used compart-broad under ~/sensitive" ;;
   *"|--extends|compart-loopback|"*) ;;
   *) failed "compart didn't use compart-loopback under ~/sensitive" ;;
 esac
+ds1="$(dos "$fh/sensitive/s1")"
+grep -qx narrow "$ds1/policy/network" || failed "prepare made ~/sensitive's network narrow"
+echo broad > "$ds1/policy/network"
+case "$(cargs "$fh/sensitive/s1")" in *"|--extends|compart-broad|"*) ;; *) failed "a broad network under ~/sensitive" ;; esac
+rm "$ds1/policy/network"
+prep "$fh/sensitive/s1" 2>&1 | grep -q "added policy/network.*: narrow" || failed "prepare added a missing network, saying so"
 cp "$d1/policy/local-ports" "$wst/local-ports"
 cp "$d1/policy/expose-ports" "$wst/expose-ports"
 printf '8089\n\n# a dev server\n3000' >> "$d1/policy/local-ports"
@@ -530,11 +541,9 @@ ask'; do
   [ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted approvals '$bad'"
 done
 cp "$wst/approvals" "$d1/policy/approvals"
-ds1="$(dos "$fh/sensitive/s1")"
-mkdir -p "$ds1/policy"
-echo none > "$ds1/policy/approvals"
-[ -z "$(cargs "$fh/sensitive/s1")" ] || failed "compart accepted approvals none under ~/sensitive"
-rm "$ds1/policy/approvals"
+echo bogus > "$d1/policy/network"
+[ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted network 'bogus'"
+echo broad > "$d1/policy/network"
 # nono-profile.json: nono's profile is that file, extending the
 # harness's, and the compartment sees it; nono must be able to read it.
 mkdir -p "$wst/nbin"
@@ -573,8 +582,13 @@ pol add nono-profile.json x > /dev/null 2>&1 && failed "compart policy added to 
 pol set approvals none 2>&1 | grep -q "without asking" || failed "compart policy set approvals none"
 [ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy set approvals: file"
 pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals maybe"
+pol set network narrow 2> /dev/null && [ "$(grep -v '^#' "$d1/policy/network")" = narrow ] ||
+  failed "compart policy set network narrow"
+pol set network wide > /dev/null 2>&1 && failed "compart policy set network wide"
+pol set network broad 2> /dev/null || failed "compart policy set network broad"
+pol set env x > /dev/null 2>&1 && failed "compart policy set env"
 out="$(pol 2> /dev/null)"
-for want in "approvals          none" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
+for want in "approvals          none" "network            broad" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
   printf '%s\n' "$out" | grep -qF -- "$want" || failed "compart policy: shows '$want': $out"
 done
 pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"

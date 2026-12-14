@@ -18,9 +18,11 @@ when I fix it unless you'd rather I didn't.
 
 The latest commit on `main` is the only supported version.
 
-A vulnerability is a way around what `compartments.md` says a
-compartment prevents. The README's "Limits" and `profiles/README.md`'s
-known exposures are documented limits, not vulnerabilities, though I'd
-welcome ideas for removing them. A bug in nono, bubblewrap, pasta, or
-the kernel belongs with that project; if compart's use of it makes
-things worse, report that here too.
+A vulnerability is a way around compart's security requirements
+(`ASSURANCE_CASE.md`, section 1), by an adversary its threat model
+covers (section 2). Its residual risks (section 9), and
+`profiles/README.md`'s known exposures, are documented limits, not
+vulnerabilities, though I'd welcome ideas for removing them. A bug in
+one of compart's components (nono, bubblewrap, or pasta) or the kernel
+belongs with that project; if compart's use of it makes things worse,
+report that here too.

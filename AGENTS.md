@@ -19,5 +19,7 @@ anything you'd change); `compartments.md` (long) says how it works.
 - Record a decision a later reader might undo by mistake in
   `design.md`.
 - Shell scripts are POSIX `sh`; awk programs are POSIX awk.
-- Code that runs outside the sandbox must never read, run, or keep
-  files in a workspace, since its agent could change them meanwhile.
+- Code that runs outside the sandbox must never run, keep, or mount
+  files from a workspace, since its agent could change them meanwhile;
+  only `compart-git-check` and `compart-snapshot` read them, without
+  running anything or following symlinks (see `ASSURANCE_CASE.md`).

@@ -198,9 +198,10 @@ sequences themselves, since the harnesses' displays need them.
 
 ## Transcripts: copied out, append-only, per harness
 
-compart copies harnesses' transcripts into the dossier (see
-compartments.md, "Transcripts"), since a harness keeps them where its
-agent can change them. Decisions a later change might undo:
+compart copies harnesses' transcripts and logs into the dossier (see
+compartments.md, "Transcripts and logs"), so an agent can't delete or
+change what's been recorded, though a harness keeps them where its
+agent can. Decisions a later change might undo:
 
 - We copy from every harness's store in each compartment, not just
   the harness you started, since one can start another (e.g., pi from
@@ -225,9 +226,28 @@ agent can change them. Decisions a later change might undo:
   not as long as the dossier's sessions lock, which it would otherwise
   have to take exclusively now and then, making `compart move` or the
   display's stop fail.
-- goose isn't copied: it keeps sessions in SQLite. Copying it would mean
-  reading rows from a database the agent controls, so it needs its own
-  design.
+- For goose, we copy its LLM request logs, not its SQLite session
+  database: they hold what the model got and returned (more than the
+  database keeps, which goose itself edits), and copying them needs no
+  database code run on a file the agent controls.
+- goose renames those logs as it goes, so that store is "rotating": we
+  track each file by inode, mtime, and size, not path, and copy it once.
+  Tracked by path, every request would look like tampering.
+- We compress each goose request against the one before (zstd), since
+  each repeats the conversation before it: about 50 times smaller than
+  gzipping each alone. That's what makes keeping them affordable.
+  Keyframes (each day, and every 50) bound how much one damaged file
+  costs, and we delete a chain only whole, so no copy outlives one it
+  needs. Without Python 3.14's zstd, we gzip each alone instead.
+- Other copies are gzipped once idle a day; one that grows again gets
+  another gzip member, rather than being decompressed and rewritten, so
+  a pass that dies midway loses nothing.
+- `transcript-days` 0 means do nothing (no copier, no passes), but delete
+  copies left from before, so turning it off costs nothing.
+- `compart logs` reads every log however it's stored, under a name
+  without storage suffixes, so you don't need to know the format, and
+  we can change it. On a terminal, it makes control and format
+  characters visible, since an agent chose these bytes.
 
 ## Snapshots before each session
 

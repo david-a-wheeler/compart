@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -64,7 +64,7 @@ for f in $SCRIPTS; do
 done
 
 step "python"
-for f in lib/new-session-keyring lib/snapshot-feed.py lib/transcript-copy.py tests/compartment-sweep.py tests/net-probe.py; do
+for f in lib/new-session-keyring lib/snapshot-feed.py lib/transcript-copy.py lib/log-read.py tests/compartment-sweep.py tests/net-probe.py; do
   python3 -m py_compile "$f" || failed "$f (py_compile)"
 done
 # new-session-keyring runs its command, and passes on its exit status.
@@ -557,6 +557,8 @@ mkdir -p "$tc"
 printf '{"t":1}\n' > "$tc/t.jsonl"
 cargs "$fh/projects/p1" > /dev/null
 [ -s "$d1/logs/transcripts/claude/-x%2Ft.jsonl" ] || failed "a launch copies transcripts"
+(cd "$fh/projects/p1" && wsenv "$cbin/compart" logs list) | grep -q ' transcripts/claude/-x%2Ft.jsonl$' ||
+  failed "compart logs lists a workspace's transcripts"
 cp "$d1/policy/extends" "$wst/extends"
 for bad in -x 'a b' 'x;y'; do
   printf '%s\n' "$bad" >> "$d1/policy/extends"
@@ -608,6 +610,8 @@ for bad in 012 x 3651 -1; do
   pol set transcript-days "$bad" > /dev/null 2>&1 && failed "compart policy set transcript-days $bad"
 done
 pol set transcript-days 0 2>&1 | grep -q "deleted" || failed "compart policy set transcript-days 0"
+cargs "$fh/projects/p1" > /dev/null
+[ ! -e "$d1/logs/transcripts" ] || failed "a launch with transcript-days 0 deletes the copies"
 # compart policy add extends: only a profile nono knows (here, the
 # stand-in's "good").
 npol() { (cd "$fh/projects/p1" && wsenv PATH="$wst/np-bin:$PATH" "$cbin/compart" policy "$@"); }
@@ -1159,9 +1163,114 @@ trc
 trc
 [ "$(events | grep -c 'pi: unreadable')" -eq 1 ] || failed "a store too deep is one event: $(events)"
 rm -rf "$pc/d"
+# gzip: a copy that hasn't grown in a day is gzipped, keeping its
+# mtime; one that grows again gets another gzip member; a rewrite is
+# still caught.
+mp="$tr_out/pi/--w--%2Fp1.jsonl"
+touch -d '2 days ago' "$mp"
+trc 2> /dev/null
+[ -s "$mp.gz" ] && [ ! -e "$mp" ] || failed "an idle copy is gzipped"
+[ "$(gzip -dc "$mp.gz")" = '{"p":1}' ] || failed "a gzipped copy holds the same"
+[ "$(find "$mp.gz" -mtime +1)" = "$mp.gz" ] || failed "a gzipped copy keeps its mtime"
+printf '{"p":2}\n' >> "$pc/--w--/p1.jsonl"
+trc
+[ "$(gzip -dc "$mp.gz" | wc -l)" -eq 2 ] || failed "a gzipped copy grows by another member"
+printf '{"q":1}\n{"q":2}\n' > "$pc/--w--/p1.jsonl"
+trc 2> "$tmp/tr-err"
+grep -q 'p1.jsonl: source rewritten before byte 16' "$tmp/tr-err" || failed "a rewrite after gzip is caught: $(cat "$tmp/tr-err")"
+: > "$tr_out/events-2000-01-01.log"
+trc
+[ -e "$tr_out/events-2000-01-01.log.gz" ] || failed "a past day's event log is gzipped"
+# goose: its CLI's log, and its LLM requests, which it renames from
+# llm_request.UUID.jsonl to .0, shifting .0-.8 to .1-.9.
+gs="$td/state/$(printf '%s' "${thp#/}/.local/state/goose" | tr '/' '%')"
+mkdir -p "$gs/logs/cli/2026-12-14"
+printf '{"cli":1}\n' > "$gs/logs/cli/2026-12-14/run.log"
+# goose_request N: make goose's Nth request, which repeats those before.
+goose_request() {
+  gr_i=1
+  {
+    printf '{"model_config":{},"input":{"messages":['
+    while [ "$gr_i" -le "$1" ]; do printf '{"n":%d,"text":"%0400d"},' "$gr_i" "$gr_i"; gr_i=$((gr_i + 1)); done
+    printf '{}]}}\n{"data":"answer %d"}\n' "$1"
+  } > "$gs/logs/llm_request.0123-uuid.jsonl"
+  gr_i=8
+  while [ "$gr_i" -ge 0 ]; do
+    [ ! -e "$gs/logs/llm_request.$gr_i.jsonl" ] || mv "$gs/logs/llm_request.$gr_i.jsonl" "$gs/logs/llm_request.$((gr_i + 1)).jsonl"
+    gr_i=$((gr_i - 1))
+  done
+  mv "$gs/logs/llm_request.0123-uuid.jsonl" "$gs/logs/llm_request.0.jsonl"
+}
+logs() { HOME="$thp" bin/compart-logs --dir "$td/logs" "$@"; }
+gl="$tr_out/goose-llm"
+if python3 -I -c 'import compression.zstd' 2> /dev/null; then zst=true; else zst=false; fi
+goose_request 1
+printf '{"temp":1}\n' > "$gs/logs/llm_request.9999-uuid.jsonl"
+trc 2> "$tmp/tr-err"
+[ "$(logs show transcripts/goose-cli/2026-12-14%2Frun.log)" = '{"cli":1}' ] || failed "goose's CLI log is copied"
+if "$zst"; then
+  [ -s "$gl/000001.key.jsonl.zst" ] || failed "goose's first request is a keyframe: $(ls "$gl")"
+else
+  [ -s "$gl/000001.jsonl.gz" ] || failed "goose's first request is gzipped: $(ls "$gl")"
+fi
+[ "$(ls "$gl" | wc -l)" -eq 1 ] || failed "goose's unfinished request is copied: $(ls "$gl")"
+i=2
+while [ "$i" -le 12 ]; do
+  goose_request "$i"
+  trc 2>> "$tmp/tr-err"
+  i=$((i + 1))
+done
+[ ! -s "$tmp/tr-err" ] || failed "goose's renames are warnings: $(cat "$tmp/tr-err")"
+! events | grep -q 'goose-llm' || failed "goose's renames are events: $(events)"
+[ "$(ls "$gl" | wc -l)" -eq 12 ] || failed "each goose request is copied once: $(ls "$gl")"
+"$zst" && { [ -s "$gl/000012.jsonl.zst" ] || failed "a later goose request is chained"; }
+goose_request 7
+cp "$gs/logs/llm_request.0.jsonl" "$tmp/req7"
+[ "$(logs show 'transcripts/goose-llm/000007.jsonl' | cksum)" = "$(cksum < "$tmp/req7")" ] ||
+  failed "compart logs shows a chained goose request as it was"
+trc
+[ "$(logs show 'transcripts/goose-llm/000013.jsonl' | cksum)" = "$(cksum < "$tmp/req7")" ] ||
+  failed "compart logs shows the newest goose request"
+if "$zst"; then
+  [ "$(cat "$gl"/0000*.zst | wc -c)" -lt "$(($(cksum < "$tmp/req7" | cut -d' ' -f2) * 2))" ] ||
+    failed "chained goose requests are small: $(du -b "$gl")"
+  # A chain goes only when its newest request is old.
+  touch -d '40 days ago' "$gl/000001.key.jsonl.zst" "$gl/000002.jsonl.zst"
+  trc
+  [ -e "$gl/000001.key.jsonl.zst" ] || failed "a chain's old start is deleted while its newer part needs it"
+  touch -d '40 days ago' "$gl"/0*
+  trc
+  [ -z "$(ls "$gl")" ] || failed "an old chain is deleted whole: $(ls "$gl")"
+  goose_request 14
+  trc
+  [ -s "$gl/000014.key.jsonl.zst" ] || failed "a request after a chain aged out is a keyframe: $(ls "$gl")"
+  # Every 50th request starts a new chain.
+  i=15
+  while [ "$i" -le 64 ]; do
+    goose_request "$i"
+    trc
+    i=$((i + 1))
+  done
+  [ -s "$gl/000064.key.jsonl.zst" ] && [ -s "$gl/000063.jsonl.zst" ] || failed "every 50th request is a keyframe: $(ls "$gl" | tail -3)"
+fi
+# compart logs: names without how they're stored, exact bytes when
+# piped, and control characters made visible on a terminal.
+logs list | grep -q ' transcripts/pi/--w--%2Fp1.jsonl$' || failed "compart logs list: $(logs list)"
+logs list 'transcripts/goose-cli/*' | grep -q 'run.log$' || failed "compart logs list PATTERN"
+printf '{"esc":"\033]52;c;ZXZpbA==\007"}\n' > "$cc/projects/-w/esc.jsonl"
+trc
+logs show 'transcripts/claude/-w%2Fesc.jsonl' | grep -q "$(printf '\033')" || failed "compart logs show, piped, changes bytes"
+python3 -I -c 'import pty, sys; pty.spawn(sys.argv[1:])' env HOME="$thp" bin/compart-logs --dir "$td/logs" show 'transcripts/claude/-w%2Fesc.jsonl' > "$tmp/tty-out"
+grep -qF '^[]52;c;ZXZpbA==^G' "$tmp/tty-out" && ! grep -q "$(printf '\033')" "$tmp/tty-out" ||
+  failed "compart logs show, on a terminal, shows control characters: $(cat -v "$tmp/tty-out")"
+logs show nothing-here > /dev/null 2>&1 && failed "compart logs show took a name that matches nothing"
+logs extract "$tmp/extracted" 2> /dev/null || failed "compart logs extract"
+[ "$(cat "$tmp/extracted/transcripts/pi/--w--%2Fp1.jsonl")" = "$(printf '{"p":1}\n{"p":2}')" ] ||
+  failed "compart logs extract wrote plain text"
+logs extract "$tmp/extracted" > /dev/null 2>&1 && failed "compart logs extract replaced a file"
 # Days 0 deletes them all.
 trc 0
-[ -z "$(find "$tr_out" -type f ! -name '.*')" ] || failed "transcript-days 0 deletes every copy"
+[ ! -e "$tr_out" ] || failed "transcript-days 0 deletes every copy"
 # The agent's own stores can't send us outside the dossier.
 rm -rf "$cc/projects"
 ln -s "$th" "$cc/projects"

@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Copy a compartment's harness transcripts into its dossier, where no agent
-can change or remove them.
+"""Copy a compartment's harness transcripts and logs into its dossier,
+where no agent can change or remove them.
 
-Usage: transcript-copy.py copy|follow[=PID] DEST DAYS [NAME COPY REL]...
+Usage: transcript-copy.py copy|follow=PID DEST DAYS [NAME COPY REL PATTERN OPTIONS]...
 
 compart-transcripts runs this outside every sandbox; see compartments.md,
-"Transcripts". DEST is the dossier's logs/transcripts. Each NAME COPY REL
-is a store (see lib/transcript-stores): COPY is the compartment's own
-copy of a private directory (in the dossier's state/), and REL is the
-store's path inside it ("" for COPY itself). The agent controls
-everything under COPY, so we open every path through directory file
-descriptors with O_NOFOLLOW, and copy only regular *.jsonl files with
-one link (a hard link could be one of your files).
+"Transcripts and logs". DEST is the dossier's logs/transcripts, and DAYS
+is at least 1. Each NAME COPY REL PATTERN OPTIONS is a store (see
+lib/transcript-stores): COPY is the compartment's own copy of a private
+directory (in the dossier's state/), REL is the store's path inside it
+("" for COPY itself), PATTERN says which files to copy, and OPTIONS is
+"-" or a comma-separated list of "flat" (not in subdirectories) and
+"rotating" (see below). The agent controls everything under COPY, so we
+open every path through directory file descriptors with O_NOFOLLOW, and
+copy only regular files with one link (a hard link could be one of your
+files).
 
 "copy" makes one pass; "follow=PID" makes one every few seconds until
 process PID (the compart that started it) exits, then a last one. Only
@@ -28,34 +31,59 @@ it ends, unless its own PID exits first. A pass:
   agent can corrupt the record (forge entries), but can't remove
   anything we've copied, nor hide entries it adds once we've seen them.
   What it writes and removes between two passes, we miss.
+- in a rotating store (e.g., goose's last 10 LLM requests, renamed
+  .0 to .9 as each new one arrives), copies each finished file once,
+  however it's renamed: we track files by inode, mtime, and size, not
+  path. Each request repeats the conversation before it, so we compress
+  each against the one before (zstd, from Python 3.14's standard
+  library), which makes it tiny: NNNNNN.jsonl.zst needs NNNNNN-1 to
+  decode, back to a keyframe, NNNNNN.key.jsonl.zst, compressed alone.
+  A keyframe starts each chain, every KEY_EVERY requests, and each UTC
+  day. Without zstd, we gzip each request alone (NNNNNN.jsonl.gz).
 - notes what no harness does, and which may hide what an agent did:
   each of these, and a path in a store that's a symlink, unreadable, a
-  regular file with another hard link, or a *.jsonl that isn't a
-  regular file (later entries there aren't copied). It records each in
-  DEST/events-DATE.log (once, while it lasts), as well as a deleted
-  source (harnesses delete sessions), and "copy" warns you on stderr of
-  those not warned of yet.
-- deletes copies and event logs that gained nothing in DAYS days. With
-  DAYS 0, it copies nothing, and so deletes them all.
+  regular file with another hard link, or a file it'd copy that isn't
+  a regular file (later entries there aren't copied). It records each
+  in DEST/events-DATE.log (once, while it lasts), as well as a deleted
+  source (harnesses delete sessions; not in a rotating store, which
+  deletes as it goes), and "copy" warns you on stderr of those not
+  warned of yet.
+- gzips each copy that hasn't grown in a day (FILE.gz, keeping its
+  mtime), and each day's event log once the day's over. A gzipped copy
+  that grows again gets a new gzip member appended, which every gzip
+  reader treats as one stream.
+- deletes copies and event logs that gained nothing in DAYS days, and
+  each chain of a rotating store once its newest request is that old,
+  so we never delete a request a later one needs.
 - stops copying once DEST holds COMPART_TRANSCRIPTS_MAX_BYTES (default
   1 GB), saying so on stderr and in the event log, so an agent that
   shrinks a file over and over can't fill your disk. It resumes, where
   each file left off, once aging frees space.
 
-We keep each source's progress in DEST/.state.json.
+We keep each source's progress in DEST/.state.json. compart-logs (via
+log-read.py) reads all of these as plain text.
 """
 
 import base64
 import datetime
 import fcntl
+import fnmatch
+import gzip
 import hashlib
 import json
 import os
+import re
 import select
 import stat
 import sys
 import time
+from typing import NamedTuple
 from urllib.parse import quote
+
+try:
+    from compression import zstd
+except ImportError:
+    zstd = None
 
 CHUNK = 1 << 20
 TAIL = 4096
@@ -63,10 +91,27 @@ MAX_DEPTH = 12
 MAX_FILES = 20000
 INTERVAL = 2
 NAME_MAX = 200
+IDLE = 86400
+KEY_EVERY = 50
+ZSTD_LEVEL = 15
+EVENTS = re.compile(r"events-(\d{4}-\d{2}-\d{2})\.log")
+
+
+class Store(NamedTuple):
+    name: str
+    copy: str
+    rel: str
+    pattern: str
+    flat: bool
+    rotating: bool
 
 
 def now_utc():
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def today():
+    return now_utc().strftime("%Y-%m-%d")
 
 
 class Pass:
@@ -108,16 +153,22 @@ class Pass:
             tampered[key] = why
             self.warn(key, why)
 
+    def full(self):
+        """There's no room left; say so once."""
+        if not self.state["full"]:
+            self.state["full"] = True
+            self.dirty = True
+            self.event(f"transcripts are full ({cap()} bytes); copying nothing more until older ones age out")
+
     def run(self, report):
-        if self.days > 0:
-            used = tree_size(self.dest)
-            self.budget -= used
-            if self.budget > 0 and self.state["full"]:
-                self.state["full"] = False
-                self.dirty = True
-            for name, copy, rel in self.stores:
-                self.copy_store(name, copy, rel)
+        self.budget -= tree_size(self.dest)
+        if self.budget > 0 and self.state["full"]:
+            self.state["full"] = False
+            self.dirty = True
+        for s in self.stores:
+            self.copy_store(s)
         self.age_out()
+        self.compress_idle()
         if report and self.state.get("unreported"):
             self.reported = self.state["unreported"]
             self.state["unreported"] = []
@@ -128,56 +179,63 @@ class Pass:
                 json.dump(self.state, f)
             os.replace(tmp, self.state_path)
 
-    def copy_store(self, name, copy, rel):
-        os.makedirs(os.path.join(self.dest, name), mode=0o700, exist_ok=True)
+    def copy_store(self, s):
+        os.makedirs(os.path.join(self.dest, s.name), mode=0o700, exist_ok=True)
         seen = set()
         complete = True
-        fd = open_dir(copy, None)
-        for part in rel.split("/") if rel else []:
+        fd = open_dir(s.copy, None)
+        for part in s.rel.split("/") if s.rel else []:
             if fd is None:
                 break
             sub = None
             try:
                 st = os.stat(part, dir_fd=fd, follow_symlinks=False)
                 if stat.S_ISLNK(st.st_mode):
-                    self.tamper(name, f"its store, {rel}, is a symlink")
+                    self.tamper(s.name, f"its store, {s.rel}, is a symlink")
                 elif (sub := open_dir(part, fd)) is None:
-                    self.tamper(name, f"its store, {rel}, can't be read")
+                    self.tamper(s.name, f"its store, {s.rel}, can't be read")
             except FileNotFoundError:
                 pass
             except PermissionError:
-                self.tamper(name, f"its store, {rel}, can't be read")
+                self.tamper(s.name, f"its store, {s.rel}, can't be read")
             os.close(fd)
             fd = sub
-        if name in self.tampered_now:
+        if s.name in self.tampered_now:
             complete = False
         elif fd is not None:
-            complete = self.walk(name, fd, b"", 0, seen)
+            complete = self.walk(s, fd, b"", 0, seen)
         # Said once, not at every pass, while it lasts.
         partial = self.state.setdefault("partial", [])
         if not complete:
-            if name not in partial:
-                partial.append(name)
+            if s.name not in partial:
+                partial.append(s.name)
                 self.dirty = True
-                self.event(f"{name}: unreadable, over {MAX_FILES} files, or nested over {MAX_DEPTH} deep; copying what I can")
+                self.event(f"{s.name}: unreadable, over {MAX_FILES} files, or nested over {MAX_DEPTH} deep; copying what I can")
             return
-        if name in partial:
-            partial.remove(name)
+        if s.name in partial:
+            partial.remove(s.name)
             self.dirty = True
         tampered = self.state.setdefault("tampered", {})
-        for key in [k for k in tampered if (k == name or k.startswith(name + "/")) and k not in self.tampered_now]:
+        for key in [k for k in tampered if (k == s.name or k.startswith(s.name + "/")) and k not in self.tampered_now]:
             del tampered[key]
             self.dirty = True
             self.event(f"{key}: looks as a harness leaves it again")
+        if s.rotating:
+            # Forget files rotated away, so a new file reusing an inode is new.
+            rot = self.state.setdefault("rot", {}).setdefault(s.name, {})
+            for ident in [i for i in rot if i not in seen]:
+                del rot[ident]
+                self.dirty = True
+            return
         for key, e in self.state["files"].items():
-            if e["store"] == name and key not in seen and not e.get("gone"):
+            if e["store"] == s.name and key not in seen and not e.get("gone"):
                 self.event(f"{key}: source deleted")
                 e["gone"] = True
                 self.dirty = True
 
-    def walk(self, name, dfd, prefix, depth, seen):
-        """Copy each *.jsonl under directory DFD (which we close); return
-        False if we stopped at a limit."""
+    def walk(self, s, dfd, prefix, depth, seen):
+        """Copy each file S's pattern matches under directory DFD (which we
+        close); return False if we stopped at a limit."""
         complete = True
         try:
             try:
@@ -185,7 +243,8 @@ class Pass:
             except OSError:
                 return False
             for n in entries:
-                key = f"{name}/{flat(prefix + n)}"
+                key = f"{s.name}/{flat(prefix + n)}"
+                matches = fnmatch.fnmatchcase(os.fsdecode(n), s.pattern)
                 try:
                     st = os.stat(n, dir_fd=dfd, follow_symlinks=False)
                 except PermissionError:
@@ -195,10 +254,14 @@ class Pass:
                 except OSError:
                     continue
                 if stat.S_ISLNK(st.st_mode):
-                    # Not "deleted": what's written through it is hidden.
-                    seen.add(key)
-                    self.tamper(key, "is a symlink, so what's written through it isn't copied")
+                    # In a flat store, only what we'd copy is ours to judge.
+                    if matches or not s.flat:
+                        # Not "deleted": what's written through it is hidden.
+                        seen.add(key)
+                        self.tamper(key, "is a symlink, so what's written through it isn't copied")
                 elif stat.S_ISDIR(st.st_mode):
+                    if s.flat:
+                        continue
                     if depth >= MAX_DEPTH:
                         complete = False
                         continue
@@ -207,23 +270,24 @@ class Pass:
                         self.tamper(key, "is a directory that can't be read")
                         complete = False
                     else:
-                        complete &= self.walk(name, sub, prefix + n + b"/", depth + 1, seen)
-                elif n.endswith(b".jsonl"):
+                        complete &= self.walk(s, sub, prefix + n + b"/", depth + 1, seen)
+                elif matches:
                     if len(seen) >= MAX_FILES:
                         return False
-                    seen.add(key)
-                    if stat.S_ISREG(st.st_mode):
-                        self.copy_file(name, key, n, dfd)
-                    else:
+                    if not stat.S_ISREG(st.st_mode):
+                        seen.add(key)
                         self.tamper(key, "isn't a regular file")
+                    else:
+                        self.copy_file(s, key, n, dfd, seen)
         finally:
             os.close(dfd)
         return complete
 
-    def copy_file(self, name, key, n, dfd):
+    def copy_file(self, s, key, n, dfd, seen):
         try:
             fd = os.open(n, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
         except PermissionError:
+            seen.add(key)
             self.tamper(key, "can't be read")
             return
         except OSError:
@@ -233,40 +297,50 @@ class Pass:
             if not stat.S_ISREG(st.st_mode):
                 return
             if st.st_nlink != 1:
+                seen.add(key)
                 self.tamper(key, "has another hard link, so it isn't copied")
                 return
-            e = self.state["files"].get(key)
-            if e is None:
-                e = {"store": name, "seg": 1, "off": 0}
-                self.state["files"][key] = e
-            elif e.get("gone") or [e["dev"], e["ino"]] != [st.st_dev, st.st_ino]:
-                self.restart(key, e, "reappeared" if e.get("gone") else "replaced by another file")
-            elif st.st_size < e["off"]:
-                self.restart(key, e, f"shrank from {e['off']} to {st.st_size} bytes")
-            elif [st.st_size, st.st_ctime_ns] == [e["size"], e["ctime"]] and e["off"] >= st.st_size:
-                return
-            elif e["off"] and digest(os.pread(fd, e["tlen"], e["off"] - e["tlen"])) != e["tail"]:
-                self.restart(key, e, f"rewritten before byte {e['off']}")
-            e.update(dev=st.st_dev, ino=st.st_ino, size=st.st_size, ctime=st.st_ctime_ns)
-            e.pop("gone", None)
-            self.dirty = True
-            self.append(key, e, fd, st.st_size)
+            if s.rotating:
+                ident = f"{st.st_dev}:{st.st_ino}"
+                seen.add(ident)
+                self.copy_rotating(s, ident, fd, st)
+            else:
+                seen.add(key)
+                self.copy_growing(s, key, fd, st)
         finally:
             os.close(fd)
+
+    def copy_growing(self, s, key, fd, st):
+        e = self.state["files"].get(key)
+        if e is None:
+            e = {"store": s.name, "seg": 1, "off": 0}
+            self.state["files"][key] = e
+        elif e.get("gone") or [e["dev"], e["ino"]] != [st.st_dev, st.st_ino]:
+            self.restart(key, e, "reappeared" if e.get("gone") else "replaced by another file")
+        elif st.st_size < e["off"]:
+            self.restart(key, e, f"shrank from {e['off']} to {st.st_size} bytes")
+        elif [st.st_size, st.st_ctime_ns] == [e["size"], e["ctime"]] and e["off"] >= st.st_size:
+            return
+        elif e["off"] and digest(os.pread(fd, e["tlen"], e["off"] - e["tlen"])) != e["tail"]:
+            self.restart(key, e, f"rewritten before byte {e['off']}")
+        e.update(dev=st.st_dev, ino=st.st_ino, size=st.st_size, ctime=st.st_ctime_ns)
+        e.pop("gone", None)
+        self.dirty = True
+        self.append(key, e, fd, st.st_size)
 
     def restart(self, key, e, why):
         e["seg"] += 1
         e["off"] = 0
         e.pop("gone", None)
+        e.pop("gz", None)
+        e.pop("gztail", None)
         self.warn(key, f"source {why}; copying it anew to {os.path.basename(mirror(self.dest, key, e))}")
 
     def append(self, key, e, fd, size):
         if e["off"] >= size:
             return
         if self.budget <= 0:
-            if not self.state["full"]:
-                self.state["full"] = True
-                self.event(f"transcripts are full ({cap()} bytes); copying nothing more until older ones age out")
+            self.full()
             return
         out = os.open(mirror(self.dest, key, e), os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
@@ -274,36 +348,155 @@ class Pass:
                 data = os.pread(fd, min(CHUNK, size - e["off"], self.budget), e["off"])
                 if not data:
                     break
-                os.write(out, data)
+                if e.get("gz"):
+                    # Another gzip member; we keep the tail, which the
+                    # compressed copy doesn't show us.
+                    packed = gzip.compress(data)
+                    os.write(out, packed)
+                    self.budget -= len(packed)
+                    tail = (base64.b64decode(e["gztail"]) + data)[-TAIL:]
+                    e["gztail"] = base64.b64encode(tail).decode("ascii")
+                else:
+                    os.write(out, data)
+                    self.budget -= len(data)
                 e["off"] += len(data)
-                self.budget -= len(data)
-            # The copy's last bytes are the source's just before e["off"].
-            msize = os.fstat(out).st_size
-            e["tlen"] = min(TAIL, msize)
-            e["tail"] = digest(os.pread(out, e["tlen"], msize - e["tlen"]))
+            if e.get("gz"):
+                tail = base64.b64decode(e["gztail"])
+            else:
+                # The copy's last bytes are the source's just before e["off"].
+                msize = os.fstat(out).st_size
+                tail = os.pread(out, min(TAIL, msize), msize - min(TAIL, msize))
+            e["tlen"] = len(tail)
+            e["tail"] = digest(tail)
         finally:
             os.close(out)
 
+    def copy_rotating(self, s, ident, fd, st):
+        """Copy the file FD (IDENT, with stat ST) once, unless we have."""
+        rot = self.state.setdefault("rot", {}).setdefault(s.name, {})
+        sig = [st.st_mtime_ns, st.st_size]
+        if rot.get(ident) == sig:
+            return
+        data = b""
+        while len(data) < st.st_size:
+            chunk = os.pread(fd, CHUNK, len(data))
+            if not chunk:
+                break
+            data += chunk
+        ch = self.state.setdefault("chain", {}).setdefault(s.name, {"seq": 0, "since": 0, "day": ""})
+        seq = ch["seq"] + 1
+        d = os.path.join(self.dest, s.name)
+        prev_path = os.path.join(d, ".prev")
+        if zstd is None:
+            name, packed, since = f"{seq:06d}.jsonl.gz", gzip.compress(data), 0
+        elif (
+            ch["since"] + 1 >= KEY_EVERY
+            or ch["day"] != today()
+            or not os.path.exists(prev_path)
+            # The one before, which this would need, may have aged out.
+            or not any(os.path.exists(os.path.join(d, f"{ch['seq']:06d}{k}.jsonl.zst")) for k in ("", ".key"))
+        ):
+            name, packed, since = f"{seq:06d}.key.jsonl.zst", zstd.compress(data, level=ZSTD_LEVEL), 0
+        else:
+            with open(prev_path, "rb", opener=private) as f:
+                prefix = zstd.ZstdDict(f.read(), is_raw=True).as_prefix
+            name, packed, since = f"{seq:06d}.jsonl.zst", zstd.compress(data, level=ZSTD_LEVEL, zstd_dict=prefix), ch["since"] + 1
+        if len(packed) > self.budget:
+            self.full()
+            return
+        write_new(os.path.join(d, name), packed)
+        if zstd is not None:
+            write_new(prev_path + ".new", data, replace=True)
+            os.replace(prev_path + ".new", prev_path)
+        self.budget -= len(packed)
+        ch.update(seq=seq, since=since, day=today())
+        rot[ident] = sig
+        self.dirty = True
+
     def age_out(self):
         cutoff = time.time() - self.days * 86400
+        rotating = {s.name for s in self.stores if s.rotating}
         for top, _dirs, files in os.walk(self.dest):
+            sub = os.path.relpath(top, self.dest)
+            if sub in rotating:
+                self.age_chains(top, files, cutoff)
+                continue
             for f in files:
-                p = os.path.join(top, f)
                 if f.startswith(".") and top == self.dest:
                     continue
-                if os.lstat(p).st_mtime < cutoff or self.days == 0:
+                p = os.path.join(top, f)
+                if os.lstat(p).st_mtime < cutoff:
                     os.unlink(p)
         files = self.state["files"]
         for key in [k for k, e in files.items() if e.get("gone") and not os.path.exists(mirror(self.dest, k, e))]:
             del files[key]
             self.dirty = True
-        if self.days == 0 and files:
-            files.clear()
-            self.dirty = True
+
+    def age_chains(self, top, files, cutoff):
+        """Delete each chain (a keyframe and what follows) in a rotating
+        store's directory TOP once its newest file is older than CUTOFF."""
+        chain = []
+
+        def end_chain():
+            if chain and max(os.lstat(p).st_mtime for p in chain) < cutoff:
+                for p in chain:
+                    os.unlink(p)
+            chain.clear()
+
+        for f in sorted(x for x in files if not x.startswith(".")):
+            if ".key." in f or f.endswith(".gz"):
+                end_chain()
+            chain.append(os.path.join(top, f))
+        end_chain()
+
+    def compress_idle(self):
+        """gzip copies that haven't grown in IDLE seconds, and past days'
+        event logs, keeping each one's mtime, so it ages as before."""
+        cutoff = time.time() - IDLE
+        current = {mirror(self.dest, k, e): e for k, e in self.state["files"].items() if not e.get("gz")}
+        rotating = {s.name for s in self.stores if s.rotating}
+        for top, _dirs, files in os.walk(self.dest):
+            sub = os.path.relpath(top, self.dest)
+            if sub in rotating:
+                continue
+            for f in files:
+                p = os.path.join(top, f)
+                if f.startswith(".") or f.endswith(".gz") or os.path.exists(p + ".gz"):
+                    continue
+                if top == self.dest:
+                    m = EVENTS.fullmatch(f)
+                    if not m or m.group(1) >= today():
+                        continue
+                elif os.lstat(p).st_mtime >= cutoff:
+                    continue
+                with open(p, "rb") as src:
+                    data = src.read()
+                write_new(p + ".gz.new", gzip.compress(data), replace=True)
+                st = os.lstat(p)
+                os.utime(p + ".gz.new", ns=(st.st_atime_ns, st.st_mtime_ns))
+                os.replace(p + ".gz.new", p + ".gz")
+                e = current.get(p)
+                if e is not None:
+                    e["gz"] = True
+                    e["gztail"] = base64.b64encode(data[-TAIL:]).decode("ascii")
+                    self.dirty = True
+                os.unlink(p)
 
 
 def private(path, flags):
     return os.open(path, flags | os.O_NOFOLLOW, 0o600)
+
+
+def write_new(path, data, replace=False):
+    """Write DATA to a new file PATH (or, with REPLACE, whatever's there)."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_TRUNC if replace else os.O_EXCL)
+    fd = os.open(path, flags, 0o600)
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view) :]
+    finally:
+        os.close(fd)
 
 
 def open_dir(name, dfd):
@@ -317,12 +510,12 @@ def flat(path):
     """A file name for a source's PATH (bytes) under its store."""
     name = quote(path, safe="")
     if len(name) > NAME_MAX:
-        name = hashlib.sha256(path).hexdigest() + "-" + name[-(NAME_MAX - 70):]
+        name = hashlib.sha256(path).hexdigest() + "-" + name[-(NAME_MAX - 70) :]
     return name
 
 
 def mirror(dest, key, e):
-    return os.path.join(dest, key) + ("" if e["seg"] == 1 else f".{e['seg']}")
+    return os.path.join(dest, key) + ("" if e["seg"] == 1 else f".{e['seg']}") + (".gz" if e.get("gz") else "")
 
 
 def digest(data):
@@ -371,13 +564,27 @@ def one_pass(dest, days, stores, report=False):
     return not p.state["full"]
 
 
+def parse_stores(args):
+    stores = []
+    for i in range(0, len(args), 5):
+        name, copy, rel, pattern, options = args[i : i + 5]
+        opts = set() if options == "-" else set(options.split(","))
+        if opts - {"flat", "rotating"}:
+            raise ValueError(f"unknown store options: {options}")
+        stores.append(Store(name, copy, rel, pattern, "flat" in opts, "rotating" in opts))
+    return stores
+
+
 def main(argv):
     mode = argv[1] if len(argv) > 1 else ""
-    if len(argv) < 4 or not (mode == "copy" or mode.startswith("follow=")) or (len(argv) - 4) % 3:
+    if len(argv) < 4 or not (mode == "copy" or mode.startswith("follow=")) or (len(argv) - 4) % 5:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     dest, days = argv[2], int(argv[3])
-    stores = [tuple(argv[i : i + 3]) for i in range(4, len(argv), 3)]
+    if days < 1:
+        print("transcript-copy.py: DAYS must be at least 1", file=sys.stderr)
+        return 2
+    stores = parse_stores(argv[4:])
     os.makedirs(dest, mode=0o700, exist_ok=True)
     if mode != "copy":
         # Readable once that process exits; so waiting on it is our sleep.

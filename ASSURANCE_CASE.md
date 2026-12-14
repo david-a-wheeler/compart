@@ -382,7 +382,7 @@ we could find two, so one mistake doesn't break it.
   change or remove them; a source it shrinks or rewrites is copied
   anew, keeping the old copy, and changes that would hide later
   entries (e.g., `chmod 000`) get a warning (see compartments.md,
-  "Transcripts").
+  "Transcripts and logs").
 
 ## 6. Secure design principles
 

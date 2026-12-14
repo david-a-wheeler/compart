@@ -1,0 +1,48 @@
+#!/bin/sh
+# compart-logs: list and show what's recorded in this workspace's
+# dossier's logs/ (e.g., nono's log, and copies of harnesses'
+# transcripts and logs), as plain text, however each is stored. Run it
+# in a workspace, outside every sandbox; compart logs runs this. See
+# compartments.md, "Transcripts and logs", and lib/log-read.py.
+#
+# Usage: compart logs [--dir LOGS] [list [PATTERN]]
+#        compart logs [--dir LOGS] show NAME...
+#        compart logs [--dir LOGS] extract DIR
+#   list     each log's stored size, last change, and name, newest first
+#   show     print each log (NAME may be a shell pattern, quoted)
+#   extract  write every log, as plain text, into DIR
+#   --dir    read LOGS (e.g., a copy of a dossier's logs/) instead
+set -eu
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
+me="compart logs"
+
+help() {
+  sed -n '/^# Usage:/,/^#   --dir/s/^# \{0,1\}//p' "$0"
+}
+usage() {
+  help >&2
+  exit 2
+}
+logs=""
+if [ "${1:-}" = --dir ]; then
+  [ "$#" -ge 2 ] || usage
+  logs="$2"
+  shift 2
+fi
+[ "$#" -gt 0 ] || set -- list
+case "$1" in
+  -h | --help | help)
+    help
+    exit 0
+    ;;
+  list) [ "$#" -le 2 ] || usage ;;
+  show) [ "$#" -ge 2 ] || usage ;;
+  extract) [ "$#" -eq 2 ] || usage ;;
+  *) usage ;;
+esac
+if [ -z "$logs" ]; then
+  logs="$("$bin/compart-workspace" dossier)/logs"
+fi
+[ -d "$logs" ] || die "there's no $logs, so nothing's recorded for this workspace yet."
+exec python3 -I "$lib/log-read.py" "$logs" "$@"

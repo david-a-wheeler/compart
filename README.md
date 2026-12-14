@@ -148,7 +148,8 @@ Put your site's own files in `/usr/local/etc/compart`
   (pasta and bwrap) and runs nono in it; `compart-workspace` finds the
   workspace and prepares its dossier; `compart-git-check`,
   `compart-snapshot`, and `compart-grant-check` are the checks around
-  each session; `compart-transcripts` copies transcripts out; `compart-display` and `compart-display-copy` give a
+  each session; `compart-transcripts` copies transcripts and logs
+  out, and `compart-logs` shows them; `compart-display` and `compart-display-copy` give a
   compartment its own display.
 - `lib/`: data and helpers they read: `compart.sh` (what the commands
   share), `compartment-paths` (what's private to each compartment),

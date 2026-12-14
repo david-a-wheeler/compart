@@ -308,7 +308,7 @@ binds its grants at start, so a directory made later stays denied.
 | --- | --- | --- |
 | `workspace` | none | `DIR`'s real path when last launched |
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
-| `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts") |
+| `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs") |
 | `policy/` | none | what you let its agents do beyond the defaults (see "Workspace policy") |
 | `git/` | none | `approved`: the repositories' git settings you've approved (see `compart-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
@@ -518,7 +518,7 @@ keeps what it started with.
 | `forward-ports` | port numbers | connect to these services on the VM, at `127.0.0.1:PORT` |
 | `env` | `NAME=VALUE` lines | have these environment variables |
 | `approvals` | `ask` or `none` | act without asking you first, with `none` |
-| `transcript-days` | a number of days | nothing: it says how long to keep copies of their transcripts (see "Transcripts") |
+| `transcript-days` | a number of days | nothing: it says how long to keep copies of their transcripts (see "Transcripts and logs") |
 | `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
@@ -793,60 +793,135 @@ pushed and got garbage-collected), tracked paths below a symlink, or
 damage done during a session, since the newest snapshot is from its
 start. `history/snapshot-plan.md` has the design and why.
 
-### Transcripts
+### Transcripts and logs
 
 Each harness records its sessions: what the agent did (its tool calls
 and their results), what it said, and what it thought, as far as its
-model provider shares that. Claude Code gets only a summary of its
-model's reasoning, or none, from Anthropic's API; pi records what a
-local model reasons in full. But a harness keeps them in the
+model provider shares that. But a harness keeps those records in the
 compartment's own state, where an agent (or anything it runs) can
-change or delete them. So `compart` copies them to the dossier's
-`logs/transcripts/`, where no agent can reach them, for you to look
-through later:
+change or delete them. So `compart` copies them, as they grow, to the
+dossier's `logs/transcripts/`, which no agent can see, let alone
+change.
 
-- `lib/transcript-stores` lists where each harness keeps them (data,
-  so adding a harness means adding a line). Every compartment has
-  every harness's state, so we copy from all of them, whichever harness
-  you started: pi run from `compart claude`'s shell is copied too.
-- `compart-transcripts` copies what's new before each session and
-  after it, and every 2 seconds while it runs (one copier per dossier,
-  until its last session ends). Its messages go to `logs/transcripts.log`.
-- Copies only grow. If a source file shrinks, is replaced, or no longer
-  ends with what we last copied, we copy it anew (`FILE.2`, `FILE.3`,
-  ...), keeping the old copy. So an agent can forge entries, but can't
-  remove what's been copied; compare the copies to see what it
-  changed. What it writes and removes between two passes, we miss.
-- Some changes no harness makes, and they'd hide later entries: a
-  symlink anywhere in a store, a transcript or directory you can't
-  read (e.g., `chmod 000`), a transcript with another hard link, or a
-  `*.jsonl` that isn't a regular file. We copy nothing through them.
-  These, and the rewrites above, go in
-  `logs/transcripts/events-DATE.log` (once, while each lasts), and
-  `compart` warns you of them when the session ends (or, if it
-  couldn't then, at the next launch). That's when you'd see them: the
-  copier can't write over the harness's screen. A deleted source is
-  only an event, since harnesses delete sessions (e.g., pi's
-  `/resume`).
-- The policy's `transcript-days` (by default 30) says how long to keep a
-  copy after it last grew. `0` copies nothing, and deletes what's
-  there at the next launch: `compart policy set transcript-days 0`.
-- So an agent can't fill your disk (e.g., by shrinking a file over and
-  over), copying stops at 1 GB per workspace (set
-  `COMPART_TRANSCRIPTS_MAX_BYTES` to change that), with a warning at the
-  next launch; it resumes where it left off once old copies age out.
+#### What this guarantees, and what it doesn't
 
-Each copy is in `logs/transcripts/HARNESS/`, named by its path in the
-harness's store, percent-encoded (so `/` is `%2F`), and holds the
-harness's own format, so its own tools can read it. They're as
-private as the rest of the dossier, but hold whatever you showed the
-agent, so think before you share them. `transcript-copy.py`, which
-does the copying, opens every path through directory descriptors with
-`O_NOFOLLOW`, and copies only regular `*.jsonl` files with one link,
-so an agent can't point it at your other files.
+An agent in a compartment **can't delete or change what's already
+been copied**. The copies are outside every sandbox, written only by
+`compart`'s copier, and they only grow. An agent can change the
+*source* (its harness's own files), but then:
 
-goose keeps its sessions in a SQLite database, not files we can copy
-by appending, so we don't copy them yet.
+- a source that shrinks, is replaced, or no longer ends with what we
+  last copied is copied anew beside the old copy (`FILE.2`, `FILE.3`,
+  ...), so the original stays, and comparing the two shows what
+  changed;
+- a change that would hide later entries is noted, and `compart`
+  warns you (see "Warnings" below).
+
+So an agent can add forged entries, but can't remove or rewrite real
+ones once copied. Its limits:
+
+- **Timing:** we copy every 2 seconds while a session runs, plus before
+  and after it. An entry written and then removed between two copies
+  is missed.
+- **Scope:** this protects the record from agents in compartments, not
+  from something running as you outside them (e.g., a process that
+  escaped one, or one you started). Anything with your account's
+  access can change your dossiers. For a record that resists that too,
+  copy the logs off the machine regularly, preferably pulled by a
+  machine this one can't log into (see "Reading them" below).
+- **What harnesses record:** Claude Code gets only a summary of its
+  model's reasoning, or none, from Anthropic's API, so that's all
+  anyone can copy. pi and goose record what a local model reasons in
+  full.
+
+#### What we copy
+
+`lib/transcript-stores` lists each harness's stores (data, so adding a
+harness means adding a line). Every compartment has every harness's
+state, so we copy from all of them, whichever harness you started:
+pi run from `compart claude`'s shell is copied too.
+
+- Claude Code: each conversation (`~/.claude/projects/**/*.jsonl`).
+- pi: each session (`~/.pi/agent/sessions/**/*.jsonl`).
+- goose: its CLI's log (`~/.local/state/goose/logs/cli/**/*.log`: tool
+  calls, extensions, errors), and each LLM request with its response,
+  as sent and received (`llm_request.N.jsonl`), which records more than
+  goose's own SQLite session database. goose keeps only its last 10
+  requests, renaming each along (`.0` to `.9`) as a new one arrives, so
+  that store is "rotating": we copy each finished request once,
+  however it's renamed, and its renames and deletions are normal.
+
+Each copy is in `logs/transcripts/STORE/`, named by its path in the
+store, percent-encoded (so `/` is `%2F`), in the harness's own format.
+Since each goose request repeats the whole conversation before it, we
+number them (`000123`) and compress each against the one before
+(zstd): one test of 200 requests took 47 MB raw, 7 MB gzipped one by
+one, and 0.13 MB this way. A chain starts with a keyframe (compressed
+alone) each day and every 50 requests, so a damaged file costs at
+most the rest of its chain. This needs Python 3.14's zstd; with an
+older Python, we gzip each request alone. Other copies are gzipped
+once they haven't grown in a day (about a quarter of their size); one
+that grows again (e.g., a resumed session) gets another gzip member,
+which every gzip reader reads as one stream.
+
+#### Warnings
+
+Some changes no harness makes, and they'd hide later entries from us:
+a symlink in a store, a transcript or directory you can't read (e.g.,
+`chmod 000`), a transcript with another hard link, or a file we'd copy
+that isn't a regular file. We copy nothing through them (a symlink or
+hard link could lead to your other files). These, and the rewrites
+above, go in `logs/transcripts/events-DATE.log` (once, while each
+lasts), and `compart` warns you of them when the session ends (or, if
+it couldn't then, at the next launch). That's when you'd see them: the
+copier can't write over the harness's screen. A deleted source is
+only an event, since harnesses delete sessions (e.g., pi's `/resume`),
+and in goose's rotating store, not even that.
+
+#### Keeping them
+
+The policy's `transcript-days` (by default 30) says how long to keep a
+copy after it last grew; a goose chain goes whole, once its newest
+request is that old. `0` turns this off: `compart` then copies nothing
+and starts no copier, and deletes `logs/transcripts/` at the next
+launch, if it's there: `compart policy set transcript-days 0`. So an
+agent can't fill your disk (e.g., by shrinking a file over and over),
+copying stops at 1 GB per workspace (set
+`COMPART_TRANSCRIPTS_MAX_BYTES` to change that), with a warning at the
+next launch; it resumes where it left off once old copies age out.
+
+`compart-transcripts` does the copying, before and after each session,
+and every 2 seconds during it (one copier per dossier, until its last
+session ends); its own messages go to `logs/transcripts.log`.
+`transcript-copy.py` opens every path through directory descriptors
+with `O_NOFOLLOW` and never parses what it copies, since it runs
+outside the sandbox on files an agent controls.
+
+#### Reading them
+
+`compart logs`, in the workspace, shows everything in the dossier's
+`logs/` (nono's log, the event logs, and every copy) as plain text,
+however it's stored, under its name without storage suffixes:
+
+- `compart logs` (or `compart logs list 'transcripts/pi/*'`): each log's
+  size, last change, and name, newest first.
+- `compart logs show NAME...`: print them (NAME may be a quoted shell
+  pattern, e.g., `'transcripts/goose-llm/*'`). Piped, you get the exact
+  bytes (e.g., for `jq`). On a terminal, control and invisible format
+  characters are made visible, since an agent chose these bytes, and
+  some would make your terminal act (e.g., set your clipboard).
+- `compart logs extract DIR`: write them all, as plain text, into DIR.
+- `--dir LOGS` (before the command) reads a copy of a dossier's
+  `logs/` instead, e.g., one you've copied elsewhere.
+
+For a record off this machine, copy `"$(compart dossier)/logs/"` as
+it is (it's compressed, and `compart logs --dir` reads it), or the
+output of `extract` (plain text, for any tool). Either way, it's only
+as safe from tampering as the machine you copy it to, and only covers
+what had been copied when you did. These hold whatever you showed the
+agent, so think before you put them anywhere shared. Without compart,
+the copies are still readable: `gzip -dc` for `.gz`, and for goose's
+chains, `zstd -d --patch-from=PREVIOUS FILE` from a keyframe on.
 
 ## How it's built
 
@@ -1389,7 +1464,7 @@ Use these only to work around a breakage.
   telemetry answer) are per compartment, so goose asks its first-run
   questions in each; your shared goose setup (e.g., its `AGENTS.md` and
   skills) is read-only there.
-- Changing transcripts as no harness does (see "Transcripts") only gets
+- Changing transcripts as no harness does (see "Transcripts and logs") only gets
   a warning, after the session. We could stop the workspace's sessions
   instead: bwrap's `--unshare-pid` makes every process in a
   compartment a descendant of its `compart`, so killing those kills

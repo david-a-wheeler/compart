@@ -1,21 +1,30 @@
-# transcript-stores: where harnesses keep their transcripts (what the
-# agent did, said, and, as far as its model provider shares it,
-# thought), which compart-transcripts copies into the dossier's
+# transcript-stores: where harnesses keep their transcripts and logs
+# (what the agent did, said, and, as far as its model provider shares
+# it, thought), which compart-transcripts copies into the dossier's
 # logs/transcripts/, where no agent can change them. See
-# compartments.md, "Transcripts".
+# compartments.md, "Transcripts and logs".
 #
-# One "NAME PATH" per line. NAME names the copies' directory; PATH
-# starts with "~/" and must be inside a line that compartment-paths
-# makes private. We copy every *.jsonl file under PATH, whichever
-# harness wrote it (e.g., pi run from compart claude's shell), so list
-# every harness's here.
+# One "NAME PATH PATTERN [OPTION...]" per line. NAME names the copies'
+# directory; PATH starts with "~/" and must be inside a line that
+# compartment-paths makes private; PATTERN (a shell pattern) says which
+# files under PATH to copy. OPTIONs are "flat" (only files directly in
+# PATH) and "rotating" (the harness renames and deletes them as it
+# goes; we copy each finished file once, compressed against the one
+# before). We copy from every store, whichever harness wrote it (e.g.,
+# pi run from compart claude's shell), so list every harness's here.
 
 # Claude Code: each conversation, and its subagents', under projects/.
 # Its reasoning is only what Anthropic's API returns: a summary, or
 # nothing but an encrypted signature.
-claude ~/.claude/projects
+claude ~/.claude/projects *.jsonl
 # pi: each session, with its model's reasoning.
-pi ~/.pi/agent/sessions
-# goose keeps its sessions in a SQLite database
-# (~/.local/share/goose/sessions/sessions.db), not files we can append
-# from, so we don't copy them yet (see design.md, "Transcripts").
+pi ~/.pi/agent/sessions *.jsonl
+# goose: its CLI's log (tool calls, extensions, errors), one file per
+# run, in a directory per day.
+goose-cli ~/.local/state/goose/logs/cli *.log
+# goose: each LLM request and its response, as sent and received
+# (reasoning included). goose writes each to llm_request.UUID.jsonl,
+# then renames it to llm_request.0.jsonl, shifting the 10 it keeps
+# (.0 to .9) along. Its sessions database (sessions.db) holds less, and
+# is SQLite, which we'd rather not run on a file an agent controls.
+goose-llm ~/.local/state/goose/logs llm_request.[0-9].jsonl flat rotating

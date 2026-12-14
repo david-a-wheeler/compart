@@ -32,8 +32,12 @@
 # policy/; see compartments.md, "Workspace policy") lets its agents do
 # beyond the shared defaults; "compart policy add FILE VALUE",
 # "compart policy remove FILE VALUE", "compart policy set approvals
-# ask|none", and "compart policy set transcript-days DAYS" change it. Changes take effect at the next launch. No agent
-# can do this from inside a compartment, which can't see the dossier.
+# ask|none", and "compart policy set transcript-days DAYS" change it.
+# Changes take effect at the next launch. No agent can do this from
+# inside a compartment, which can't see the dossier.
+#
+# "compart logs" lists and shows what's recorded in the dossier's logs/
+# (see compart-logs), e.g., copies of harnesses' transcripts.
 #
 # The sandbox policy every harness shares (files and network) is nono's
 # "default" profile (profiles/default.json), which install.sh installs
@@ -56,6 +60,7 @@ usage() {
 Usage: compart HARNESS [ARGUMENT...]
        compart sh [COMMAND [ARGUMENT...]]
        compart dossier | check | help
+       compart logs [list [PATTERN] | show NAME... | extract DIR]
        compart move|mv OLD NEW
        compart policy [show]
        compart policy add|remove FILE VALUE
@@ -69,6 +74,8 @@ Run an AI harness, or a command, in this workspace's compartment.
                   code an agent wrote (compart sh make test); exits with
                   COMMAND's status
   dossier         print the workspace's dossier
+  logs            list, show, or extract what's recorded about the
+                  workspace's sessions (e.g., agents' transcripts)
   move, mv        move workspace OLD to NEW, with its dossier (and those
                   of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
@@ -505,6 +512,9 @@ case "$harness" in
     [ $# -eq 0 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" dossier
     ;;
+  logs)
+    exec "$bin/compart-logs" "$@"
+    ;;
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" move "$@"
@@ -528,14 +538,20 @@ launch_checks false || exit 1
 # own approval prompts, if it has any.
 yolo=false
 [ "$approvals" = ask ] || yolo=true
-# Transcripts (see compartments.md, "Transcripts"): copy what's new
-# since the last session, and delete copies older than transcript-days.
-# With COMPART_DISABLE there's no compartment, so nothing to copy from.
+# Transcripts (see compartments.md, "Transcripts and logs"): copy
+# what's new since the last session, and delete copies older than
+# transcript-days. With transcript-days 0, we do nothing, but delete any
+# copies left from before. With COMPART_DISABLE there's no compartment,
+# so nothing to copy from.
 transcripts=false
-if [ -z "${COMPART_DISABLE:-}" ]; then
+if [ -n "${COMPART_DISABLE:-}" ]; then
+  :
+elif [ "$transcript_days" -gt 0 ]; then
   transcripts=true
   "$bin/compart-transcripts" copy "$dossier" "$transcript_days" ||
     echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
+elif [ -e "$dossier/logs/transcripts" ]; then
+  "$bin/compart-transcripts" copy "$dossier" 0
 fi
 
 # A display for the compartment's GUI programs: its own nested weston
@@ -703,7 +719,7 @@ flock -s 9
 # Copy transcripts as they grow, until we exit (or, if another
 # session's copier is running, after it), in its own session so Ctrl-C
 # doesn't reach it. Its messages go to the dossier, not your terminal.
-if "$transcripts" && [ "$transcript_days" -gt 0 ]; then
+if "$transcripts"; then
   rotate_log "$dossier/logs/transcripts.log"
   setsid "$bin/compart-transcripts" follow "$dossier" "$transcript_days" "$$" \
     < /dev/null >> "$dossier/logs/transcripts.log" 2>&1 9>&- &

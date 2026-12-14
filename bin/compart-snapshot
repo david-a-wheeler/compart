@@ -264,7 +264,8 @@ case "$cmd" in
       END { for (b in bad) print b }' "$work/links" - > "$work/bad"
     if [ -s "$work/bad" ]; then
       say "these directories in the snapshot are symlinks now, so I won't restore below them; look at and remove them first:"
-      sed 's/^/  /' "$work/bad" >&2
+      # The agent picks these names, so no control characters reach you.
+      LC_ALL=C tr -c '[:print:]\n' '?' < "$work/bad" | sed 's/^/  /' >&2
       exit 1
     fi
     take --no-prune

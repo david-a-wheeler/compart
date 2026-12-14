@@ -14,8 +14,9 @@ the profiles grant and the exposures we can't avoid.
 The top claim: **an AI agent that compart runs can affect only its own
 workspace, what that workspace's policy lets it reach, and what you
 choose to do with its output; it can't read or change another
-workspace, take your credentials, or quietly plant something that runs
-outside its sandbox**, as long as the assumptions in section 2.4 hold.
+workspace, take the credentials compart keeps from it, or quietly plant
+something that runs outside its sandbox**, as long as the assumptions
+in section 2.4 hold, and apart from the residual risks in section 9.
 
 ## 1. Security requirements
 
@@ -28,25 +29,32 @@ harness, e.g., Claude Code, and everything it runs):
 - **R2. Integrity outside its compartment.** An agent can't change
   your shared setup (e.g., `~/.agents` or `~/.claude/settings.json`),
   compart itself, its own dossier's policy, logs, or approvals, or
-  anything else outside its workspace, private state, and outbox.
+  anything else outside its workspace, private state, and outbox,
+  except what `lib/compartment-paths` shares on purpose (only Claude's
+  login, which holds only nono's phantom tokens).
 - **R3. No credentials.** An agent can't read the credentials compart
-  knows about (in its environment, your SSH and GPG agents, or files
-  the profiles don't grant), and can use your Claude login only through
-  nono's proxy while it runs.
+  knows of: those it removes from the environment, and credential
+  files, none of which the profiles grant (but the exposures
+  `profiles/README.md` lists). It can't use your SSH or GPG agent, and
+  can use your Claude login only through nono's proxy while it runs.
 - **R4. Network containment.** An agent can't reach the machine's local
-  services or other machines' ports, except ports you list, and
-  reaches the web only as the network policy allows: GET and HEAD to
-  any site outside `~/sensitive`, a narrow allowlist under it, plus its
-  model provider either way.
+  services, except the ports you or its harness forward to it, and
+  reaches other machines only through nono's proxy, as the network
+  policy allows: outside `~/sensitive`, GET and HEAD to any site;
+  under it, a narrow allowlist; and either way, its model provider and
+  the few writes the policy names (`profiles/README.md`).
 - **R5. Separation from your session.** An agent can't reach your
-  desktop (clipboard, other windows, input), your other terminals, the
-  machine's other processes, or kernel keys another compartment holds.
+  desktop (other windows, input, or what's on your clipboard), your
+  other terminals, the machine's other processes, or kernel keys
+  another compartment holds. It can replace your clipboard's text,
+  through its display's copying out, unless you turn that off
+  (`COMPART_DISPLAY_COPY=no`).
 - **R6. No quiet escape through git.** An agent can't make git run a
   command, or send your push somewhere new, the next time you run git
-  in its workspace, without compart showing you first.
+  in its workspace, without your approving it first.
 - **R7. Recovery and accountability.** You can undo an agent's damage
-  to the workspace's tracked files, and its sandbox's log is out of its
-  reach.
+  to the files git tracks in the workspace (if its top is a git
+  repository), and its sandbox's log is out of its reach.
 
 What compart deliberately doesn't promise (see section 9 for why):
 
@@ -94,8 +102,8 @@ Everything an agent can write, which compart and you must treat as
 hostile: the workspace's files (including every `.git` in it, and the
 names of its files), its private state (e.g., its `~/.claude` and
 `/tmp`), its outbox, the Claude credentials file (which holds only
-phantom tokens), its network requests, its exit status, and what it
-writes to your terminal.
+phantom tokens), its network requests, its exit status, what it
+writes to your terminal, and text it copies out of its display.
 
 ### 2.4 Assumptions
 
@@ -274,9 +282,9 @@ code, and how it's handled:
   compartment's private copies before it mounts (section 7), and the
   claude harness reads the shared credentials file with `jq` to refuse
   a real login.
-- **Names.** The git check replaces control characters in the paths
-  it shows you, and escapes them in config values, so nothing can fake
-  a line of its output or hide text.
+- **Names.** `compart-git-check` and `compart-snapshot` replace or
+  escape control characters in the paths and config values they show
+  you, so nothing can fake a line of their output or hide text.
 - **The outbox and commits** reach you as data, which you read.
 - **Terminal output** reaches your terminal as is (section 9).
 
@@ -343,7 +351,8 @@ we could find two, so one mistake doesn't break it.
 - Its own `/dev` (with only its own ptys), PID namespace, empty `/run`,
   session keyring, and an empty `/proc/keys`.
 - GUI programs see only the compartment's own nested weston, in its own
-  sandbox; text goes only out to your clipboard, never in.
+  sandbox. Text goes only out, to your clipboard, never in, and that's
+  off with `COMPART_DISPLAY_COPY=no`.
 
 **R6 (git).**
 - git's safety settings, in every login, pin the keys that run commands
@@ -398,7 +407,8 @@ From Saltzer and Schroeder, and others widely used since:
   changes, so you read the ones you get; `compart policy` to change a
   workspace's policy without editing files.
 - **Input validation.** Every policy file, port, harness name, and
-  variable name is checked before use, by allowlist.
+  variable name is checked before use, by allowlist; a workspace's
+  `nono-profile.json` must be one nono accepts.
 
 ## 7. Countering common implementation weaknesses
 
@@ -437,8 +447,9 @@ parentheses):
 - **Insecure temporary files** (CWE-377). compart's own temporary
   files go in the dossier (via `mktemp`), never in the shared `/tmp` or
   the workspace.
-- **Output that misleads you** (CWE-150). Paths and config values shown
-  to you have control characters replaced or escaped.
+- **Output that misleads you** (CWE-150). Where compart shows you a
+  name or value the agent chose (in `compart-git-check` and
+  `compart-snapshot`), it replaces or escapes control characters.
 - **Unchecked errors** (CWE-252). Every script uses `set -eu` (but
   `compart-display-copy`, a loop that must keep going), and a failure
   to build the compartment stops the launch; only the explicit
@@ -490,9 +501,23 @@ parentheses):
   not all but known-safe ones, so another secret in your environment
   reaches the agent unless your site's `env.sh` removes it; and a file
   a profile grants may hold one (`profiles/README.md`).
-- **Your terminal.** The agent writes to your real terminal, so a
-  terminal that acts on escape sequences (e.g., setting the clipboard
-  with OSC 52) can be driven by it.
+- **Your terminal and clipboard.** The agent writes to your real
+  terminal, so a terminal that acts on escape sequences (e.g., setting
+  the clipboard with OSC 52) can be driven by it. And text a GUI
+  program copies in its display replaces your clipboard's (R5), e.g.,
+  with a command you'd then paste; turn that off with
+  `COMPART_DISPLAY_COPY=no`.
+- **The git check's first run.** The first check of a workspace records
+  its repositories' settings without asking. `git clone` brings no
+  config or hooks, but a repository copied from elsewhere (e.g., from an
+  archive) can, so check one before its first session.
+- **Exposed ports.** An agent's server on a port in `expose-ports` is
+  reachable by every process on the machine outside a compartment, not
+  only you.
+- **The escape hatch.** `COMPART_DISABLE=1` runs a harness under nono
+  without a compartment, if one won't start; then R1's separation of
+  private state, R4's network namespace, and R5's separate `/dev`,
+  `/run`, and processes are gone. compart warns when it does this.
 - **Sessions in one workspace share it.** Two sessions in the same
   compartment share its files (but not its network).
 - **Things beside git.** Files other tools read from the workspace

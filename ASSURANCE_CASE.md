@@ -501,12 +501,22 @@ parentheses):
   not all but known-safe ones, so another secret in your environment
   reaches the agent unless your site's `env.sh` removes it; and a file
   a profile grants may hold one (`profiles/README.md`).
-- **Your terminal and clipboard.** The agent writes to your real
-  terminal, so a terminal that acts on escape sequences (e.g., setting
-  the clipboard with OSC 52) can be driven by it. And text a GUI
-  program copies in its display replaces your clipboard's (R5), e.g.,
-  with a command you'd then paste; turn that off with
-  `COMPART_DISPLAY_COPY=no`.
+- **Your terminal.** The agent writes to your real terminal, so it can
+  send escape sequences to it. Those act only on that terminal: on what
+  it shows you (e.g., its title, or hidden text), on your clipboard if
+  the terminal lets a program set it (OSC 52), and on any reply the
+  terminal types back into its input. During the session, a reply goes
+  to the agent's own program, still sandboxed; one arriving just after
+  the session ends would go to your shell, which is why modern
+  terminals don't answer the dangerous queries. Filtering every escape
+  sequence would break the harnesses' displays, so compart doesn't;
+  use a current terminal, and don't let it set the clipboard.
+- **Your clipboard.** Text a GUI program copies in its display replaces
+  your clipboard's (R5), e.g., with a command you'd then paste. We keep
+  copying out on by default anyway (`design.md`, "Copy text out of a
+  compartment's display by default"): losing it is very inconvenient,
+  and you'd likely notice a paste that isn't what you copied. Turn it
+  off with `COMPART_DISPLAY_COPY=no`.
 - **The git check's first run.** The first check of a workspace records
   its repositories' settings without asking. `git clone` brings no
   config or hooks, but a repository copied from elsewhere (e.g., from an

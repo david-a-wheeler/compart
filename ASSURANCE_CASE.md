@@ -286,7 +286,8 @@ code, and how it's handled:
   escape control characters in the paths and config values they show
   you, so nothing can fake a line of their output or hide text.
 - **The outbox and commits** reach you as data, which you read.
-- **Terminal output** reaches your terminal as is (section 9).
+- **Terminal output** reaches your terminal as is, and the terminal's
+  replies to it are discarded when the session ends (section 9).
 
 ## 5. How each requirement is met
 
@@ -505,12 +506,15 @@ parentheses):
   send escape sequences to it. Those act only on that terminal: on what
   it shows you (e.g., its title, or hidden text), on your clipboard if
   the terminal lets a program set it (OSC 52), and on any reply the
-  terminal types back into its input. During the session, a reply goes
-  to the agent's own program, still sandboxed; one arriving just after
-  the session ends would go to your shell, which is why modern
-  terminals don't answer the dangerous queries. Filtering every escape
-  sequence would break the harnesses' displays, so compart doesn't;
-  use a current terminal, and don't let it set the clipboard.
+  terminal types back into its input (its answer to a query). During
+  the session, a reply goes to the agent's own program, still
+  sandboxed. When the session ends, compart discards any reply still
+  unread, so it can't become your shell's next command or answer
+  compart's own questions; only one the terminal sends in the
+  moment after that could get through. Filtering every escape sequence
+  would break the harnesses' displays, so compart doesn't; use a
+  current terminal (which doesn't answer the dangerous queries), and
+  don't let it set the clipboard.
 - **Your clipboard.** Text a GUI program copies in its display replaces
   your clipboard's (R5), e.g., with a command you'd then paste. We keep
   copying out on by default anyway (`design.md`, "Copy text out of a

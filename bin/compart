@@ -638,6 +638,12 @@ flock -s 9
 status=0
 env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
   "$bin/compart-enter" "$@" 9>&- || status=$?
+# A terminal answers some escape sequences (queries) by typing a reply
+# into its input. Any reply still unread was for the agent, which is
+# gone; read now, it would be your shell's next command, or an answer
+# to our questions below. So discard unread input (and with it, anything
+# you typed ahead).
+python3 -I -c 'import sys, termios; termios.tcflush(sys.stdin, termios.TCIFLUSH)' 2> /dev/null < /dev/tty || :
 exec 9>&-
 trap - INT QUIT
 # The last session here stops the display: an exclusive lock is ours

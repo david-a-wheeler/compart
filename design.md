@@ -147,6 +147,16 @@ out of a GUI program, which is very inconvenient, and you'd likely
 notice when a paste isn't what you copied. Copying in stays off, since
 it would show an agent whatever you copy anywhere.
 
+## Discard the terminal's replies when a session ends
+
+A terminal answers some escape sequences (queries) by typing a reply
+into its input, as if you'd typed it. An agent can send such queries,
+so when its session ends, a reply still unread would be your shell's
+next command, or an answer to compart's own questions. So compart
+discards unread terminal input as soon as the session ends, which
+also drops anything you typed ahead. We don't filter the escape
+sequences themselves, since the harnesses' displays need them.
+
 ## Snapshots before each session
 
 compart takes a snapshot of the files the workspace's git repository

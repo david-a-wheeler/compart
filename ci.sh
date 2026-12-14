@@ -1058,16 +1058,14 @@ trc() { HOME="$thp" bin/compart-transcripts copy "$td" "${1:-30}"; }
 events() { cat "$tr_out"/events-*.log 2> /dev/null || :; }
 printf '{"a":1}\n' > "$cc/projects/-w/s1.jsonl"
 printf '{"p":1}\n' > "$pc/--w--/p1.jsonl"
-echo secret > "$th/secret.jsonl"
-ln -s "$th/secret.jsonl" "$cc/projects/-w/link.jsonl"
-ln -s "$th" "$cc/projects/dirlink"
-ln "$th/secret.jsonl" "$cc/projects/-w/hard.jsonl"
 echo notes > "$cc/projects/-w/notes.txt"
+mkdir "$cc/projects/-v"
+printf '{}\n' > "$cc/projects/-v/v.jsonl"
 trc || failed "compart-transcripts copy"
+[ -s "$tr_out/claude/-v%2Fv.jsonl" ] || failed "a transcript in a second directory is copied"
 m1="$tr_out/claude/-w%2Fs1.jsonl"
 [ "$(cat "$m1" 2> /dev/null)" = '{"a":1}' ] || failed "a transcript is copied"
 [ "$(cat "$tr_out/pi/--w--%2Fp1.jsonl" 2> /dev/null)" = '{"p":1}' ] || failed "pi's transcript is copied"
-! grep -rq secret "$tr_out" || failed "a symlink or hard link is copied"
 [ ! -e "$tr_out/claude/-w%2Fnotes.txt" ] || failed "a file not *.jsonl is copied"
 [ "$(stat -c %a "$tr_out")" = 700 ] || failed "logs/transcripts is private"
 printf '{"a":2}\n' >> "$cc/projects/-w/s1.jsonl"
@@ -1078,7 +1076,8 @@ trc
 [ -z "$(events)" ] || failed "events with nothing to report: $(events)"
 # Shrunk: the new copy has all of it; the old one stays.
 printf '{"b":1}\n' > "$cc/projects/-w/s1.jsonl"
-trc
+trc 2> "$tmp/tr-err"
+grep -q 's1.jsonl: source shrank' "$tmp/tr-err" || failed "a shrunk source is a warning"
 [ "$(wc -l < "$m1")" -eq 2 ] || failed "the first copy stays after the source shrinks"
 [ "$(cat "$m1.2" 2> /dev/null)" = '{"b":1}' ] || failed "a shrunk source is copied anew"
 events | grep -q 'shrank from 16 to 8 bytes' || failed "a shrunk source is an event"
@@ -1098,6 +1097,38 @@ rm "$cc/projects/-w/s1.jsonl"
 trc
 events | grep -q 's1.jsonl: source deleted' || failed "a deleted source is an event"
 [ -s "$m1.4" ] || failed "a deleted source's copy stays"
+# What no harness does, and would hide later entries, is an event once
+# while it lasts, and a warning at the next copy.
+echo secret > "$th/secret.jsonl"
+ln -s "$th/secret.jsonl" "$cc/projects/-w/link.jsonl"
+ln -s "$th" "$cc/projects/dirlink"
+ln "$th/secret.jsonl" "$cc/projects/-w/hard.jsonl"
+mkfifo "$cc/projects/-w/fifo.jsonl"
+printf '{}\n' > "$cc/projects/-w/locked.jsonl"
+tampering="link.jsonl: is a symlink|dirlink: is a symlink|hard.jsonl: has another hard link|fifo.jsonl: isn't a regular file"
+# Permissions don't stop root.
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 000 "$cc/projects/-w/locked.jsonl" "$cc/projects/-v"
+  tampering="$tampering|locked.jsonl: can't be read|-v: is a directory that can't be read"
+fi
+trc 2> "$tmp/tr-err"
+! grep -rq secret "$tr_out" || failed "a symlink or hard link is copied"
+grep -q "may hide what an agent did" "$tmp/tr-err" || failed "tampering is a warning: $(cat "$tmp/tr-err")"
+old_ifs="$IFS"
+IFS='|'
+for want in $tampering; do
+  grep -qF -- "$want" "$tmp/tr-err" || failed "tampering is a warning: $want"
+done
+IFS="$old_ifs"
+! events | grep -q 'v.jsonl: source deleted' || failed "a file in an unreadable directory is called deleted"
+trc 2> "$tmp/tr-err"
+[ ! -s "$tmp/tr-err" ] || failed "a warning is repeated: $(cat "$tmp/tr-err")"
+[ "$(events | grep -c 'hard.jsonl: has another hard link')" -eq 1 ] || failed "tampering is one event while it lasts"
+chmod 700 "$cc/projects/-v"
+chmod 600 "$cc/projects/-w/locked.jsonl"
+rm "$cc/projects/-w/link.jsonl" "$cc/projects/-w/hard.jsonl" "$cc/projects/-w/fifo.jsonl" "$cc/projects/dirlink"
+trc 2> /dev/null
+events | grep -q 'hard.jsonl: looks as a harness leaves it again' || failed "the end of tampering is an event"
 # Odd names can't escape logs/transcripts or collide.
 nl="$(printf 'a\nb.jsonl')"
 printf '{}\n' > "$cc/projects/-w/$nl"
@@ -1134,8 +1165,9 @@ trc 0
 # The agent's own stores can't send us outside the dossier.
 rm -rf "$cc/projects"
 ln -s "$th" "$cc/projects"
-trc
+trc 2> "$tmp/tr-err"
 [ -z "$(find "$tr_out/claude" -type f)" ] || failed "a symlinked store is followed"
+grep -q "claude: its store, projects, is a symlink" "$tmp/tr-err" || failed "a symlinked store is a warning"
 rm "$cc/projects"
 mkdir -p "$cc/projects/-w"
 # follow: copies while its PID lives, then once more; a second one

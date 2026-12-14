@@ -213,6 +213,11 @@ agent can change them. Decisions a later change might undo:
 - A source that shrinks, is replaced, or no longer ends as it did gets a
   new copy from byte 0, keeping the old: nothing copied is lost, though
   an agent can forge entries.
+- What no harness does (a symlink in a store, an unreadable transcript
+  or directory, another hard link, a non-regular `*.jsonl`) is
+  tampering: we warn rather than copy through it, since following it
+  could copy your other files. A deleted source isn't, since harnesses
+  delete sessions. Stopping the session instead is a known gap.
 - Not a log at the inference engine or a provider's proxy: that would
   see every workspace at once (too much in one place), and can't
   separate them for analysis.

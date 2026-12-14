@@ -380,7 +380,9 @@ we could find two, so one mistake doesn't break it.
 - `compart-transcripts` copies harnesses' transcripts (what agents did,
   said, and thought) to the dossier as they grow, where the agent can't
   change or remove them; a source it shrinks or rewrites is copied
-  anew, keeping the old copy (see compartments.md, "Transcripts").
+  anew, keeping the old copy, and changes that would hide later
+  entries (e.g., `chmod 000`) get a warning (see compartments.md,
+  "Transcripts").
 
 ## 6. Secure design principles
 

@@ -28,7 +28,13 @@ it ends, unless its own PID exits first. A pass:
   agent can corrupt the record (forge entries), but can't remove
   anything we've copied, nor hide entries it adds once we've seen them.
   What it writes and removes between two passes, we miss.
-- records each of these, and a deleted source, in DEST/events-DATE.log.
+- notes what no harness does, and which may hide what an agent did:
+  each of these, and a path in a store that's a symlink, unreadable, a
+  regular file with another hard link, or a *.jsonl that isn't a
+  regular file (later entries there aren't copied). It records each in
+  DEST/events-DATE.log (once, while it lasts), as well as a deleted
+  source (harnesses delete sessions), and "copy" warns you on stderr of
+  those not warned of yet.
 - deletes copies and event logs that gained nothing in DAYS days. With
   DAYS 0, it copies nothing, and so deletes them all.
 - stops copying once DEST holds COMPART_TRANSCRIPTS_MAX_BYTES (default
@@ -78,6 +84,8 @@ class Pass:
         except FileNotFoundError:
             self.state = {"files": {}, "full": False}
         self.dirty = False
+        self.tampered_now = set()
+        self.reported = []
 
     def event(self, message):
         t = now_utc()
@@ -86,7 +94,21 @@ class Pass:
         with open(path, "a", encoding="ascii", opener=private) as f:
             f.write(line)
 
-    def run(self):
+    def warn(self, key, why):
+        """Record WHY about KEY, and say it at the next "copy"."""
+        self.event(f"{key}: {why}")
+        self.state.setdefault("unreported", []).append(f"{key}: {why}")
+        self.dirty = True
+
+    def tamper(self, key, why):
+        """KEY is as no harness leaves it (WHY), which hides what follows."""
+        self.tampered_now.add(key)
+        tampered = self.state.setdefault("tampered", {})
+        if tampered.get(key) != why:
+            tampered[key] = why
+            self.warn(key, why)
+
+    def run(self, report):
         if self.days > 0:
             used = tree_size(self.dest)
             self.budget -= used
@@ -96,6 +118,10 @@ class Pass:
             for name, copy, rel in self.stores:
                 self.copy_store(name, copy, rel)
         self.age_out()
+        if report and self.state.get("unreported"):
+            self.reported = self.state["unreported"]
+            self.state["unreported"] = []
+            self.dirty = True
         if self.dirty:
             tmp = self.state_path + ".new"
             with open(tmp, "w", encoding="ascii", opener=private) as f:
@@ -110,10 +136,22 @@ class Pass:
         for part in rel.split("/") if rel else []:
             if fd is None:
                 break
-            sub = open_dir(part, fd)
+            sub = None
+            try:
+                st = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISLNK(st.st_mode):
+                    self.tamper(name, f"its store, {rel}, is a symlink")
+                elif (sub := open_dir(part, fd)) is None:
+                    self.tamper(name, f"its store, {rel}, can't be read")
+            except FileNotFoundError:
+                pass
+            except PermissionError:
+                self.tamper(name, f"its store, {rel}, can't be read")
             os.close(fd)
             fd = sub
-        if fd is not None:
+        if name in self.tampered_now:
+            complete = False
+        elif fd is not None:
             complete = self.walk(name, fd, b"", 0, seen)
         # Said once, not at every pass, while it lasts.
         partial = self.state.setdefault("partial", [])
@@ -126,6 +164,11 @@ class Pass:
         if name in partial:
             partial.remove(name)
             self.dirty = True
+        tampered = self.state.setdefault("tampered", {})
+        for key in [k for k in tampered if (k == name or k.startswith(name + "/")) and k not in self.tampered_now]:
+            del tampered[key]
+            self.dirty = True
+            self.event(f"{key}: looks as a harness leaves it again")
         for key, e in self.state["files"].items():
             if e["store"] == name and key not in seen and not e.get("gone"):
                 self.event(f"{key}: source deleted")
@@ -142,23 +185,37 @@ class Pass:
             except OSError:
                 return False
             for n in entries:
+                key = f"{name}/{flat(prefix + n)}"
                 try:
                     st = os.stat(n, dir_fd=dfd, follow_symlinks=False)
+                except PermissionError:
+                    self.tamper(key, "can't be examined")
+                    complete = False
+                    continue
                 except OSError:
                     continue
-                if stat.S_ISDIR(st.st_mode):
+                if stat.S_ISLNK(st.st_mode):
+                    # Not "deleted": what's written through it is hidden.
+                    seen.add(key)
+                    self.tamper(key, "is a symlink, so what's written through it isn't copied")
+                elif stat.S_ISDIR(st.st_mode):
                     if depth >= MAX_DEPTH:
                         complete = False
                         continue
                     sub = open_dir(n, dfd)
-                    if sub is not None:
+                    if sub is None:
+                        self.tamper(key, "is a directory that can't be read")
+                        complete = False
+                    else:
                         complete &= self.walk(name, sub, prefix + n + b"/", depth + 1, seen)
-                elif stat.S_ISREG(st.st_mode) and n.endswith(b".jsonl"):
+                elif n.endswith(b".jsonl"):
                     if len(seen) >= MAX_FILES:
                         return False
-                    key = f"{name}/{flat(prefix + n)}"
                     seen.add(key)
-                    self.copy_file(name, key, n, dfd)
+                    if stat.S_ISREG(st.st_mode):
+                        self.copy_file(name, key, n, dfd)
+                    else:
+                        self.tamper(key, "isn't a regular file")
         finally:
             os.close(dfd)
         return complete
@@ -166,11 +223,17 @@ class Pass:
     def copy_file(self, name, key, n, dfd):
         try:
             fd = os.open(n, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        except PermissionError:
+            self.tamper(key, "can't be read")
+            return
         except OSError:
             return
         try:
             st = os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            if not stat.S_ISREG(st.st_mode):
+                return
+            if st.st_nlink != 1:
+                self.tamper(key, "has another hard link, so it isn't copied")
                 return
             e = self.state["files"].get(key)
             if e is None:
@@ -195,7 +258,7 @@ class Pass:
         e["seg"] += 1
         e["off"] = 0
         e.pop("gone", None)
-        self.event(f"{key}: source {why}; copying it anew to {os.path.basename(mirror(self.dest, key, e))}")
+        self.warn(key, f"source {why}; copying it anew to {os.path.basename(mirror(self.dest, key, e))}")
 
     def append(self, key, e, fd, size):
         if e["off"] >= size:
@@ -290,15 +353,22 @@ class Lock:
         fcntl.flock(self.fd, fcntl.LOCK_UN)
 
 
-def one_pass(dest, days, stores):
+def one_pass(dest, days, stores, report=False):
+    """Make one pass; with REPORT, warn on stderr of what's new to warn
+    of. Return whether there's room for more copies."""
     lock = Lock(os.path.join(dest, ".lock"), fcntl.LOCK_EX)
     lock.take()
     try:
         p = Pass(dest, days, stores, cap())
-        p.run()
-        return not p.state["full"]
+        p.run(report)
     finally:
         lock.release()
+    if p.reported:
+        print("compart: WARNING: this workspace's transcripts were changed as no harness does, which may hide what an agent did:", file=sys.stderr)
+        for line in p.reported:
+            print(f"  {line}", file=sys.stderr)
+        print(f"compart: see {dest}/events-*.log, and compare each copy with the one before it.", file=sys.stderr)
+    return not p.state["full"]
 
 
 def main(argv):
@@ -327,7 +397,7 @@ def main(argv):
             except OSError as err:
                 print(f"{now_utc():%Y-%m-%dT%H:%M:%SZ} {err}", file=sys.stderr, flush=True)
             alive(INTERVAL)
-    if not one_pass(dest, days, stores):
+    if not one_pass(dest, days, stores, report=mode == "copy"):
         print(f"compart: WARNING: this workspace's transcripts reached {cap()} bytes, so I've stopped copying them; see {dest}.", file=sys.stderr)
     return 0
 

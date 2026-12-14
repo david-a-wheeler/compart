@@ -814,11 +814,20 @@ through later:
   until its last session ends). Its messages go to `logs/transcripts.log`.
 - Copies only grow. If a source file shrinks, is replaced, or no longer
   ends with what we last copied, we copy it anew (`FILE.2`, `FILE.3`,
-  ...), keeping the old copy, and note that in
-  `logs/transcripts/events-DATE.log`, along with each deleted source.
-  So an agent can forge entries, but can't remove what's been copied;
-  compare the copies to see what it changed. What it writes and removes
-  between two passes, we miss.
+  ...), keeping the old copy. So an agent can forge entries, but can't
+  remove what's been copied; compare the copies to see what it
+  changed. What it writes and removes between two passes, we miss.
+- Some changes no harness makes, and they'd hide later entries: a
+  symlink anywhere in a store, a transcript or directory you can't
+  read (e.g., `chmod 000`), a transcript with another hard link, or a
+  `*.jsonl` that isn't a regular file. We copy nothing through them.
+  These, and the rewrites above, go in
+  `logs/transcripts/events-DATE.log` (once, while each lasts), and
+  `compart` warns you of them when the session ends (or, if it
+  couldn't then, at the next launch). That's when you'd see them: the
+  copier can't write over the harness's screen. A deleted source is
+  only an event, since harnesses delete sessions (e.g., pi's
+  `/resume`).
 - The policy's `transcript-days` (by default 30) says how long to keep a
   copy after it last grew. `0` copies nothing, and deletes what's
   there at the next launch: `compart policy set transcript-days 0`.
@@ -1380,6 +1389,14 @@ Use these only to work around a breakage.
   telemetry answer) are per compartment, so goose asks its first-run
   questions in each; your shared goose setup (e.g., its `AGENTS.md` and
   skills) is read-only there.
+- Changing transcripts as no harness does (see "Transcripts") only gets
+  a warning, after the session. We could stop the workspace's sessions
+  instead: bwrap's `--unshare-pid` makes every process in a
+  compartment a descendant of its `compart`, so killing those kills
+  them all. That needs each `compart` to record its PID in the dossier,
+  so the copier running can stop every session there, not just its
+  own, and perhaps a policy setting to choose between stopping and
+  warning.
 
 ## Testing
 

@@ -1,0 +1,21 @@
+# transcript-stores: where harnesses keep their transcripts (what the
+# agent did, said, and, as far as its model provider shares it,
+# thought), which compart-transcripts copies into the dossier's
+# logs/transcripts/, where no agent can change them. See
+# compartments.md, "Transcripts".
+#
+# One "NAME PATH" per line. NAME names the copies' directory; PATH
+# starts with "~/" and must be inside a line that compartment-paths
+# makes private. We copy every *.jsonl file under PATH, whichever
+# harness wrote it (e.g., pi run from compart claude's shell), so list
+# every harness's here.
+
+# Claude Code: each conversation, and its subagents', under projects/.
+# Its reasoning is only what Anthropic's API returns: a summary, or
+# nothing but an encrypted signature.
+claude ~/.claude/projects
+# pi: each session, with its model's reasoning.
+pi ~/.pi/agent/sessions
+# goose keeps its sessions in a SQLite database
+# (~/.local/share/goose/sessions/sessions.db), not files we can append
+# from, so we don't copy them yet (see design.md, "Transcripts").

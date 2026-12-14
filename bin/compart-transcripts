@@ -1,0 +1,59 @@
+#!/bin/sh
+# compart-transcripts: copy a compartment's transcripts (each store that
+# lib/transcript-stores lists) into its dossier's logs/transcripts/,
+# where no agent can change or remove them, keeping each for DAYS days
+# after it last grew. compart runs this outside every sandbox; see
+# compartments.md, "Transcripts", and lib/transcript-copy.py for how.
+#
+# Usage: compart-transcripts copy DOSSIER DAYS
+#        compart-transcripts follow DOSSIER DAYS PID
+#   copy    one pass (compart runs it before and after each session)
+#   follow  a pass every few seconds until process PID (the compart
+#           running a session) exits; one per dossier at a time
+# DAYS 0 copies nothing, and deletes what's been copied.
+set -eu
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
+me=compart
+
+usage() {
+  echo "Usage: compart-transcripts copy DOSSIER DAYS, or follow DOSSIER DAYS PID" >&2
+  exit 2
+}
+[ "$#" -ge 3 ] || usage
+mode="$1"
+dossier="$2"
+days="$3"
+case "$mode $#" in
+  "copy 3") ;;
+  "follow 4")
+    case "$4" in '' | *[!0-9]*) die "PID isn't a number: $4" ;; esac
+    mode="follow=$4"
+    ;;
+  *) usage ;;
+esac
+case "$days" in '' | *[!0-9]*) die "DAYS isn't a number: $days" ;; esac
+[ -d "$dossier/logs" ] || die "$dossier has no logs/; is it a dossier?"
+read_paths
+
+# Each store, as "NAME COPY REL": COPY is the compartment's own copy of
+# the deepest private path that holds the store (named as compart-enter
+# names it), and REL is the store's path inside it.
+set --
+while read -r name path; do
+  case "$name" in '' | '#'*) continue ;; esac
+  case "$name" in *[!a-z0-9-]*) die "$lib/transcript-stores: bad name: $name" ;; esac
+  # The pattern is the data file's literal text.
+  # shellcheck disable=SC2088
+  case "$path" in '~/'*) path="$HOME/${path#'~/'}" ;; *) die "$lib/transcript-stores: bad path: $path" ;; esac
+  top=""
+  while read -r kind p; do
+    [ "$kind" = private ] && under "$path" "$p" && [ "${#p}" -gt "${#top}" ] && top="$p"
+  done << PATHS
+$paths
+PATHS
+  [ -n "$top" ] || die "$lib/transcript-stores: $path isn't in a private path in compartment-paths."
+  rel="${path#"$top"}"
+  set -- "$@" "$name" "$dossier/state/$(printf '%s' "${top#/}" | tr '/' '%')" "${rel#/}"
+done < "$lib/transcript-stores"
+exec python3 -I "$lib/transcript-copy.py" "$mode" "$dossier/logs/transcripts" "$days" "$@"

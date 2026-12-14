@@ -31,8 +31,8 @@
 # "compart policy" shows what the workspace's policy (in its dossier's
 # policy/; see compartments.md, "Workspace policy") lets its agents do
 # beyond the shared defaults; "compart policy add FILE VALUE",
-# "compart policy remove FILE VALUE", and "compart policy set approvals
-# ask|none" change it. Changes take effect at the next launch. No agent
+# "compart policy remove FILE VALUE", "compart policy set approvals
+# ask|none", and "compart policy set transcript-days DAYS" change it. Changes take effect at the next launch. No agent
 # can do this from inside a compartment, which can't see the dossier.
 #
 # The sandbox policy every harness shares (files and network) is nono's
@@ -60,6 +60,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
+       compart policy set transcript-days DAYS
 
 Run an AI harness, or a command, in this workspace's compartment.
 
@@ -175,6 +176,24 @@ env_lines() {
   done
 }
 
+# check_days NAME D: D is a number of days, with no leading zeros, at
+# most 3650 (about ten years).
+check_days() {
+  case "$2" in
+    '' | *[!0-9]* | 0?*) die "$1: not a number of days: $2" ;;
+  esac
+  [ "$2" -le 3650 ] || die "$1: not a number of days (0-3650): $2"
+}
+
+# days FILE DEFAULT: print the one number of days FILE holds, or DEFAULT
+# if it holds none (or doesn't exist).
+days() {
+  d_value="$(policy_lines "$1")"
+  [ -n "$d_value" ] || { echo "$2"; return; }
+  check_days "policy/${1##*/}" "$d_value"
+  echo "$d_value"
+}
+
 # check_profile NAME P: P is a nono profile's name (letters, digits,
 # and "._/-", not starting with "-"), so it's safe to pass to nono.
 check_profile() {
@@ -233,8 +252,8 @@ check_forward() {
 
 # read_policy DIR: read and check the policy in DIR (the dossier's
 # policy/, or a changed copy of it), setting $local_ports,
-# $expose_ports, $forward_ports, $env_lines, $approvals, $extends, and
-# $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
+# $expose_ports, $forward_ports, $env_lines, $approvals, $extends,
+# $transcript_days, and $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
 # why) if any of that fails, but still runs every check it can.
 read_policy() {
   rp_ok=true
@@ -248,6 +267,8 @@ read_policy() {
   # Missing, each is the safer choice: ask, and no profiles added.
   approvals="$(choice "$1/approvals" ask ask none)" || rp_ok=false
   extends="$(profile_lines "$1/extends")" || rp_ok=false
+  # Missing, it's lib/policy's default.
+  transcript_days="$(days "$1/transcript-days" 30)" || rp_ok=false
   nono_extra=""
   if [ -e "$1/nono-profile.json" ]; then
     if nono profile show "$1/nono-profile.json" --format manifest > /dev/null 2>&1; then
@@ -336,7 +357,7 @@ policy_show() {
   ps_dir="$dossier/policy"
   echo "Policy for $("$bin/compart-workspace" root), in $ps_dir:"
   ps_list="$(printf '%s' "$extends" | tr '\n' ' ')"
-  printf '  %-18s %s\n' approvals "$approvals" extends "${ps_list:-(none)}"
+  printf '  %-18s %s\n' approvals "$approvals" extends "${ps_list:-(none)}" transcript-days "$transcript_days"
   for ps_f in local-ports expose-ports forward-ports; do
     ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
     ps_list="${ps_list% }"
@@ -361,6 +382,7 @@ policy_usage() {
 Usage: compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
+       compart policy set transcript-days DAYS
        compart policy help
 
 Show or change this workspace's policy: what its agents may do beyond
@@ -374,6 +396,9 @@ agent can see. Changes take effect at the next launch.
   set approvals ask|none
                   "none" turns off each harness's approval prompts
                   ("YOLO")
+  set transcript-days DAYS
+                  keep copies of agents' transcripts DAYS days after
+                  they last grew; 0 keeps none
 
   FILE            VALUE
   local-ports     a port agents may serve on, on their own loopback
@@ -389,6 +414,7 @@ Edit nono-profile.json (a nono profile adding to the harness's) in
   compart policy add forward-ports 5432
   compart policy add env PGHOST=127.0.0.1
   compart policy set approvals none
+  compart policy set transcript-days 90
 
 See compartments.md, "Workspace policy".
 EOF
@@ -419,7 +445,8 @@ policy_cmd() {
   fi
   case "$1 $2" in
     "set approvals") ;;
-    "set "*) die "only approvals can be set (to ask or none)." ;;
+    "set transcript-days") check_days "$2" "$3" ;;
+    "set "*) die "only approvals (ask or none) and transcript-days can be set." ;;
     *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
     "add env") check_env "$2" "$3" ;;
     "add extends")
@@ -454,6 +481,7 @@ policy_cmd() {
   mv "$pc_file" "$pc_dir/$2"
   case "$1 $2 $3" in
     "set approvals none") say "approvals is now none: from the next launch, agents here act without asking you." ;;
+    "set transcript-days 0") say "transcript-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
     "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
     *) say "removed $3 from $2; that takes effect at the next launch." ;;
@@ -500,6 +528,15 @@ launch_checks false || exit 1
 # own approval prompts, if it has any.
 yolo=false
 [ "$approvals" = ask ] || yolo=true
+# Transcripts (see compartments.md, "Transcripts"): copy what's new
+# since the last session, and delete copies older than transcript-days.
+# With COMPART_DISABLE there's no compartment, so nothing to copy from.
+transcripts=false
+if [ -z "${COMPART_DISABLE:-}" ]; then
+  transcripts=true
+  "$bin/compart-transcripts" copy "$dossier" "$transcript_days" ||
+    echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
+fi
 
 # A display for the compartment's GUI programs: its own nested weston
 # window, shared by its sessions, which compart-display starts when a
@@ -663,6 +700,14 @@ flock -s 9
 [ -z "$display" ] || WAYLAND_DISPLAY="$desktop_wayland" DISPLAY="$desktop_x" XAUTHORITY="$desktop_xauth" \
   "$bin/compart-display" start ||
   echo "compart: continuing without a display (see above)." >&2
+# Copy transcripts as they grow, until we exit (or, if another
+# session's copier is running, after it), in its own session so Ctrl-C
+# doesn't reach it. Its messages go to the dossier, not your terminal.
+if "$transcripts" && [ "$transcript_days" -gt 0 ]; then
+  rotate_log "$dossier/logs/transcripts.log"
+  setsid "$bin/compart-transcripts" follow "$dossier" "$transcript_days" "$$" \
+    < /dev/null >> "$dossier/logs/transcripts.log" 2>&1 9>&- &
+fi
 # A per-directory cache directory, not the shared ~/.cache, so a tool
 # run in one directory (e.g., pip or npm) can't read or poison
 # another's. npm ignores XDG_CACHE_HOME, so we tell it too. Only the
@@ -679,6 +724,10 @@ env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
 python3 -I -c 'import sys, termios; termios.tcflush(sys.stdin, termios.TCIFLUSH)' 2> /dev/null < /dev/tty || :
 exec 9>&-
 trap - INT QUIT
+# Now, so the copies are complete when we return, whichever session's
+# copier is running.
+! "$transcripts" || "$bin/compart-transcripts" copy "$dossier" "$transcript_days" ||
+  echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
 # The last session here stops the display: an exclusive lock is ours
 # only once no other session holds its shared one.
 [ -z "$display" ] || flock -n "$dossier/logs/sessions.lock" "$bin/compart-display" stop || :

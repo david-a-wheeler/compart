@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -64,7 +64,7 @@ for f in $SCRIPTS; do
 done
 
 step "python"
-for f in lib/new-session-keyring lib/snapshot-feed.py tests/compartment-sweep.py tests/net-probe.py; do
+for f in lib/new-session-keyring lib/snapshot-feed.py lib/transcript-copy.py tests/compartment-sweep.py tests/net-probe.py; do
   python3 -m py_compile "$f" || failed "$f (py_compile)"
 done
 # new-session-keyring runs its command, and passes on its exit status.
@@ -478,7 +478,7 @@ cp "$wst/expose-ports" "$d1/policy/expose-ports"
 # The rest of the workspace policy (see compartments.md, "Workspace
 # policy"). forward-ports: pasta forwards each VM port in, and nono
 # opens it; not in the ephemeral range, nor a port the agent serves on.
-for f in forward-ports env approvals; do
+for f in forward-ports env approvals transcript-days; do
   cp "$d1/policy/$f" "$wst/$f"
 done
 echo 5432 >> "$d1/policy/forward-ports"
@@ -551,6 +551,12 @@ ask'; do
   [ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted approvals '$bad'"
 done
 cp "$wst/approvals" "$d1/policy/approvals"
+# A launch copies the compartment's transcripts into the dossier.
+tc="$d1/state/$(printf '%s' "${fh#/}/.claude" | tr '/' '%')/projects/-x"
+mkdir -p "$tc"
+printf '{"t":1}\n' > "$tc/t.jsonl"
+cargs "$fh/projects/p1" > /dev/null
+[ -s "$d1/logs/transcripts/claude/-x%2Ft.jsonl" ] || failed "a launch copies transcripts"
 cp "$d1/policy/extends" "$wst/extends"
 for bad in -x 'a b' 'x;y'; do
   printf '%s\n' "$bad" >> "$d1/policy/extends"
@@ -595,6 +601,13 @@ pol add nono-profile.json x > /dev/null 2>&1 && failed "compart policy added to 
 pol set approvals none 2>&1 | grep -q "without asking" || failed "compart policy set approvals none"
 [ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy set approvals: file"
 pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals maybe"
+[ "$(grep -v '^#' "$d1/policy/transcript-days")" = 30 ] || failed "prepare made transcript-days 30"
+pol set transcript-days 90 2> /dev/null && [ "$(grep -v '^#' "$d1/policy/transcript-days")" = 90 ] ||
+  failed "compart policy set transcript-days"
+for bad in 012 x 3651 -1; do
+  pol set transcript-days "$bad" > /dev/null 2>&1 && failed "compart policy set transcript-days $bad"
+done
+pol set transcript-days 0 2>&1 | grep -q "deleted" || failed "compart policy set transcript-days 0"
 # compart policy add extends: only a profile nono knows (here, the
 # stand-in's "good").
 npol() { (cd "$fh/projects/p1" && wsenv PATH="$wst/np-bin:$PATH" "$cbin/compart" policy "$@"); }
@@ -604,13 +617,13 @@ npol remove extends good 2> /dev/null && ! grep -qx good "$d1/policy/extends" ||
 pol set network narrow > /dev/null 2>&1 && failed "compart policy set network"
 pol set env x > /dev/null 2>&1 && failed "compart policy set env"
 out="$(pol 2> /dev/null)"
-for want in "approvals          none" "extends            compart-read-most-sites" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
+for want in "approvals          none" "transcript-days    0" "extends            compart-read-most-sites" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
   printf '%s\n' "$out" | grep -qF -- "$want" || failed "compart policy: shows '$want': $out"
 done
 pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"
 pol remove forward-ports 5432 2>&1 | grep -q "nothing to do" || failed "compart policy remove, again"
 pol remove env PGHOST 2> /dev/null || failed "compart policy remove env"
-for f in forward-ports env approvals; do
+for f in forward-ports env approvals transcript-days; do
   grep -q '^#' "$d1/policy/$f" || failed "compart policy kept $f's comments"
   cp "$wst/$f" "$d1/policy/$f"
 done
@@ -1028,6 +1041,129 @@ for f in compartment-paths netns-resolv.conf new-session-keyring workspace-forbi
       ;;
   esac
 done
+
+step "transcripts (compart-transcripts)"
+# A fake HOME and dossier: the compartment's copies of ~/.claude and
+# ~/.pi/agent/sessions, named as compart-enter names them.
+th="$tmp/th"
+td="$tmp/tdossier"
+mkdir -p "$th" "$td/logs" "$td/state"
+thp="$(cd "$th" && pwd -P)"
+cc="$td/state/$(printf '%s' "${thp#/}/.claude" | tr '/' '%')"
+pc="$td/state/$(printf '%s' "${thp#/}/.pi/agent/sessions" | tr '/' '%')"
+mkdir -p "$cc/projects/-w" "$pc/--w--"
+tr_out="$td/logs/transcripts"
+trc() { HOME="$thp" bin/compart-transcripts copy "$td" "${1:-30}"; }
+# events: the event log, all of it.
+events() { cat "$tr_out"/events-*.log 2> /dev/null || :; }
+printf '{"a":1}\n' > "$cc/projects/-w/s1.jsonl"
+printf '{"p":1}\n' > "$pc/--w--/p1.jsonl"
+echo secret > "$th/secret.jsonl"
+ln -s "$th/secret.jsonl" "$cc/projects/-w/link.jsonl"
+ln -s "$th" "$cc/projects/dirlink"
+ln "$th/secret.jsonl" "$cc/projects/-w/hard.jsonl"
+echo notes > "$cc/projects/-w/notes.txt"
+trc || failed "compart-transcripts copy"
+m1="$tr_out/claude/-w%2Fs1.jsonl"
+[ "$(cat "$m1" 2> /dev/null)" = '{"a":1}' ] || failed "a transcript is copied"
+[ "$(cat "$tr_out/pi/--w--%2Fp1.jsonl" 2> /dev/null)" = '{"p":1}' ] || failed "pi's transcript is copied"
+! grep -rq secret "$tr_out" || failed "a symlink or hard link is copied"
+[ ! -e "$tr_out/claude/-w%2Fnotes.txt" ] || failed "a file not *.jsonl is copied"
+[ "$(stat -c %a "$tr_out")" = 700 ] || failed "logs/transcripts is private"
+printf '{"a":2}\n' >> "$cc/projects/-w/s1.jsonl"
+trc
+[ "$(wc -l < "$m1")" -eq 2 ] || failed "what's appended is copied"
+trc
+[ "$(wc -l < "$m1")" -eq 2 ] || failed "an unchanged transcript is copied again"
+[ -z "$(events)" ] || failed "events with nothing to report: $(events)"
+# Shrunk: the new copy has all of it; the old one stays.
+printf '{"b":1}\n' > "$cc/projects/-w/s1.jsonl"
+trc
+[ "$(wc -l < "$m1")" -eq 2 ] || failed "the first copy stays after the source shrinks"
+[ "$(cat "$m1.2" 2> /dev/null)" = '{"b":1}' ] || failed "a shrunk source is copied anew"
+events | grep -q 'shrank from 16 to 8 bytes' || failed "a shrunk source is an event"
+# Rewritten in place, as long or longer.
+printf '{"c":1}\n{"c":2}\n' > "$cc/projects/-w/s1.jsonl"
+trc
+[ "$(wc -l < "$m1.3" 2> /dev/null)" -eq 2 ] || failed "a rewritten source is copied anew"
+events | grep -q 'rewritten before byte 8' || failed "a rewritten source is an event"
+# Replaced by another file (rename).
+cp "$cc/projects/-w/s1.jsonl" "$cc/projects/-w/new"
+printf '{"c":3}\n' >> "$cc/projects/-w/new"
+mv "$cc/projects/-w/new" "$cc/projects/-w/s1.jsonl"
+trc
+[ "$(wc -l < "$m1.4" 2> /dev/null)" -eq 3 ] || failed "a replaced source is copied anew"
+events | grep -q 'replaced by another file' || failed "a replaced source is an event"
+rm "$cc/projects/-w/s1.jsonl"
+trc
+events | grep -q 's1.jsonl: source deleted' || failed "a deleted source is an event"
+[ -s "$m1.4" ] || failed "a deleted source's copy stays"
+# Odd names can't escape logs/transcripts or collide.
+nl="$(printf 'a\nb.jsonl')"
+printf '{}\n' > "$cc/projects/-w/$nl"
+printf '{}\n' > "$cc/projects/-w/%2F.jsonl"
+trc
+[ -s "$tr_out/claude/-w%2Fa%0Ab.jsonl" ] && [ -s "$tr_out/claude/-w%2F%252F.jsonl" ] ||
+  failed "odd names are copied under their encoded names"
+# The cap: copying stops, says so, and resumes once there's room.
+printf '%01000d\n' 0 > "$pc/--w--/big.jsonl"
+HOME="$thp" COMPART_TRANSCRIPTS_MAX_BYTES=600 bin/compart-transcripts copy "$td" 30 2> "$tmp/tr-err" || :
+grep -q 'stopped copying' "$tmp/tr-err" || failed "a full transcripts directory is a warning"
+events | grep -q 'transcripts are full' || failed "a full transcripts directory is an event"
+trc
+[ "$(wc -c < "$tr_out/pi/--w--%2Fbig.jsonl")" -eq 1001 ] || failed "copying resumes once there's room"
+# Aging: a copy that hasn't grown in DAYS days goes, and its state with
+# it once its source is gone.
+touch -d '40 days ago' "$m1" "$m1.2" "$m1.3" "$m1.4"
+trc
+[ ! -e "$m1" ] && [ ! -e "$m1.4" ] || failed "old copies are deleted"
+[ -e "$tr_out/pi/--w--%2Fp1.jsonl" ] || failed "a recent copy is kept"
+! grep -q 's1.jsonl' "$tr_out/.state.json" || failed "a deleted, aged-out source is forgotten"
+# A store too deep to walk is an event once, not at every pass.
+deep="$pc/d"
+i=0
+while [ "$i" -lt 13 ]; do deep="$deep/d"; i=$((i + 1)); done
+mkdir -p "$deep"
+trc
+trc
+[ "$(events | grep -c 'pi: unreadable')" -eq 1 ] || failed "a store too deep is one event: $(events)"
+rm -rf "$pc/d"
+# Days 0 deletes them all.
+trc 0
+[ -z "$(find "$tr_out" -type f ! -name '.*')" ] || failed "transcript-days 0 deletes every copy"
+# The agent's own stores can't send us outside the dossier.
+rm -rf "$cc/projects"
+ln -s "$th" "$cc/projects"
+trc
+[ -z "$(find "$tr_out/claude" -type f)" ] || failed "a symlinked store is followed"
+rm "$cc/projects"
+mkdir -p "$cc/projects/-w"
+# follow: copies while its PID lives, then once more; a second one
+# waits its turn.
+sleep 300 &
+p1=$!
+sleep 300 &
+p2=$!
+HOME="$thp" bin/compart-transcripts follow "$td" 30 "$p1" &
+f1=$!
+HOME="$thp" bin/compart-transcripts follow "$td" 30 "$p2" &
+f2=$!
+printf '{"f":1}\n' > "$cc/projects/-w/f.jsonl"
+mf="$tr_out/claude/-w%2Ff.jsonl"
+i=0
+while [ ! -s "$mf" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ -s "$mf" ] || failed "follow copies a transcript while its session runs"
+kill "$p1"
+wait "$f1" || failed "follow exits when its PID does"
+printf '{"f":2}\n' >> "$cc/projects/-w/f.jsonl"
+i=0
+while [ "$(wc -l < "$mf")" -lt 2 ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+[ "$(wc -l < "$mf")" -eq 2 ] || failed "a waiting follow takes over"
+kill "$p2"
+wait "$f2" || failed "the second follow exits when its PID does"
+wait "$p1" "$p2" 2> /dev/null || :
+HOME="$thp" bin/compart-transcripts copy "$td" x > /dev/null 2>&1 && failed "compart-transcripts took DAYS x"
+HOME="$thp" bin/compart-transcripts follow "$td" 30 > /dev/null 2>&1 && failed "compart-transcripts follow took no PID"
 
 step "compart (usage and unknown harnesses)"
 for h in --help -h help; do

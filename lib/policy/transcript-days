@@ -1,0 +1,9 @@
+# How many days to keep a copy of this workspace's transcripts (what its
+# agents did, said, and thought, as far as each harness records it),
+# counted from when each last grew. compart copies them into the
+# dossier's logs/transcripts/ while a session runs, where no agent can
+# change or remove them. 0 copies nothing, and deletes what's been
+# copied at the next launch.
+# Lines starting with "#", and blank lines, don't count. See
+# compartments.md, "Transcripts".
+30

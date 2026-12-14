@@ -196,6 +196,34 @@ discards unread terminal input as soon as the session ends, which
 also drops anything you typed ahead. We don't filter the escape
 sequences themselves, since the harnesses' displays need them.
 
+## Transcripts: copied out, append-only, per harness
+
+compart copies harnesses' transcripts into the dossier (see
+compartments.md, "Transcripts"), since a harness keeps them where its
+agent can change them. Decisions a later change might undo:
+
+- We copy from every harness's store in each compartment, not just
+  the harness you started, since one can start another (e.g., pi from
+  `compart sh`).
+- We copy each store's files as they are, appending bytes, rather than
+  merge them into one log. The copier runs outside the sandbox on files
+  the agent controls, so it must not parse them; harnesses' formats
+  change on their own; and their own tools can read the copies. A tool
+  that merges them, if we want one, can run later, on the copies.
+- A source that shrinks, is replaced, or no longer ends as it did gets a
+  new copy from byte 0, keeping the old: nothing copied is lost, though
+  an agent can forge entries.
+- Not a log at the inference engine or a provider's proxy: that would
+  see every workspace at once (too much in one place), and can't
+  separate them for analysis.
+- Each copier lives as long as the compart that started it (a pidfd),
+  not as long as the dossier's sessions lock, which it would otherwise
+  have to take exclusively now and then, making `compart move` or the
+  display's stop fail.
+- goose isn't copied: it keeps sessions in SQLite. Copying it would mean
+  reading rows from a database the agent controls, so it needs its own
+  design.
+
 ## Snapshots before each session
 
 compart takes a snapshot of the files the workspace's git repository

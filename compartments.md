@@ -308,7 +308,7 @@ binds its grants at start, so a directory made later stays denied.
 | --- | --- | --- |
 | `workspace` | none | `DIR`'s real path when last launched |
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
-| `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots") |
+| `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts") |
 | `policy/` | none | what you let its agents do beyond the defaults (see "Workspace policy") |
 | `git/` | none | `approved`: the repositories' git settings you've approved (see `compart-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
@@ -518,6 +518,7 @@ keeps what it started with.
 | `forward-ports` | port numbers | connect to these services on the VM, at `127.0.0.1:PORT` |
 | `env` | `NAME=VALUE` lines | have these environment variables |
 | `approvals` | `ask` or `none` | act without asking you first, with `none` |
+| `transcript-days` | a number of days | nothing: it says how long to keep copies of their transcripts (see "Transcripts") |
 | `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
@@ -791,6 +792,52 @@ It doesn't cover untracked files, history (commits that were never
 pushed and got garbage-collected), tracked paths below a symlink, or
 damage done during a session, since the newest snapshot is from its
 start. `history/snapshot-plan.md` has the design and why.
+
+### Transcripts
+
+Each harness records its sessions: what the agent did (its tool calls
+and their results), what it said, and what it thought, as far as its
+model provider shares that. Claude Code gets only a summary of its
+model's reasoning, or none, from Anthropic's API; pi records what a
+local model reasons in full. But a harness keeps them in the
+compartment's own state, where an agent (or anything it runs) can
+change or delete them. So `compart` copies them to the dossier's
+`logs/transcripts/`, where no agent can reach them, for you to look
+through later:
+
+- `lib/transcript-stores` lists where each harness keeps them (data,
+  so adding a harness means adding a line). Every compartment has
+  every harness's state, so we copy from all of them, whichever harness
+  you started: pi run from `compart claude`'s shell is copied too.
+- `compart-transcripts` copies what's new before each session and
+  after it, and every 2 seconds while it runs (one copier per dossier,
+  until its last session ends). Its messages go to `logs/transcripts.log`.
+- Copies only grow. If a source file shrinks, is replaced, or no longer
+  ends with what we last copied, we copy it anew (`FILE.2`, `FILE.3`,
+  ...), keeping the old copy, and note that in
+  `logs/transcripts/events-DATE.log`, along with each deleted source.
+  So an agent can forge entries, but can't remove what's been copied;
+  compare the copies to see what it changed. What it writes and removes
+  between two passes, we miss.
+- The policy's `transcript-days` (by default 30) says how long to keep a
+  copy after it last grew. `0` copies nothing, and deletes what's
+  there at the next launch: `compart policy set transcript-days 0`.
+- So an agent can't fill your disk (e.g., by shrinking a file over and
+  over), copying stops at 1 GB per workspace (set
+  `COMPART_TRANSCRIPTS_MAX_BYTES` to change that), with a warning at the
+  next launch; it resumes where it left off once old copies age out.
+
+Each copy is in `logs/transcripts/HARNESS/`, named by its path in the
+harness's store, percent-encoded (so `/` is `%2F`), and holds the
+harness's own format, so its own tools can read it. They're as
+private as the rest of the dossier, but hold whatever you showed the
+agent, so think before you share them. `transcript-copy.py`, which
+does the copying, opens every path through directory descriptors with
+`O_NOFOLLOW`, and copies only regular `*.jsonl` files with one link,
+so an agent can't point it at your other files.
+
+goose keeps its sessions in a SQLite database, not files we can copy
+by appending, so we don't copy them yet.
 
 ## How it's built
 

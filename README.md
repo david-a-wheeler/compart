@@ -38,9 +38,10 @@ them itself:
 - pasta (from passt) gives each run its own network namespace, so an
   agent can't see or reach the machine's local services.
 - Each workspace has a *dossier*, outside the workspace, that its agent
-  can't change: its policy (e.g., ports it may use), logs, the
-  harness's private state, snapshots of its files, and an inbox and
-  outbox for passing files to and from the agent.
+  can't change: its policy (e.g., ports it may use), logs (including
+  copies of its harnesses' transcripts: what the agent did, said, and
+  thought), the harness's private state, snapshots of its files, and
+  an inbox and outbox for passing files to and from the agent.
 - Since an agent can write its workspace's `.git`, compart makes git
   ignore the riskiest settings a repository can plant, and asks you
   about any risky change before and after each session.
@@ -147,7 +148,7 @@ Put your site's own files in `/usr/local/etc/compart`
   (pasta and bwrap) and runs nono in it; `compart-workspace` finds the
   workspace and prepares its dossier; `compart-git-check`,
   `compart-snapshot`, and `compart-grant-check` are the checks around
-  each session; `compart-display` and `compart-display-copy` give a
+  each session; `compart-transcripts` copies transcripts out; `compart-display` and `compart-display-copy` give a
   compartment its own display.
 - `lib/`: data and helpers they read: `compart.sh` (what the commands
   share), `compartment-paths` (what's private to each compartment),

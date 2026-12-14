@@ -377,6 +377,10 @@ we could find two, so one mistake doesn't break it.
 - `compart-snapshot` saves the workspace's tracked files into the
   dossier before each session, reading them without following symlinks.
 - nono's log goes to the dossier, where the agent can't change it.
+- `compart-transcripts` copies harnesses' transcripts (what agents did,
+  said, and thought) to the dossier as they grow, where the agent can't
+  change or remove them; a source it shrinks or rewrites is copied
+  anew, keeping the old copy (see compartments.md, "Transcripts").
 
 ## 6. Secure design principles
 
@@ -429,7 +433,9 @@ parentheses):
   compartment's `/tmp` is in its dossier for that reason. A dossier
   that's a symlink, or isn't yours, is refused. `snapshot-feed.py` opens
   every path through directory descriptors with `O_NOFOLLOW`, and
-  restore refuses to write below a directory that's become a symlink.
+  so does `transcript-copy.py` (in the compartment's own state, which
+  the agent controls), which also copies only regular files with one
+  link; restore refuses to write below a directory that's become a symlink.
   goose's first-run config is written with the shell's noclobber, so it
   won't follow or replace a planted file. `compart-enter`'s tidy step
   removes only symlinks, and empty placeholders, at read-only mount

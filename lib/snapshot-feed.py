@@ -29,8 +29,30 @@ import os
 import stat
 import subprocess
 import sys
+from typing import NamedTuple
 
 CHUNK = 1 << 20
+
+
+class Key(NamedTuple):
+    """What we compare to see whether a file changed, and its git mode."""
+
+    ino: int
+    size: int
+    ctime: int
+    mtime: int
+    mode: str
+
+
+class Entry(NamedTuple):
+    """A path to save: its parent's descriptor, its name there, its Key,
+    and its blob ID if the cache says it's unchanged, else None."""
+
+    path: bytes
+    dirfd: int
+    name: bytes
+    key: Key
+    oid: str
 
 
 def quote(path):
@@ -56,7 +78,7 @@ def read_cache(name):
         if not rec:
             continue
         ino, size, ctime, mtime, mode, oid, path = rec.split(b" ", 6)
-        cache[path] = ((int(ino), int(size), int(ctime), int(mtime), mode.decode()), oid.decode())
+        cache[path] = (Key(int(ino), int(size), int(ctime), int(mtime), mode.decode()), oid.decode())
     return cache
 
 
@@ -98,13 +120,19 @@ class Tree:
 
 
 def key(st):
+    """Return ST's Key, or None if it's neither a regular file nor a symlink."""
     if stat.S_ISLNK(st.st_mode):
         mode = "120000"
     elif stat.S_ISREG(st.st_mode):
         mode = "100755" if st.st_mode & stat.S_IXUSR else "100644"
     else:
         return None
-    return (st.st_ino, st.st_size, st.st_ctime_ns, st.st_mtime_ns, mode)
+    return Key(st.st_ino, st.st_size, st.st_ctime_ns, st.st_mtime_ns, mode)
+
+
+def blob_hasher(size):
+    """Return a hash that gives git's blob ID once it's fed SIZE bytes."""
+    return hashlib.sha1(b"blob %d\0" % size)
 
 
 def main():
@@ -117,7 +145,7 @@ def main():
     tree = Tree(root)
 
     # First pass: stat everything, to see whether anything changed.
-    entries = []  # (path, dirfd, name, key, cached blob ID or None)
+    entries = []
     skipped = 0
     for path in paths:
         parent, _, name = path.rpartition(b"/")
@@ -135,11 +163,11 @@ def main():
         if k is None:
             skipped += not stat.S_ISDIR(st.st_mode)
             continue
-        hit = cache.get(path)
-        entries.append((path, dfd, name, k, hit[1] if hit and hit[0] == k else None))
+        cached_key, cached_oid = cache.get(path, (None, None))
+        entries.append(Entry(path, dfd, name, k, cached_oid if cached_key == k else None))
     if skipped:
         print(f"compart-snapshot: didn't save {skipped} tracked path(s) below a symlink or of an odd type.", file=sys.stderr)
-    if len(entries) == len(cache) and all(e[4] for e in entries):
+    if len(entries) == len(cache) and all(e.oid for e in entries):
         return 3
 
     with open(message_file, "rb") as f:
@@ -153,15 +181,15 @@ def main():
         out.write(b"data %d\n%s\n" % (len(message), message))
         for path, dfd, name, k, oid in entries:
             if oid:
-                out.write(b"M %s %s %s\n" % (k[4].encode(), oid.encode(), quote(path)))
+                out.write(b"M %s %s %s\n" % (k.mode.encode(), oid.encode(), quote(path)))
                 new_cache.append((path, k, oid))
                 continue
-            if k[4] == "120000":
+            if k.mode == "120000":
                 try:
                     data = os.readlink(name, dir_fd=dfd)
                 except OSError:
                     continue
-                h = hashlib.sha1(b"blob %d\0" % len(data))
+                h = blob_hasher(len(data))
                 h.update(data)
                 out.write(b"M 120000 inline %s\ndata %d\n%s\n" % (quote(path), len(data), data))
                 new_cache.append((path, k, h.hexdigest()))
@@ -173,11 +201,11 @@ def main():
             with os.fdopen(fd, "rb") as f:
                 st = os.fstat(f.fileno())
                 k = key(st)
-                if k is None or k[4] == "120000":
+                if k is None or k.mode == "120000":
                     continue
                 size = st.st_size
-                h = hashlib.sha1(b"blob %d\0" % size)
-                out.write(b"M %s inline %s\ndata %d\n" % (k[4].encode(), quote(path), size))
+                h = blob_hasher(size)
+                out.write(b"M %s inline %s\ndata %d\n" % (k.mode.encode(), quote(path), size))
                 # Send exactly SIZE bytes, even if the file changes meanwhile.
                 left = size
                 while left:
@@ -201,7 +229,7 @@ def main():
         return 1
     with open(cache_out, "wb") as f:
         for path, k, oid in new_cache:
-            f.write(b"%d %d %d %d %s %s %s\0" % (k[0], k[1], k[2], k[3], k[4].encode(), oid.encode(), path))
+            f.write(b"%d %d %d %d %s %s %s\0" % (k.ino, k.size, k.ctime, k.mtime, k.mode.encode(), oid.encode(), path))
     return 0
 
 

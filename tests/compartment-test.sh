@@ -400,7 +400,7 @@ host_probe="curl -s -o /dev/null --max-time 5 http://$gw:$port/"
 if [ -n "$gw" ] && [ -n "$port" ] && $host_probe; then
   r=$(run_agent "$a" "python3 ,net-probe.py connect $port $gw")
   check "an agent can't connect to the host's port $port" "$r" refused
-  r=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --extends compart-broad --allow-cwd -- sh -c '$host_probe && echo reached || echo refused'")
+  r=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --extends compart-read-most-sites --allow-cwd -- sh -c '$host_probe && echo reached || echo refused'")
   check "an agent can't reach the host's port $port through nono's proxy" "$r" refused
 else
   echo "skip: no host service to check (set COMPART_TEST_HOST_PORT to one that answers on ${gw:-the default gateway})."

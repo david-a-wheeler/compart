@@ -29,12 +29,10 @@ An agent in a compartment **can**:
   global instructions `~/.agents/AGENTS.md`, and `~/.claude/CLAUDE.md`,
   `settings.json`, skills, and plugins, and pi's setup in `~/.pi`), so it
   applies everywhere.
-- Reach the web through nono's proxy, as the network policy allows:
-  with `compart-broad` in the workspace's `extends` policy, GET and
-  HEAD to any site
-  plus the harness's own hosts (e.g., Claude's API); narrow, only the
-  narrow
-  allowlist.
+- Reach the web through nono's proxy, as the network policy allows: with
+  `compart-read-most-sites` in the workspace's `extends` policy, GET and
+  HEAD to any site plus the harness's own hosts (e.g., Claude's API);
+  narrow, only the narrow allowlist.
 - Reach sites by name: nono's proxy looks them up, through the VM's
   resolver.
 - Run its own servers and tests on its own loopback: on any port the
@@ -107,9 +105,9 @@ What a compartment does **not** protect against:
   They're only nono's phantom tokens, though (see "Claude's login"),
   so an agent can use your login through nono's proxy while it runs,
   but can't take it elsewhere.
-- Broad GET to the web is a way to send data out (e.g., in a URL's
-  query string). That's each workspace's policy choice: set its
-  `extends` without `compart-broad` when that matters (see "Workspace
+- Broad GET to the web is a way to send data out (e.g., in a URL's query
+  string). That's each workspace's policy choice: set its `extends`
+  without `compart-read-most-sites` when that matters (see "Workspace
   policy").
 - An agent's own servers on fixed ports below 32768 (e.g., Rails's
   3000) need those ports listed in `local-ports` (see "Ports").
@@ -484,7 +482,7 @@ that the agent controls everything that server sends you:
 
 Each workspace's dossier has a `policy/` directory: what you let its
 agents do beyond the shared defaults. By default it lets them do
-nothing extra but GET from the whole web (`compart-broad`, in
+nothing extra but GET from the whole web (`compart-read-most-sites`, in
 `extends`), except under `~/sensitive`, where a new workspace's
 `extends` is empty. Where a
 workspace is only sets these starting points; after that, its policy
@@ -502,7 +500,7 @@ compart policy add forward-ports 5432       # add a port to a port list
 compart policy add env PGHOST=127.0.0.1     # set a variable (replaces its old value)
 compart policy remove env PGHOST            # remove a port, or a variable by name
 compart policy set approvals none           # "YOLO" here; "ask" undoes it
-compart policy remove extends compart-broad # only the allowlist; "add" undoes it
+compart policy remove extends compart-read-most-sites # only the allowlist; "add" undoes it
 compart policy help                         # explain these
 ```
 
@@ -520,7 +518,7 @@ keeps what it started with.
 | `forward-ports` | port numbers | connect to these services on the VM, at `127.0.0.1:PORT` |
 | `env` | `NAME=VALUE` lines | have these environment variables |
 | `approvals` | `ask` or `none` | act without asking you first, with `none` |
-| `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-broad`: GET and HEAD to any site) |
+| `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
 In each file but `nono-profile.json`, blank lines and lines starting
@@ -618,15 +616,15 @@ in this workspace's compartment, quietly:
   `--approve` is something else: it trusts the settings and extensions
   a workspace holds.)
 
-The compartment limits agents just as much either way (everything
-under "What a compartment can and can't do" still holds), and snapshots and
+The compartment limits agents just as much either way (everything under
+"What a compartment can and can't do" still holds), and snapshots and
 the git check still work. What you lose is a person seeing each step
 first. So, unasked, an agent can change the workspace (snapshots undo
 changes to tracked files), send data out through broad GET, and use
 every hole this policy pokes, e.g., change the data behind a
 `forward-ports` service. Where a person's judgment is the point, keep
-`ask` (and probably leave `compart-broad` out of `extends`). An agent can't change this
-setting, since it can't see `policy/`.
+`ask` (and probably leave `compart-read-most-sites` out of `extends`).
+An agent can't change this setting, since it can't see `policy/`.
 
 #### nono-profile.json: anything else nono can grant
 
@@ -881,7 +879,7 @@ harness's `nono run` command, adding:
 - `--extends compart-loopback` always (port 0 and the ephemeral range;
   see "Ports").
 - `--extends NAME` for each profile the policy's `extends` lists
-  (e.g., `compart-broad`, GET and HEAD to any site), which
+  (e.g., `compart-read-most-sites`, GET and HEAD to any site), which
   `compart-enter` gets too, as `--nono-extends`, to show the
   compartment what it grants.
 - `--log-file` in the dossier's `logs/`, outside every sandbox grant.

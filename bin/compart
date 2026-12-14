@@ -38,11 +38,11 @@
 # The sandbox policy every harness shares (files and network) is nono's
 # "default" profile (profiles/default.json), which install.sh installs
 # and every nono pack extends, plus the profiles the workspace's policy
-# lists in extends (e.g., compart-broad, GET and HEAD to the whole web).
-# To allow one more host for one run, set NONO_ALLOW_DOMAIN, e.g.,
-# NONO_ALLOW_DOMAIN=docs.example.org compart claude; that matters only
-# without compart-broad, whose GET-only rules would otherwise apply to
-# it.
+# lists in extends (e.g., compart-read-most-sites, GET and HEAD to the
+# whole web). To allow one more host for one run, set NONO_ALLOW_DOMAIN,
+# e.g., NONO_ALLOW_DOMAIN=docs.example.org compart claude; that matters
+# only without compart-read-most-sites, whose GET-only rules would
+# otherwise apply to it.
 
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
@@ -382,7 +382,7 @@ agent can see. Changes take effect at the next launch.
                   agents get what any local client of it gets)
   env             NAME=VALUE, a variable in agents' environment
   extends         a nono profile agents get besides their harness's
-                  (e.g., compart-broad, GET and HEAD to any site)
+                  (e.g., compart-read-most-sites, GET and HEAD to any site)
 
 Edit nono-profile.json (a nono profile adding to the harness's) in
 "$(compart dossier)/policy" yourself. Examples:
@@ -582,8 +582,8 @@ for p in $forward_ports; do
 done
 compartment_opts="--nono-profile $profile"
 # policy/extends: the nono profiles the workspace adds (e.g.,
-# compart-broad), for nono and for compart-enter, which shows the
-# compartment what they grant. Their names hold no spaces (checked).
+# compart-read-most-sites), for nono and for compart-enter, which shows
+# the compartment what they grant. Their names hold no spaces (checked).
 extends_opts=""
 for e in $extends; do
   compartment_opts="$compartment_opts --nono-extends $e"

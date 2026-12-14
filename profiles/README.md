@@ -48,14 +48,13 @@ rule. Record here any known exposure we can't avoid.
   That turns on nono's proxy: the agent can reach only allowed hosts,
   can't make DNS queries, and on hosts that accept writes (including
   model providers, Hugging Face, and Wikipedia) can make only GETs,
-  HEADs, and a few read-only POSTs (e.g., git fetch and GitHub
-  GraphQL). It also refuses known exfiltration sinks (request
-  catchers, tunnels, and paste sites). `tests/agent-network-test.sh`
-  (run by hand) checks it. This narrow list is all that applies when a
-  workspace's policy (`extends`) doesn't list `compart-broad`; when it
-  does, `compart` adds it (below). For one more host for one
-  run in a narrow workspace, set
-  `NONO_ALLOW_DOMAIN` (one host), e.g.,
+  HEADs, and a few read-only POSTs (e.g., git fetch and GitHub GraphQL).
+  It also refuses known exfiltration sinks (request catchers, tunnels,
+  and paste sites). `tests/agent-network-test.sh` (run by hand) checks
+  it. This narrow list is all that applies when a workspace's policy
+  (`extends`) doesn't list `compart-read-most-sites`; when it does,
+  `compart` adds it (below). For one more host for one run in a narrow
+  workspace, set `NONO_ALLOW_DOMAIN` (one host), e.g.,
   `NONO_ALLOW_DOMAIN=docs.example.org compart claude`.
 
   Known exposure: the packs' runtime groups grant all of `~/.cargo`,
@@ -69,10 +68,10 @@ rule. Record here any known exposure we can't avoid.
   `http.extraheader`, or a URL with a password in `url.*.insteadOf`).
   Keep them in a credential helper's store instead, which no profile
   grants.
-- `compart-broad.json`: GET and HEAD to every host under every TLD (one
-  `*.<tld>` entry each), which `compart` adds to every launch whose
-  workspace's `extends` policy lists it (a new workspace's does,
-  except under `~/sensitive`). `../update-broad-profile.sh`
+- `compart-read-most-sites.json`: GET and HEAD to every host under every
+  TLD (one `*.<tld>` entry each), which `compart` adds to every launch
+  whose workspace's `extends` policy lists it (a new workspace's does,
+  except under `~/sensitive`). `../update-read-most-sites-profile.sh`
   regenerates it from IANA's TLD list; run it now and then.
 - `compart-loopback.json`: listening on port 0 and every port in Linux's
   ephemeral range (32768 to 60999), which `compart` adds to every

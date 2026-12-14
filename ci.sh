@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-broad-profile.sh bin/compart bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -84,10 +84,10 @@ jq -e '.network.allow_domain | length > 0 and all(
 jq -e '.network.deny_domain | length > 0 and all(type == "string")' \
   profiles/default.json > /dev/null || failed "profiles/default.json deny_domain"
 # The broad profile is many GET- and HEAD-only "*.<tld>" entries.
-jq -e '.meta.name == "compart-broad" and (.network.allow_domain | length > 1000 and all(
+jq -e '.meta.name == "compart-read-most-sites" and (.network.allow_domain | length > 1000 and all(
     (.domain | test("^[*][.][a-z0-9-]+$")) and
     ([.endpoints[].method] | sort == ["GET", "HEAD"])))' \
-  profiles/compart-broad.json > /dev/null || failed profiles/compart-broad.json
+  profiles/compart-read-most-sites.json > /dev/null || failed profiles/compart-read-most-sites.json
 # compart-loopback opens only port 0 (for listening) and one range,
 # the same range compart keeps forwarded ports out of.
 eph="$(sed -n 's/^eph_[lh][oi]=\([0-9]*\)$/\1/p' bin/compart | tr '\n' ' ')"
@@ -248,7 +248,7 @@ chmod 755 "$fh/ro"
 [ ! -e "$d1" ] || failed "prepare refused but made the dossier anyway"
 out="$(prep "$fh/projects/p1" 2>&1)" || failed "prepare ran"
 case "$out" in *created*) ;; *) failed "prepare said it created the dossier: $out" ;; esac
-case "$out" in *"extends        compart-broad"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
+case "$out" in *"extends        compart-read-most-sites"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
 case "$out" in *"no .git"*) ;; *) failed "prepare noted there's no .git: $out" ;; esac
 for d in state logs policy git inbox outbox; do
   [ -d "$d1/$d" ] || failed "prepare made the dossier's $d"
@@ -431,7 +431,7 @@ cargs() {
 }
 nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart-loopback"
 inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox"
-[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-broad|$nono_head|--extends|compart-broad|$inout|--|claude|x|" ] ||
+[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|x|" ] ||
   failed "compart: nono options: $(cargs "$fh/projects/p1" x)"
 # compart sh runs a command, or your $SHELL, under compart-sh.
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" sh ls -l 2> /dev/null) |
@@ -440,20 +440,20 @@ inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$
   grep -q -- '|--|ls|-l|$' || failed "compart sh: command"
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" SHELL=/bin/myshell "$cbin/compart" sh 2> /dev/null) |
   grep -q -- '|--|/bin/myshell|$' || failed "compart sh: \$SHELL"
-# policy/extends: a new workspace's lists compart-broad (GET and HEAD to
+# policy/extends: a new workspace's lists compart-read-most-sites (GET and HEAD to
 # any site), but not under ~/sensitive; either way, it's the policy's
 # to change, and a missing one is made, saying so.
-case "$(cargs "$fh/projects/p1")" in *"|--extends|compart-broad|"*) ;; *) failed "compart didn't use compart-broad" ;; esac
+case "$(cargs "$fh/projects/p1")" in *"|--extends|compart-read-most-sites|"*) ;; *) failed "compart didn't use compart-read-most-sites" ;; esac
 case "$(cargs "$fh/sensitive/s1")" in
-  *compart-broad*) failed "compart used compart-broad under ~/sensitive" ;;
+  *compart-read-most-sites*) failed "compart used compart-read-most-sites under ~/sensitive" ;;
   *"|--extends|compart-loopback|"*) ;;
   *) failed "compart didn't use compart-loopback under ~/sensitive" ;;
 esac
 ds1="$(dos "$fh/sensitive/s1")"
 [ -z "$(grep -v '^#' "$ds1/policy/extends")" ] || failed "prepare made ~/sensitive's extends empty"
-printf 'compart-broad\nmine\n' >> "$ds1/policy/extends"
+printf 'compart-read-most-sites\nmine\n' >> "$ds1/policy/extends"
 case "$(cargs "$fh/sensitive/s1")" in
-  *"|--nono-extends|compart-broad|--nono-extends|mine|"*"|--extends|compart-broad|--extends|mine|"*) ;;
+  *"|--nono-extends|compart-read-most-sites|--nono-extends|mine|"*"|--extends|compart-read-most-sites|--extends|mine|"*) ;;
   *) failed "compart added the profiles in extends: $(cargs "$fh/sensitive/s1")" ;;
 esac
 rm "$ds1/policy/extends"
@@ -462,7 +462,7 @@ cp "$d1/policy/local-ports" "$wst/local-ports"
 cp "$d1/policy/expose-ports" "$wst/expose-ports"
 printf '8089\n\n# a dev server\n3000' >> "$d1/policy/local-ports"
 echo 4000 >> "$d1/policy/expose-ports"
-[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-broad|--expose-port|4000|$nono_head|--extends|compart-broad|$inout|--open-port|8089|--open-port|3000|--open-port|4000|--|claude|" ] ||
+[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|--expose-port|4000|$nono_head|--extends|compart-read-most-sites|$inout|--open-port|8089|--open-port|3000|--open-port|4000|--|claude|" ] ||
   failed "compart: ports: $(cargs "$fh/projects/p1")"
 cp "$wst/expose-ports" "$d1/policy/expose-ports"
 for bad in 80x 0 010 65536 3000-3002 ' 8089' '8089 # web'; do
@@ -482,7 +482,7 @@ for f in forward-ports env approvals; do
   cp "$d1/policy/$f" "$wst/$f"
 done
 echo 5432 >> "$d1/policy/forward-ports"
-[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-broad|--forward-port|5432|$nono_head|--extends|compart-broad|$inout|--open-port|5432|--|claude|" ] ||
+[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|--forward-port|5432|$nono_head|--extends|compart-read-most-sites|$inout|--open-port|5432|--|claude|" ] ||
   failed "compart: forward-ports: $(cargs "$fh/projects/p1")"
 for bad in 80x 40000; do
   cp "$wst/forward-ports" "$d1/policy/forward-ports"
@@ -541,9 +541,9 @@ done
 [ "$(grep -v '^#' "$d1/policy/approvals")" = ask ] || failed "prepare made approvals ask"
 sed 's/^ask$/none/' "$wst/approvals" > "$d1/policy/approvals"
 skip_prompt='{"skipDangerousMode''PermissionPrompt":true}'
-[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-broad|$nono_head|--extends|compart-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
+[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
   failed "compart: approvals none: $(cargs "$fh/projects/p1" x)"
-[ "$(cargs "$fh/projects/p1" --continue)" = "--nono-profile|compart-claude|--nono-extends|compart-broad|$nono_head|--extends|compart-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|--continue|" ] ||
+[ "$(cargs "$fh/projects/p1" --continue)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|--continue|" ] ||
   failed "compart: approvals none with --continue: $(cargs "$fh/projects/p1" --continue)"
 for bad in yes 'none
 ask'; do
@@ -565,7 +565,7 @@ chmod 755 "$wst/nbin/nono"
 echo '{}' > "$d1/policy/nono-profile.json"
 nx="$d1/policy/nono-profile.json"
 out="$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$cbin/compart" claude 2> /dev/null)"
-[ "$out" = "--nono-extra|$nx|--nono-profile|compart-claude|--nono-extends|compart-broad|nono|run|--profile|$nx|--extends|compart-claude|--allow-cwd|--extends|compart-loopback|--extends|compart-broad|$inout|--|claude|" ] ||
+[ "$out" = "--nono-extra|$nx|--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|nono|run|--profile|$nx|--extends|compart-claude|--allow-cwd|--extends|compart-loopback|--extends|compart-read-most-sites|$inout|--|claude|" ] ||
   failed "compart: nono-profile.json: $out"
 printf '#!/bin/sh\nexit 1\n' > "$wst/nbin/nono"
 [ -z "$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$cbin/compart" claude 2> /dev/null)" ] ||
@@ -604,7 +604,7 @@ npol remove extends good 2> /dev/null && ! grep -qx good "$d1/policy/extends" ||
 pol set network narrow > /dev/null 2>&1 && failed "compart policy set network"
 pol set env x > /dev/null 2>&1 && failed "compart policy set env"
 out="$(pol 2> /dev/null)"
-for want in "approvals          none" "extends            compart-broad" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
+for want in "approvals          none" "extends            compart-read-most-sites" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
   printf '%s\n' "$out" | grep -qF -- "$want" || failed "compart policy: shows '$want': $out"
 done
 pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"

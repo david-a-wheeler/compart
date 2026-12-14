@@ -16,8 +16,8 @@
 # current directory that extends PACK.
 #
 # With --broad, it tests the broad mode that compart uses outside
-# ~/sensitive: it adds the installed compart-broad profile (or, with
-# PROFILE-FILE, compart's profiles/compart-broad.json), and expects
+# ~/sensitive: it adds the installed compart-read-most-sites profile (or, with
+# PROFILE-FILE, compart's profiles/compart-read-most-sites.json), and expects
 # unlisted hosts to allow GET but refuse POST.
 #
 # Unauthenticated GitHub API calls are limited to 60 an hour; if that
@@ -39,14 +39,14 @@ if [ -z "${NONO_CAP_FILE:-}" ]; then
   if [ -n "$profile_file" ]; then
     profile=./,agent-network-test.json
     broad_file=/dev/null
-    [ "$mode" = narrow ] || broad_file="$dir/../profiles/compart-broad.json"
+    [ "$mode" = narrow ] || broad_file="$dir/../profiles/compart-read-most-sites.json"
     jq -n --arg pack "$pack" --slurpfile p "$profile_file" --slurpfile b "$broad_file" \
       '{meta: {name: "agent-network-test"}, extends: $pack,
         network: ($p[0].network + {allow_domain:
           ($p[0].network.allow_domain + ($b[0].network.allow_domain // []))})}' \
       > "$profile"
   elif [ "$mode" = broad ]; then
-    set -- --extends compart-broad
+    set -- --extends compart-read-most-sites
   fi
   exec nono run -s "$@" --profile "$profile" --allow-cwd --read "$dir" -- \
     "$dir/$(basename "$0")" "$mode"

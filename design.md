@@ -116,15 +116,15 @@ forwards. nono's proxy then limits which hosts it may reach and how.
 
 Each workspace's policy lists, in `extends`, the nono profiles its
 agents get besides their harness's. That's how a workspace gets broad
-web access: `compart-broad` (GET and HEAD to any site); without it, its
-agents reach only a narrow allowlist. A new workspace lists
-`compart-broad`, since most work isn't sensitive and a narrow list
-breaks too much, but under `~/sensitive` it lists nothing. Where a
-workspace is sets only that starting point, and compart shows you the
-policy when it makes the dossier; from then on, the policy decides, and
-you change it with `compart policy`. A rule by path alone would tie a
-workspace's protection to where it happens to be, and couldn't express
-a sensitive workspace anywhere else.
+web access: `compart-read-most-sites` (GET and HEAD to any site);
+without it, its agents reach only a narrow allowlist. A new workspace
+lists `compart-read-most-sites`, since most work isn't sensitive and a
+narrow list breaks too much, but under `~/sensitive` it lists nothing.
+Where a workspace is sets only that starting point, and compart shows
+you the policy when it makes the dossier; from then on, the policy
+decides, and you change it with `compart policy`. A rule by path alone
+would tie a workspace's protection to where it happens to be, and
+couldn't express a sensitive workspace anywhere else.
 
 We use nono's own profiles for this, rather than settings of our own,
 since nono already says, per host, which methods and paths are allowed,
@@ -138,9 +138,9 @@ to one API for that workspace only, without making a named profile.
 compart already passes a workspace's `policy/nono-profile.json` to nono,
 so this works now by editing that file (nono's JSON). A command such as
 `compart policy allow HOST METHOD [PATH]` could edit it for you. Before
-relying on either, check how nono's proxy combines rules that overlap
-on one host (e.g., `compart-broad`'s `*.org` GET and a POST rule for
-`api.example.org`), with `tests/agent-network-test.sh`.
+relying on either, check how nono's proxy combines rules that overlap on
+one host (e.g., `compart-read-most-sites`'s `*.org` GET and a POST rule
+for `api.example.org`), with `tests/agent-network-test.sh`.
 
 `history/agent-network-plan.md` has the details.
 

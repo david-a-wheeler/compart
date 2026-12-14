@@ -40,10 +40,11 @@ harness, e.g., Claude Code, and everything it runs):
 - **R4. Network containment.** An agent can't reach the machine's local
   services, except the ports you or its harness forward to it, and
   reaches other machines only through nono's proxy, as the network
-  policy allows: with `compart-broad` in the workspace's `extends`
-  policy, GET and HEAD to any site; without it, a narrow allowlist;
-  plus whatever other profiles `extends` lists; and either way, its model provider and
-  the few writes the policy names (`profiles/README.md`).
+  policy allows: with `compart-read-most-sites` in the workspace's
+  `extends` policy, GET and HEAD to any site; without it, a narrow
+  allowlist; plus whatever other profiles `extends` lists; and either
+  way, its model provider and the few writes the policy names
+  (`profiles/README.md`).
 - **R5. Separation from your session.** An agent can't reach your
   desktop (other windows, input, or what's on your clipboard), your
   other terminals, the machine's other processes, or kernel keys
@@ -62,7 +63,7 @@ What compart deliberately doesn't promise (see section 9 for why):
 - Keeping an agent from damaging its own workspace (beyond R7's
   snapshots), or from misusing what its policy grants.
 - Keeping data the agent can read from leaving, when its workspace's
-  network is broad (`compart-broad`).
+  network is broad (`compart-read-most-sites`).
 - Availability: CPU, memory, disk, or model quotas.
 
 ## 2. Threat model
@@ -503,7 +504,7 @@ parentheses):
   that chooses what to send. So with a broad network, the limit is
   what's in the workspace; make the network narrow for a workspace
   whose data mustn't leave (`compart policy remove extends
-  compart-broad`).
+  compart-read-most-sites`).
 - **Credentials compart doesn't know.** It removes known variables,
   not all but known-safe ones, so another secret in your environment
   reaches the agent unless your site's `env.sh` removes it; and a file

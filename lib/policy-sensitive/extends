@@ -1,8 +1,8 @@
-# nono profiles this workspace's agents get besides their harness's,
-# one name per line (each one nono knows: see nono profile list). E.g.,
-# compart-broad (GET and HEAD to any site); without it, agents reach
-# only the narrow allowlist and their harness's own hosts. Or a profile
-# of your own that allows, say, POST to one site's API. A new
-# workspace's lists compart-broad, but not under ~/sensitive. Lines
-# starting with "#", and blank lines, don't count. See compartments.md,
-# "Workspace policy".
+# nono profiles this workspace's agents get besides their harness's, one
+# name per line (each one nono knows: see nono profile list). E.g.,
+# compart-read-most-sites (GET and HEAD to any site); without it, agents
+# reach only the narrow allowlist and their harness's own hosts. Or a
+# profile of your own that allows, say, POST to one site's API. A new
+# workspace's lists compart-read-most-sites, but not under ~/sensitive.
+# Lines starting with "#", and blank lines, don't count. See
+# compartments.md, "Workspace policy".

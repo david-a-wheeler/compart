@@ -1,9 +1,0 @@
-# What this workspace's agents may reach on the web, through nono's
-# proxy: "broad", GET and HEAD to any site, plus the narrow allowlist
-# and the harness's own hosts; or "narrow", only the allowlist and the
-# harness's own hosts (profiles/default.json). Broad GET lets an agent
-# send what it reads out in a URL, so make it narrow for a workspace
-# whose data mustn't leave. A new workspace's is broad, but narrow
-# under ~/sensitive. Lines starting with "#", and blank lines, don't
-# count. See compartments.md, "Workspace policy".
-broad

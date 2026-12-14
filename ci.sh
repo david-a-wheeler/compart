@@ -248,7 +248,7 @@ chmod 755 "$fh/ro"
 [ ! -e "$d1" ] || failed "prepare refused but made the dossier anyway"
 out="$(prep "$fh/projects/p1" 2>&1)" || failed "prepare ran"
 case "$out" in *created*) ;; *) failed "prepare said it created the dossier: $out" ;; esac
-case "$out" in *"network        broad"*"compart policy"*|*"compart policy"*"network        broad"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
+case "$out" in *"extends        compart-broad"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
 case "$out" in *"no .git"*) ;; *) failed "prepare noted there's no .git: $out" ;; esac
 for d in state logs policy git inbox outbox; do
   [ -d "$d1/$d" ] || failed "prepare made the dossier's $d"
@@ -354,6 +354,13 @@ case "$npout" in *"%.readonly|"*) failed "a read-only grant was made private: $n
 npdry holdsws | grep -q "holds the workspace" || failed "a grant holding the workspace didn't stop the launch"
 npdry missing | grep -q "not starting" || failed "a profile nono can't show didn't stop the launch"
 npdry nogrants | grep -q "not starting" || failed "a profile with no grant list didn't stop the launch"
+# A profile --nono-extends adds is part of the view too; a bad name stops it.
+case "$( (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain --nono-extends good cmd 2>&1) | tr '\n' '|')" in
+  *"|--bind|$newtool|$fh/.newtool|"*) ;;
+  *) failed "compart-enter didn't show what --nono-extends grants" ;;
+esac
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain --nono-extends 'a b' cmd > /dev/null 2>&1) &&
+  failed "compart-enter took a bad --nono-extends"
 # The compartment's view starts empty and binds in only the grants:
 # read-only ones read-only, an uncovered writable directory as a
 # private copy (as before), and the workspace after them. It needs the
@@ -424,7 +431,7 @@ cargs() {
 }
 nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart-loopback"
 inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox"
-[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|$nono_head|--extends|compart-broad|$inout|--|claude|x|" ] ||
+[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-broad|$nono_head|--extends|compart-broad|$inout|--|claude|x|" ] ||
   failed "compart: nono options: $(cargs "$fh/projects/p1" x)"
 # compart sh runs a command, or your $SHELL, under compart-sh.
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" sh ls -l 2> /dev/null) |
@@ -433,8 +440,8 @@ inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$
   grep -q -- '|--|ls|-l|$' || failed "compart sh: command"
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" SHELL=/bin/myshell "$cbin/compart" sh 2> /dev/null) |
   grep -q -- '|--|/bin/myshell|$' || failed "compart sh: \$SHELL"
-# policy/network: a new workspace's is broad (compart-broad), but under
-# ~/sensitive, narrow (no compart-broad); either way, it's the policy's
+# policy/extends: a new workspace's lists compart-broad (GET and HEAD to
+# any site), but not under ~/sensitive; either way, it's the policy's
 # to change, and a missing one is made, saying so.
 case "$(cargs "$fh/projects/p1")" in *"|--extends|compart-broad|"*) ;; *) failed "compart didn't use compart-broad" ;; esac
 case "$(cargs "$fh/sensitive/s1")" in
@@ -443,16 +450,19 @@ case "$(cargs "$fh/sensitive/s1")" in
   *) failed "compart didn't use compart-loopback under ~/sensitive" ;;
 esac
 ds1="$(dos "$fh/sensitive/s1")"
-grep -qx narrow "$ds1/policy/network" || failed "prepare made ~/sensitive's network narrow"
-echo broad > "$ds1/policy/network"
-case "$(cargs "$fh/sensitive/s1")" in *"|--extends|compart-broad|"*) ;; *) failed "a broad network under ~/sensitive" ;; esac
-rm "$ds1/policy/network"
-prep "$fh/sensitive/s1" 2>&1 | grep -q "added policy/network.*: narrow" || failed "prepare added a missing network, saying so"
+[ -z "$(grep -v '^#' "$ds1/policy/extends")" ] || failed "prepare made ~/sensitive's extends empty"
+printf 'compart-broad\nmine\n' >> "$ds1/policy/extends"
+case "$(cargs "$fh/sensitive/s1")" in
+  *"|--nono-extends|compart-broad|--nono-extends|mine|"*"|--extends|compart-broad|--extends|mine|"*) ;;
+  *) failed "compart added the profiles in extends: $(cargs "$fh/sensitive/s1")" ;;
+esac
+rm "$ds1/policy/extends"
+prep "$fh/sensitive/s1" 2>&1 | grep -q "added policy/extends.*: (none)" || failed "prepare added a missing extends, saying so"
 cp "$d1/policy/local-ports" "$wst/local-ports"
 cp "$d1/policy/expose-ports" "$wst/expose-ports"
 printf '8089\n\n# a dev server\n3000' >> "$d1/policy/local-ports"
 echo 4000 >> "$d1/policy/expose-ports"
-[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--expose-port|4000|$nono_head|--extends|compart-broad|$inout|--open-port|8089|--open-port|3000|--open-port|4000|--|claude|" ] ||
+[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-broad|--expose-port|4000|$nono_head|--extends|compart-broad|$inout|--open-port|8089|--open-port|3000|--open-port|4000|--|claude|" ] ||
   failed "compart: ports: $(cargs "$fh/projects/p1")"
 cp "$wst/expose-ports" "$d1/policy/expose-ports"
 for bad in 80x 0 010 65536 3000-3002 ' 8089' '8089 # web'; do
@@ -472,7 +482,7 @@ for f in forward-ports env approvals; do
   cp "$d1/policy/$f" "$wst/$f"
 done
 echo 5432 >> "$d1/policy/forward-ports"
-[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--forward-port|5432|$nono_head|--extends|compart-broad|$inout|--open-port|5432|--|claude|" ] ||
+[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-broad|--forward-port|5432|$nono_head|--extends|compart-broad|$inout|--open-port|5432|--|claude|" ] ||
   failed "compart: forward-ports: $(cargs "$fh/projects/p1")"
 for bad in 80x 40000; do
   cp "$wst/forward-ports" "$d1/policy/forward-ports"
@@ -531,9 +541,9 @@ done
 [ "$(grep -v '^#' "$d1/policy/approvals")" = ask ] || failed "prepare made approvals ask"
 sed 's/^ask$/none/' "$wst/approvals" > "$d1/policy/approvals"
 skip_prompt='{"skipDangerousMode''PermissionPrompt":true}'
-[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|$nono_head|--extends|compart-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
+[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-broad|$nono_head|--extends|compart-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
   failed "compart: approvals none: $(cargs "$fh/projects/p1" x)"
-[ "$(cargs "$fh/projects/p1" --continue)" = "--nono-profile|compart-claude|$nono_head|--extends|compart-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|--continue|" ] ||
+[ "$(cargs "$fh/projects/p1" --continue)" = "--nono-profile|compart-claude|--nono-extends|compart-broad|$nono_head|--extends|compart-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|--continue|" ] ||
   failed "compart: approvals none with --continue: $(cargs "$fh/projects/p1" --continue)"
 for bad in yes 'none
 ask'; do
@@ -541,9 +551,12 @@ ask'; do
   [ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted approvals '$bad'"
 done
 cp "$wst/approvals" "$d1/policy/approvals"
-echo bogus > "$d1/policy/network"
-[ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted network 'bogus'"
-echo broad > "$d1/policy/network"
+cp "$d1/policy/extends" "$wst/extends"
+for bad in -x 'a b' 'x;y'; do
+  printf '%s\n' "$bad" >> "$d1/policy/extends"
+  [ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted '$bad' in extends"
+  cp "$wst/extends" "$d1/policy/extends"
+done
 # nono-profile.json: nono's profile is that file, extending the
 # harness's, and the compartment sees it; nono must be able to read it.
 mkdir -p "$wst/nbin"
@@ -552,7 +565,7 @@ chmod 755 "$wst/nbin/nono"
 echo '{}' > "$d1/policy/nono-profile.json"
 nx="$d1/policy/nono-profile.json"
 out="$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$cbin/compart" claude 2> /dev/null)"
-[ "$out" = "--nono-extra|$nx|--nono-profile|compart-claude|nono|run|--profile|$nx|--extends|compart-claude|--allow-cwd|--extends|compart-loopback|--extends|compart-broad|$inout|--|claude|" ] ||
+[ "$out" = "--nono-extra|$nx|--nono-profile|compart-claude|--nono-extends|compart-broad|nono|run|--profile|$nx|--extends|compart-claude|--allow-cwd|--extends|compart-loopback|--extends|compart-broad|$inout|--|claude|" ] ||
   failed "compart: nono-profile.json: $out"
 printf '#!/bin/sh\nexit 1\n' > "$wst/nbin/nono"
 [ -z "$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$cbin/compart" claude 2> /dev/null)" ] ||
@@ -582,13 +595,16 @@ pol add nono-profile.json x > /dev/null 2>&1 && failed "compart policy added to 
 pol set approvals none 2>&1 | grep -q "without asking" || failed "compart policy set approvals none"
 [ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy set approvals: file"
 pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals maybe"
-pol set network narrow 2> /dev/null && [ "$(grep -v '^#' "$d1/policy/network")" = narrow ] ||
-  failed "compart policy set network narrow"
-pol set network wide > /dev/null 2>&1 && failed "compart policy set network wide"
-pol set network broad 2> /dev/null || failed "compart policy set network broad"
+# compart policy add extends: only a profile nono knows (here, the
+# stand-in's "good").
+npol() { (cd "$fh/projects/p1" && wsenv PATH="$wst/np-bin:$PATH" "$cbin/compart" policy "$@"); }
+npol add extends good 2> /dev/null && grep -qx good "$d1/policy/extends" || failed "compart policy add extends"
+npol add extends unknown > /dev/null 2>&1 && failed "compart policy added an unknown profile to extends"
+npol remove extends good 2> /dev/null && ! grep -qx good "$d1/policy/extends" || failed "compart policy remove extends"
+pol set network narrow > /dev/null 2>&1 && failed "compart policy set network"
 pol set env x > /dev/null 2>&1 && failed "compart policy set env"
 out="$(pol 2> /dev/null)"
-for want in "approvals          none" "network            broad" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
+for want in "approvals          none" "extends            compart-broad" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
   printf '%s\n' "$out" | grep -qF -- "$want" || failed "compart policy: shows '$want': $out"
 done
 pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"

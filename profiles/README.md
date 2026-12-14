@@ -52,8 +52,8 @@ rule. Record here any known exposure we can't avoid.
   GraphQL). It also refuses known exfiltration sinks (request
   catchers, tunnels, and paste sites). `tests/agent-network-test.sh`
   (run by hand) checks it. This narrow list is all that applies when a
-  workspace's policy says its `network` is narrow; when it's broad,
-  `compart` adds `compart-broad` (below). For one more host for one
+  workspace's policy (`extends`) doesn't list `compart-broad`; when it
+  does, `compart` adds it (below). For one more host for one
   run in a narrow workspace, set
   `NONO_ALLOW_DOMAIN` (one host), e.g.,
   `NONO_ALLOW_DOMAIN=docs.example.org compart claude`.
@@ -71,7 +71,7 @@ rule. Record here any known exposure we can't avoid.
   grants.
 - `compart-broad.json`: GET and HEAD to every host under every TLD (one
   `*.<tld>` entry each), which `compart` adds to every launch whose
-  workspace's `network` policy is broad (a new workspace's default,
+  workspace's `extends` policy lists it (a new workspace's does,
   except under `~/sensitive`). `../update-broad-profile.sh`
   regenerates it from IANA's TLD list; run it now and then.
 - `compart-loopback.json`: listening on port 0 and every port in Linux's

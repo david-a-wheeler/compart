@@ -40,7 +40,8 @@
 # nono can read it there. nono grants the agent none of the dossier.
 #
 # Usage: compart-enter [--dry-run] [--nono-profile PROFILE]
-#          [--nono-extra FILE] [--forward-port PORT]...
+#          [--nono-extends PROFILE]... [--nono-extra FILE]
+#          [--forward-port PORT]...
 #          [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...]
 #        compart-enter --tidy
 # --dry-run prints the compartment's key and the pasta and bwrap
@@ -54,9 +55,10 @@ set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
-usage="Usage: compart-enter [--dry-run] [--nono-profile PROFILE] [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or compart-enter --tidy"
+usage="Usage: compart-enter [--dry-run] [--nono-profile PROFILE] [--nono-extends PROFILE]... [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or compart-enter --tidy"
 dry_run=false
 nono_profile=""
+nono_extends=""
 nono_extra=""
 tidy_only=false
 forward=""
@@ -69,6 +71,15 @@ while [ "$#" -gt 0 ]; do
     --nono-profile)
       [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
       nono_profile="$2"
+      shift
+      ;;
+    --nono-extends)
+      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      # A profile's name, which we split on spaces below.
+      case "$2" in
+        '' | -* | *[!A-Za-z0-9._/-]*) echo "compart-enter: not a nono profile's name: $2" >&2; exit 2 ;;
+      esac
+      nono_extends="$nono_extends $2"
       shift
       ;;
     --display-dir | --nono-extra)
@@ -155,19 +166,20 @@ grants_of() {
     die "can't find out what nono's $1 grants, so not starting."
   fi
 }
-# The grants, parents before what's in them. --nono-extra's FILE alone
-# resolves to nono's defaults plus what it names, all of which the
-# harness's profile (which extends nono's "default") grants anyway, or
-# which nono's sandbox will add. Where both grant a path, read sorts
+# The grants, parents before what's in them. A profile that --extends
+# adds (--nono-extends), or --nono-extra's FILE, alone resolves to
+# nono's defaults plus what it names, all of which the harness's profile
+# (which extends nono's "default") grants anyway, or which nono's
+# sandbox will add. Where both grant a path, read sorts
 # first, so a write grant's private copy is mounted last.
 grants=""
 if [ -n "$nono_profile" ]; then
-  grants="$(grants_of "$nono_profile")" || exit 1
-  if [ -n "$nono_extra" ]; then
-    extra="$(grants_of "$nono_extra")" || exit 1
+  # shellcheck disable=SC2086 # $nono_extends splits on purpose.
+  for p in "$nono_profile" $nono_extends ${nono_extra:+"$nono_extra"}; do
+    extra="$(grants_of "$p")" || exit 1
     grants="$grants
 $extra"
-  fi
+  done
   grants="$(printf '%s\n' "$grants" | LC_ALL=C sort -u | LC_ALL=C sort -s -k 3)"
 fi
 

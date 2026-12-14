@@ -32,17 +32,17 @@
 # policy/; see compartments.md, "Workspace policy") lets its agents do
 # beyond the shared defaults; "compart policy add FILE VALUE",
 # "compart policy remove FILE VALUE", and "compart policy set approvals
-# ask|none" (or network broad|narrow) change it. Changes take effect at the next launch. No agent
+# ask|none" change it. Changes take effect at the next launch. No agent
 # can do this from inside a compartment, which can't see the dossier.
 #
 # The sandbox policy every harness shares (files and network) is nono's
 # "default" profile (profiles/default.json), which install.sh installs
-# and every nono pack extends. When the workspace's policy says its
-# network is broad, we also add compart-broad (GET and HEAD to the
-# whole web). To allow one more host for one run, set
-# NONO_ALLOW_DOMAIN, e.g., NONO_ALLOW_DOMAIN=docs.example.org compart
-# claude; that matters only when it's narrow, since otherwise
-# compart-broad's GET-only rules still apply to it.
+# and every nono pack extends, plus the profiles the workspace's policy
+# lists in extends (e.g., compart-broad, GET and HEAD to the whole web).
+# To allow one more host for one run, set NONO_ALLOW_DOMAIN, e.g.,
+# NONO_ALLOW_DOMAIN=docs.example.org compart claude; that matters only
+# without compart-broad, whose GET-only rules would otherwise apply to
+# it.
 
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
@@ -60,7 +60,6 @@ Usage: compart HARNESS [ARGUMENT...]
        compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
-       compart policy set network broad|narrow
 
 Run an AI harness, or a command, in this workspace's compartment.
 
@@ -73,8 +72,9 @@ Run an AI harness, or a command, in this workspace's compartment.
                   of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
   policy          show or change what the workspace's agents may do;
-                  FILE is local-ports, expose-ports, forward-ports, or
-                  env (VALUE is NAME=VALUE to add, NAME to remove)
+                  FILE is local-ports, expose-ports, forward-ports,
+                  env (VALUE is NAME=VALUE to add, NAME to remove), or
+                  extends (VALUE is a nono profile)
   help, --help    show this
 
 See compartments.md, especially "Workspace policy".
@@ -175,6 +175,22 @@ env_lines() {
   done
 }
 
+# check_profile NAME P: P is a nono profile's name (letters, digits,
+# and "._/-", not starting with "-"), so it's safe to pass to nono.
+check_profile() {
+  case "$2" in
+    '' | -* | *[!A-Za-z0-9._/-]*) die "$1: not a nono profile's name: $2" ;;
+  esac
+}
+
+# profile_lines FILE: print FILE's nono profiles' names.
+profile_lines() {
+  policy_lines "$1" | while IFS= read -r e; do
+    check_profile "policy/${1##*/}" "$e"
+    echo "$e"
+  done
+}
+
 # choice FILE DEFAULT WORD...: print the one WORD that FILE holds, or
 # DEFAULT if it holds none (or doesn't exist).
 choice() {
@@ -217,7 +233,7 @@ check_forward() {
 
 # read_policy DIR: read and check the policy in DIR (the dossier's
 # policy/, or a changed copy of it), setting $local_ports,
-# $expose_ports, $forward_ports, $env_lines, $approvals, $network, and
+# $expose_ports, $forward_ports, $env_lines, $approvals, $extends, and
 # $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
 # why) if any of that fails, but still runs every check it can.
 read_policy() {
@@ -229,9 +245,9 @@ read_policy() {
     check_forward policy/forward-ports "$p" || rp_ok=false
   done
   env_lines="$(env_lines "$1/env")" || rp_ok=false
-  # Missing, each is the safer choice.
+  # Missing, each is the safer choice: ask, and no profiles added.
   approvals="$(choice "$1/approvals" ask ask none)" || rp_ok=false
-  network="$(choice "$1/network" narrow broad narrow)" || rp_ok=false
+  extends="$(profile_lines "$1/extends")" || rp_ok=false
   nono_extra=""
   if [ -e "$1/nono-profile.json" ]; then
     if nono profile show "$1/nono-profile.json" --format manifest > /dev/null 2>&1; then
@@ -319,7 +335,8 @@ policy_append() {
 policy_show() {
   ps_dir="$dossier/policy"
   echo "Policy for $("$bin/compart-workspace" root), in $ps_dir:"
-  printf '  %-18s %s\n' approvals "$approvals" network "$network"
+  ps_list="$(printf '%s' "$extends" | tr '\n' ' ')"
+  printf '  %-18s %s\n' approvals "$approvals" extends "${ps_list:-(none)}"
   for ps_f in local-ports expose-ports forward-ports; do
     ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
     ps_list="${ps_list% }"
@@ -344,7 +361,6 @@ policy_usage() {
 Usage: compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
-       compart policy set network broad|narrow
        compart policy help
 
 Show or change this workspace's policy: what its agents may do beyond
@@ -358,9 +374,6 @@ agent can see. Changes take effect at the next launch.
   set approvals ask|none
                   "none" turns off each harness's approval prompts
                   ("YOLO")
-  set network broad|narrow
-                  "broad" lets agents GET any site; "narrow", only the
-                  allowlist
 
   FILE            VALUE
   local-ports     a port agents may serve on, on their own loopback
@@ -368,6 +381,8 @@ agent can see. Changes take effect at the next launch.
   forward-ports   a port of a VM service agents may reach (a real hole:
                   agents get what any local client of it gets)
   env             NAME=VALUE, a variable in agents' environment
+  extends         a nono profile agents get besides their harness's
+                  (e.g., compart-broad, GET and HEAD to any site)
 
 Edit nono-profile.json (a nono profile adding to the harness's) in
 "$(compart dossier)/policy" yourself. Examples:
@@ -403,12 +418,17 @@ policy_cmd() {
     return
   fi
   case "$1 $2" in
-    "set approvals" | "set network") ;;
-    "set "*) die "only approvals and network can be set." ;;
+    "set approvals") ;;
+    "set "*) die "only approvals can be set (to ask or none)." ;;
     *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
     "add env") check_env "$2" "$3" ;;
+    "add extends")
+      check_profile "$2" "$3"
+      nono profile show "$3" > /dev/null 2>&1 || die "nono has no profile $3 (see nono profile list)."
+      ;;
+    "remove extends") check_profile "$2" "$3" ;;
     "remove env") check_env "$2" "$3=x" ;;
-    *) die "FILE must be local-ports, expose-ports, forward-ports, or env; edit nono-profile.json yourself." ;;
+    *) die "FILE must be local-ports, expose-ports, forward-ports, env, or extends; edit nono-profile.json yourself." ;;
   esac
   if [ "$1" != remove ] && policy_lines "$pc_dir/$2" | grep -qxF -- "$3"; then
     say "$2 already has $3; nothing to do."
@@ -434,7 +454,6 @@ policy_cmd() {
   mv "$pc_file" "$pc_dir/$2"
   case "$1 $2 $3" in
     "set approvals none") say "approvals is now none: from the next launch, agents here act without asking you." ;;
-    "set network broad") say "network is now broad: from the next launch, agents here may GET any site." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
     "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
     *) say "removed $3 from $2; that takes effect at the next launch." ;;
@@ -477,11 +496,6 @@ launch_checks false || exit 1
 # After the git check, so we run git only on settings you approved.
 "$bin/compart-snapshot" take ||
   die "not starting without a snapshot of the workspace (see above)."
-# With policy/network broad, we add compart-broad (GET and HEAD to the
-# whole web); narrow, only the allowlist in nono's "default" profile
-# applies.
-broad=""
-[ "$network" = narrow ] || broad=compart-broad
 # Whether policy/approvals says "none": then the harness turns off its
 # own approval prompts, if it has any.
 yolo=false
@@ -538,9 +552,10 @@ harness_mode=run
 
 # The rest of the command line, besides the harness's own part:
 #   compart-enter [--nono-extra FILE] --nono-profile PROFILE
-#       [--forward-port P]... [--expose-port P]... [--display-dir DIR]
+#       [--nono-extends EXTENDS]... [--forward-port P]...
+#       [--expose-port P]... [--display-dir DIR]
 #     nono run --profile PROFILE --allow-cwd --extends compart-loopback
-#       [--extends compart-broad]
+#       [--extends EXTENDS]...
 #       [--log-file LOG] --read INBOX --read OUTBOX --write OUTBOX
 #       [--open-port P]...
 #       [--allow-unix-socket-dir DIR] HARNESS-NONO-OPTIONS -- COMMAND...
@@ -566,6 +581,14 @@ for p in $forward_ports; do
   case " $forward " in *" $p "*) ;; *) forward="${forward:+$forward }$p" ;; esac
 done
 compartment_opts="--nono-profile $profile"
+# policy/extends: the nono profiles the workspace adds (e.g.,
+# compart-broad), for nono and for compart-enter, which shows the
+# compartment what they grant. Their names hold no spaces (checked).
+extends_opts=""
+for e in $extends; do
+  compartment_opts="$compartment_opts --nono-extends $e"
+  extends_opts="$extends_opts --extends $e"
+done
 for p in $forward; do compartment_opts="$compartment_opts --forward-port $p"; done
 for p in $expose_ports; do compartment_opts="$compartment_opts --expose-port $p"; done
 # compart-display's directory has no spaces (it checks).
@@ -600,10 +623,10 @@ fi
 # splits --allow's path at each comma (e.g., ~/projects/,x.dossier would
 # grant ~/projects/ instead), but not --read's or --write's.
 export COMPART_INBOX="$dossier/inbox" COMPART_OUTBOX="$dossier/outbox"
-# shellcheck disable=SC2086 # $compartment_opts and $open_opts split on purpose.
+# shellcheck disable=SC2086 # $compartment_opts, $extends_opts, and $open_opts split on purpose.
 set -- ${nono_extra:+--nono-extra "$nono_extra"} $compartment_opts \
   nono run --profile "${nono_extra:-$profile}" ${nono_extra:+--extends "$profile"} \
-  --allow-cwd --extends compart-loopback ${broad:+--extends "$broad"} \
+  --allow-cwd --extends compart-loopback $extends_opts \
   ${log:+--log-file "$log"} --read "$COMPART_INBOX" --read "$COMPART_OUTBOX" --write "$COMPART_OUTBOX" \
   $open_opts "$@"
 

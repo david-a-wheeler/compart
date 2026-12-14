@@ -764,7 +764,11 @@ it (`clipboard-in`, `no` by default):
   always paste into your terminal yourself, which gives the agent only
   what you choose.
 
-Your terminal's own selection and paste never go through either. Other
+Your terminal's own selection and paste never go through either: your
+terminal runs outside the compartment, so pasting there works even
+with `clipboard-in` set to `no`, since it's just you typing. A GUI
+program's window is inside the compartment, so you can't paste into
+it from outside, even with `clipboard-in` set to `yes`. Other
 systems split clipboard sharing by direction too (e.g., VirtualBox and
 VMware); Qubes OS also has you start each transfer with a keystroke.
 

@@ -1,137 +1,156 @@
 #!/bin/sh
-# compart-workspace: find a directory's workspace (see compartments.md),
-# refuse a directory no agent should start in, and set up the
-# workspace's dossier. Every compart script asks this, so they all
-# agree. Run it outside every sandbox.
+# compart-workspace: a directory's workspace (see compartments.md) is
+# that directory. This refuses one no agent should start in, sets up a
+# workspace's dossier, and moves a workspace with its dossier. Every
+# compart script asks this, so they all agree. Run it outside every
+# sandbox.
 #
 # Usage: compart-workspace key|root|dossier [DIR]
 #        compart-workspace prepare [--yes] [DIR]
+#        compart-workspace move|mv OLD NEW
 #        compart-workspace orphans
 # DIR defaults to the current directory.
-#   key       print the workspace's name: projects-NAME, sensitive-NAME,
-#             or dir%PATH (its path with "/" as "%")
-#   root      print the workspace's top directory
-#   dossier   print its dossier: data about the workspace that its agent
-#             mustn't fully control, or that mustn't arrive with the
-#             workspace's contents
+#   key       print the workspace's name: its real path, without the
+#             first "/", with each "/" as "%"
+#   root      print the workspace: DIR's real path
+#   dossier   print its dossier, ~/.local/state/compart/dossiers/KEY:
+#             data about the workspace that its agent mustn't control,
+#             or that mustn't arrive with the workspace's contents
 #   prepare   create or update the dossier, then print its path. Safe to
-#             re-run. compart runs this before anything
-#             else: nono binds grants at start, so a directory made
-#             later stays denied. Outside ~/projects and ~/sensitive,
-#             it asks you (on the terminal) before creating a dossier,
-#             unless you give --yes; with no terminal, it refuses.
+#             re-run. compart runs this before anything else: nono binds
+#             grants at start, so a directory made later stays denied.
+#             Before it creates a dossier, it asks you (on the
+#             terminal), unless you give --yes; with no terminal, it
+#             refuses.
+#   move      move workspace OLD to NEW (which mustn't exist yet), with
+#             its dossier, and those of the workspaces inside it.
+#             Refused while a session runs in any of them.
 #   orphans   print each dossier whose workspace is gone (moved or
 #             deleted without it)
 #
-# The workspace is ~/projects/NAME or ~/sensitive/NAME when DIR's real
-# path is in one of them, with its dossier beside it (NAME.dossier).
-# Else it's DIR itself, with its dossier in
-# ~/.local/state/compart/dossiers/KEY, where no workspace can hold it.
 # The dossier holds state/ (the harness's private files, which
-# compart-enter binds over ~/.claude and the like), logs/ (e.g.,
-# nono's log; no agent access), policy/ (what agents may do here; see
-# compartments.md, "Workspace policy"),
-# git/ (the git settings you've approved; see compart-git-check),
-# snapshots/ (made by compart-snapshot), inbox/, outbox/, and
-# workspace (the path it was made for).
+# compart-enter binds over ~/.claude and the like), logs/ (e.g., nono's
+# log; no agent access), policy/ (what agents may do here; see
+# compartments.md, "Workspace policy"), git/ (the git settings you've
+# approved; see compart-git-check), snapshots/ (made by
+# compart-snapshot), inbox/, outbox/, and workspace (the path it's for).
 #
-# Every command but orphans refuses (exits 1, saying why) DIR when DIR
-# or its workspace matches a pattern in workspace-forbidden
-# (in lib/, beside bin/), or when the
-# workspace is ~ or above it (an agent there would be granted every
-# workspace's dossier). prepare also fails if you can't write the
-# workspace or create its dossier, or if the dossier isn't yours.
+# Every command but orphans refuses (exits 1, saying why) a workspace
+# that matches a pattern in workspace-forbidden (in lib/), that's ~ or
+# above it (an agent there would be granted every dossier), or whose
+# path has a "%" (two paths would then share a dossier). prepare also
+# fails if you can't write the workspace or create its dossier, or if
+# the dossier isn't yours.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 me=compart
 
 usage() {
-  echo "Usage: compart-workspace key|root|dossier|prepare [--yes] [DIR], or orphans" >&2
+  echo "Usage: compart-workspace key|root|dossier|prepare [--yes] [DIR], move|mv OLD NEW, or orphans" >&2
   exit 2
 }
+home="$(cd "$HOME" && pwd -P)"
+# Not $XDG_STATE_HOME: profiles/compart-claude.json grants one directory
+# under ~/.local/state/compart, and this must stay outside it.
+central="$home/.local/state/compart/dossiers"
+forbidden="$lib/workspace-forbidden"
+
+# check PATH: refuse PATH (a real path, which needn't exist yet) as a
+# workspace if no agent may start there; else set $root to it, and $key
+# and $dossier to its key and dossier.
+check() {
+  root="$1"
+  case "$root" in
+    *%*) die "no agent may start in $root: its path has a \"%\"." ;;
+  esac
+  case "$home/" in
+    "${root%/}"/*) die "no agent may start in $root: it holds your home directory, so an agent there could change every workspace's dossier." ;;
+  esac
+  # Empty (e.g., after a crash while install.sh ran), it would forbid
+  # nothing.
+  [ -r "$forbidden" ] && [ -s "$forbidden" ] ||
+    die "$forbidden is missing, empty, or unreadable, so I can't check $root; reinstall compart."
+  while IFS= read -r line; do
+    # The '~/' patterns are the file's literal text, not expansions.
+    # shellcheck disable=SC2088
+    case "$line" in
+      '' | '#'*) continue ;;
+      '~/'*) pattern="$home/${line#'~/'}" ;;
+      *) pattern="$line" ;;
+    esac
+    # Unquoted on purpose: $pattern is a pattern.
+    # shellcheck disable=SC2254
+    case "$root" in
+      $pattern) die "no agent may start in $root: it matches \"$line\" in $forbidden." ;;
+    esac
+  done < "$forbidden"
+  key="$(printf '%s' "${root#/}" | tr '/' '%')"
+  dossier="$central/$key"
+}
+
+# recorded DOSSIER: print the workspace DOSSIER was made for, if any.
+recorded() {
+  cat "$1/workspace" 2> /dev/null || :
+}
+
 [ "$#" -ge 1 ] || usage
 cmd="$1"
 shift
+case "$cmd" in
+  orphans)
+    [ "$#" -eq 0 ] || usage
+    for d in "$central"/*; do
+      [ -d "$d" ] || continue
+      ws="$(recorded "$d")"
+      [ -n "$ws" ] && [ -d "$ws" ] || printf '%s\n' "$d"
+    done
+    exit 0
+    ;;
+  move | mv)
+    [ "$#" -eq 2 ] || usage
+    old="$(cd "$1" && pwd -P)" || die "there's no directory $1."
+    check "$old"
+    new_parent="$(cd "$(dirname "$2")" && pwd -P)" || die "there's no directory $(dirname "$2")."
+    new="$new_parent/$(basename "$2")"
+    [ ! -e "$new" ] && [ ! -L "$new" ] || die "$new already exists."
+    # Each dossier to move (OLD's, and those of the workspaces inside
+    # it), with where it goes: "FROM<tab>TO<tab>NEW-WORKSPACE" lines.
+    # Check them all before moving anything.
+    tab="$(printf '\t')"
+    moves=""
+    for d in "$central"/*; do
+      [ -d "$d" ] || continue
+      ws="$(recorded "$d")"
+      under "${ws:-/nonexistent}" "$old" || continue
+      flock -n "$d/logs/sessions.lock" true || die "a session is running in $ws; end it first."
+      check "$new${ws#"$old"}"
+      [ ! -e "$dossier" ] || die "$root already has a dossier, $dossier; move or remove it first."
+      moves="$moves$d$tab$dossier$tab$root
+"
+    done
+    mv "$old" "$new"
+    while IFS="$tab" read -r from to ws; do
+      [ -n "$from" ] || continue
+      mv "$from" "$to"
+      printf '%s\n' "$ws" > "$to/workspace"
+    done << EOF
+$moves
+EOF
+    say "moved $old to $new, with its dossier."
+    exit 0
+    ;;
+  key | root | dossier | prepare) ;;
+  *) usage ;;
+esac
 yes=false
 if [ "$cmd" = prepare ] && [ "${1:-}" = --yes ]; then
   yes=true
   shift
 fi
 [ "$#" -le 1 ] || usage
-here="$(cd "${1:-.}" && pwd -P)"
-home="$(cd "$HOME" && pwd -P)"
-# Not $XDG_STATE_HOME: profiles/compart-claude.json grants one directory
-# under ~/.local/state/compart, and this must stay outside it.
-central="$home/.local/state/compart/dossiers"
-make_central() {
-  mkdir -p "$(dirname "$central")"
-  [ -d "$central" ] || mkdir -m 700 "$central"
-}
-
-case "$cmd" in
-  orphans)
-    for d in "$home"/projects/*.dossier "$home"/sensitive/*.dossier; do
-      [ ! -d "$d" ] || [ -d "${d%.dossier}" ] || printf '%s\n' "$d"
-    done
-    for d in "$central"/*; do
-      [ -d "$d" ] || continue
-      ws="$(cat "$d/workspace" 2> /dev/null || :)"
-      [ -n "$ws" ] && [ -d "$ws" ] || printf '%s\n' "$d"
-    done
-    exit 0
-    ;;
-  key | root | dossier | prepare) ;;
-  *) usage ;;
-esac
-forbidden="$lib/workspace-forbidden"
-
-refuse() {
-  die "no agent may start in $here: $1"
-}
-
-case "$here/" in
-  "$home"/projects/?*/* | "$home"/sensitive/?*/*)
-    rest="${here#"$home"/}"
-    top="${rest%%/*}"
-    rest="${rest#*/}"
-    key="$top-${rest%%/*}"
-    root="$home/$top/${rest%%/*}"
-    dossier="$root.dossier"
-    beside=true
-    ;;
-  *)
-    root="$here"
-    # "/" becomes "%" so the key is one path component.
-    key="dir$(printf '%s' "$root" | tr '/' '%')"
-    dossier="$central/$key"
-    beside=false
-    ;;
-esac
-
-case "$home/" in
-  "${root%/}"/*) refuse "$root holds your home directory, so an agent there could change every workspace's dossier." ;;
-esac
-# Empty (e.g., after a crash while install.sh ran), it would forbid
-# nothing.
-[ -r "$forbidden" ] && [ -s "$forbidden" ] ||
-  die "$forbidden is missing, empty, or unreadable, so I can't check $here; reinstall compart."
-while IFS= read -r line; do
-  # The '~/' patterns are the file's literal text, not expansions.
-  # shellcheck disable=SC2088
-  case "$line" in
-    '' | '#'*) continue ;;
-    '~/'*) pattern="$home/${line#'~/'}" ;;
-    *) pattern="$line" ;;
-  esac
-  for dir in "$root" "$here"; do
-    # Unquoted on purpose: $pattern is a pattern.
-    # shellcheck disable=SC2254
-    case "$dir" in
-      $pattern) refuse "$dir matches \"$line\" in $forbidden." ;;
-    esac
-  done
-done < "$forbidden"
+dir="$(cd "${1:-.}" && pwd -P)" || die "there's no directory ${1:-.}."
+check "$dir"
 
 case "$cmd" in
   key) printf '%s\n' "$key"; exit 0 ;;
@@ -143,11 +162,21 @@ esac
 [ -w "$root" ] || die "can't write $root, so it can't be a workspace."
 new=false
 if [ ! -e "$dossier" ] && [ ! -L "$dossier" ]; then
-  # Outside ~/projects and ~/sensitive, a new workspace is unusual, so
-  # ask, in case you started in the wrong place. No answer is "no".
-  "$beside" || "$yes" || ask "make $root a workspace, with its dossier in $dossier?" ||
+  # A new workspace: ask, in case you started in the wrong place. No
+  # answer is "no". Whether it's a git repository is worth knowing too.
+  if [ ! -e "$root/.git" ]; then
+    up="$root"
+    while [ "$up" != / ] && [ ! -e "$up/.git" ]; do up="$(dirname "$up")"; done
+    if [ "$up" = / ]; then
+      say "note: $root has no .git, so it's not a git repository (and gets no snapshots)."
+    else
+      say "note: $root has no .git; it's inside the git repository at $up, which its agents can't see."
+    fi
+  fi
+  "$yes" || ask "make $root a workspace, with its dossier in $dossier?" ||
     die "not making $root a workspace."
-  "$beside" || make_central
+  mkdir -p "$(dirname "$central")"
+  [ -d "$central" ] || mkdir -m 700 "$central"
   mkdir -m 700 "$dossier" 2> /dev/null ||
     die "can't create $dossier, which every workspace needs (see compartments.md)."
   new=true
@@ -164,10 +193,11 @@ for f in "$lib"/policy/*; do
   [ -e "$dossier/policy/${f##*/}" ] || cp "$f" "$dossier/policy/"
 done
 
-# Notice moves: DOSSIER/workspace records the workspace it was made for.
-recorded="$(cat "$dossier/workspace" 2> /dev/null || :)"
+# DOSSIER/workspace records the workspace it's for, so we notice a
+# dossier moved by hand.
+recorded="$(recorded "$dossier")"
 if "$new"; then
-  say "created $dossier for this workspace. If you moved $root here from elsewhere, replace $dossier with its old dossier (see compart-workspace orphans)."
+  say "created $dossier for this workspace. If you moved $root here from elsewhere without compart move, move its old dossier here instead (see compart-workspace orphans)."
 elif [ "$recorded" != "$root" ]; then
   say "$dossier was for ${recorded:-an unrecorded path}; it's now for $root (you moved them together, I assume)."
 fi

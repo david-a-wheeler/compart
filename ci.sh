@@ -156,7 +156,7 @@ step "workspaces (compart-workspace, compart-enter --dry-run, compart)"
 # agent can write, either); with no dossier, in the repo's .tmp/ci.sh
 # (e.g., in GitHub's CI, where no agent runs).
 case "$TMPDIR" in
-  *.dossier/* | /tmp/*)
+  */.local/state/compart/dossiers/* | /tmp/*)
     if [ -z "${COMPART_KEY:-}${NONO_CAP_FILE:-}" ] && [ "${TMPDIR#/tmp/}" = "$TMPDIR" ]; then
       wsbase="$HOME/.local/state/compart/ci.sh"
     else
@@ -208,27 +208,29 @@ cinfo() { wsenv bin/compart-workspace "$@"; }
 compart_dry() { (cd "$1" && enter --dry-run --nono-profile plain cmd 'a b'); }
 prep() { run_ws "$1" compart-workspace prepare --yes > /dev/null; }
 central="$fhp/.local/state/compart/dossiers"
+# key DIR, dos DIR: what workspace DIR's key and dossier should be: its
+# real path, without the first "/", with each "/" as "%".
+key() { (cd "$1" && pwd -P) | cut -c 2- | tr '/' '%'; }
+dos() { printf '%s/%s\n' "$central" "$(key "$1")"; }
 
-# Keys, roots, and where the dossier goes.
-[ "$(cinfo key "$fh/projects/p1/sub")" = projects-p1 ] || failed "workspace key under ~/projects"
-[ "$(cinfo key "$fh/sensitive/s1")" = sensitive-s1 ] || failed "workspace key under ~/sensitive"
-[ "$(cinfo key "$fh/other")" = "dir$(printf '%s' "$fhp/other" | tr '/' '%')" ] ||
-  failed "workspace key elsewhere"
-[ "$(cinfo dossier "$fh/projects/p1/sub")" = "$fhp/projects/p1.dossier" ] ||
-  failed "workspace dossier beside it"
-[ "$(cinfo dossier "$fh/other")" = "$central/dir$(printf '%s' "$fhp/other" | tr '/' '%')" ] ||
-  failed "workspace dossier elsewhere is central"
+# The workspace is the directory itself, wherever it is, and so is its
+# dossier's key.
+for d in "$fh/projects/p1" "$fh/projects/p1/sub" "$fh/sensitive/s1" "$fh/other"; do
+  [ "$(cinfo root "$d")" = "$(cd "$d" && pwd -P)" ] || failed "workspace root of $d"
+  [ "$(cinfo key "$d")" = "$(key "$d")" ] || failed "workspace key of $d"
+  [ "$(cinfo dossier "$d")" = "$(dos "$d")" ] || failed "workspace dossier of $d"
+done
+d1="$(dos "$fh/projects/p1")"
 cinfo bogus "$fh/other" 2> /dev/null && failed "compart-workspace accepted a bad command"
 
-# Refusals: ~ and above it, the forbidden patterns, and an unwritable
-# workspace (the last only when not root, who can write anything).
-mkdir -p "$fh/projects/x.dossier" "$fh/projects/p1/y.dossier"
-for d in "$fh" "$fh/.." / "$fh/projects" "$fh/sensitive" "$fh/.ssh" "$fh/.claude" \
-  "$fh/projects/x.dossier" "$fh/projects/p1/y.dossier"; do
+# Refusals: ~ and above it, the forbidden patterns, a path with a "%"
+# (two paths would share a dossier), and an unwritable workspace (the
+# last only when not root, who can write anything).
+mkdir -p "$fh/projects/a%b"
+for d in "$fh" "$fh/.." / "$fh/projects" "$fh/sensitive" "$fh/.ssh" "$fh/.claude" "$fh/projects/a%b"; do
   cinfo root "$d" > /dev/null 2>&1 && failed "workspace allowed in $d"
   prep "$d" 2> /dev/null && failed "prepare allowed $d"
 done
-rmdir "$fh/projects/x.dossier"
 cinfo root "$fh/junk" > /dev/null || failed "workspace refused in ~/junk"
 mkdir -p "$fh/ro"
 chmod 555 "$fh/ro"
@@ -237,37 +239,37 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 chmod 755 "$fh/ro"
 
-# prepare: makes the dossier, records the workspace, and says so only
-# the first time.
-[ "$(run_ws "$fh/projects/p1/sub" compart-workspace prepare 2> /dev/null)" = "$fhp/projects/p1.dossier" ] ||
-  failed "prepare printed the dossier"
-rm -rf "$fh/projects/p1.dossier"
-out="$(prep "$fh/projects/p1/sub" 2>&1)" || failed "prepare ran"
-case "$out" in *created*) ;; *) failed "prepare said it created the dossier" ;; esac
-for d in state logs policy; do
-  [ -d "$fh/projects/p1.dossier/$d" ] || failed "prepare made .dossier/$d"
+# prepare asks before it makes a dossier, and with no terminal to ask
+# on, it refuses (setsid gives it none); --yes doesn't ask. It makes
+# the dossier, records the workspace, says so only the first time, and
+# notes a directory that isn't a git repository's top.
+(cd "$fh/projects/p1" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-workspace" prepare > /dev/null 2>&1) &&
+  failed "prepare made a dossier without asking"
+[ ! -e "$d1" ] || failed "prepare refused but made the dossier anyway"
+out="$(prep "$fh/projects/p1" 2>&1)" || failed "prepare ran"
+case "$out" in *created*) ;; *) failed "prepare said it created the dossier: $out" ;; esac
+case "$out" in *"no .git"*) ;; *) failed "prepare noted there's no .git: $out" ;; esac
+for d in state logs policy git inbox outbox; do
+  [ -d "$d1/$d" ] || failed "prepare made the dossier's $d"
 done
-[ "$(stat -c %a "$fh/projects/p1.dossier")" = 700 ] || failed "prepare made .dossier mode 700"
-[ "$(cat "$fh/projects/p1.dossier/workspace")" = "$fhp/projects/p1" ] ||
-  failed "prepare recorded the workspace"
+[ "$(stat -c %a "$d1")" = 700 ] || failed "prepare made the dossier mode 700"
+[ "$(stat -c %a "$central")" = 700 ] || failed "prepare made the dossiers' directory mode 700"
+[ "$(cat "$d1/workspace")" = "$fhp/projects/p1" ] || failed "prepare recorded the workspace"
+[ "$(run_ws "$fh/projects/p1" compart-workspace prepare 2> /dev/null)" = "$d1" ] ||
+  failed "prepare printed the dossier"
 [ -z "$(prep "$fh/projects/p1" 2>&1)" ] || failed "prepare was quiet the second time"
-# Outside ~/projects and ~/sensitive, prepare asks first, and with no
-# terminal to ask on, it refuses. setsid gives it no terminal.
-(cd "$fh/other" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-workspace" prepare > /dev/null 2>&1) &&
-  failed "prepare made a central dossier without asking"
-[ ! -e "$central/dir$(printf '%s' "$fhp/other" | tr '/' '%')" ] ||
-  failed "prepare refused but made the dossier anyway"
-(cd "$fh/projects/p1" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-workspace" prepare > /dev/null 2>&1) ||
-  failed "prepare asked under ~/projects"
+prep "$fh/projects/p1/sub" || failed "prepare made a dossier for a subdirectory"
 
 # A dossier that isn't a directory you own (here, a symlink) is refused.
 mkdir -p "$fh/projects/p3" "$wst/elsewhere"
-ln -s "$wst/elsewhere" "$fh/projects/p3.dossier"
-prep "$fh/projects/p3" 2> /dev/null && failed "prepare used a symlinked .dossier"
+ln -s "$wst/elsewhere" "$(dos "$fh/projects/p3")"
+prep "$fh/projects/p3" 2> /dev/null && failed "prepare used a symlinked dossier"
+rm "$(dos "$fh/projects/p3")"
+prep "$fh/sensitive/s1"
 
 # The dry run binds the private ~/.claude from the dossier's state.
-out="$(compart_dry "$fh/projects/p1/sub")"
-[ "$(printf '%s\n' "$out" | head -n 1)" = "key: projects-p1" ] || failed "compartment key"
+out="$(compart_dry "$fh/projects/p1")"
+[ "$(printf '%s\n' "$out" | head -n 1)" = "key: $(key "$fh/projects/p1")" ] || failed "compartment key"
 printf '%s\n' "$out" | tail -n 4 | tr '\n' '|' | grep -qx -- "--|$SCRIPT_DIR/lib/new-session-keyring|cmd|a b|" ||
   failed "compartment command passthrough"
 # Its hostname is "c-" and at most 8 characters of the workspace's name,
@@ -279,14 +281,14 @@ compart_dry "$fh/projects/,My_Long.Project" | tr '\n' '|' | grep -qF -- "|--host
 # /tmp is the compartment's own, in its dossier, and so is TMPDIR,
 # whatever TMPDIR was; nothing in the workspace (which its agent
 # controls, e.g., a .tmp that's a symlink) is mounted at /tmp.
-ln -s "$fh/projects/p1.dossier/policy" "$fh/projects/p1/sub/.tmp"
-(cd "$fh/projects/p1/sub" && TMPDIR="$fh" enter --dry-run --nono-profile plain cmd) |
+ln -s "$d1/policy" "$fh/projects/p1/.tmp"
+(cd "$fh/projects/p1" && TMPDIR="$fh" enter --dry-run --nono-profile plain cmd) |
   tr '\n' '|' > "$tmp/dry"
 grep -qF -- "|--setenv|TMPDIR|/tmp|" "$tmp/dry" || failed "compartment TMPDIR is /tmp"
-grep -qF -- "|--bind|$fhp/projects/p1.dossier/state/tmp|/tmp|" "$tmp/dry" || failed "compartment /tmp is in the dossier"
+grep -qF -- "|--bind|$d1/state/tmp|/tmp|" "$tmp/dry" || failed "compartment /tmp is in the dossier"
 grep -qF -- ".tmp|" "$tmp/dry" && failed "compartment mounts something from a .tmp"
-rm "$fh/projects/p1/sub/.tmp"
-printf '%s\n' "$out" | grep -qx "$fhp/projects/p1.dossier/state/.*%.claude" ||
+rm "$fh/projects/p1/.tmp"
+printf '%s\n' "$out" | grep -qx "$d1/state/.*%.claude" ||
   failed "compartment private ~/.claude"
 printf '%s\n' "$out" | grep -qx -- '--ro-bind' || failed "compartment read-only CLAUDE.md"
 # Paths nono's packs grant read-write but no compartment may write for
@@ -306,7 +308,7 @@ rm -r "$fh/.config/nono" "$fh/.claude.json.lock"
 # any symlink. The compartment's own files stay.
 mkdir -p "$fh/.pi/agent" "$fh/run"
 echo '{}' > "$fh/.pi/agent/settings.json"
-piagent="$fhp/projects/p1.dossier/state/$(printf '%s' "${fh#/}/.pi/agent" | tr '/' '%')"
+piagent="$d1/state/$(printf '%s' "${fh#/}/.pi/agent" | tr '/' '%')"
 mkdir -p "$piagent/extensions"
 : > "$piagent/settings.json"
 : > "$piagent/models.json"
@@ -320,18 +322,18 @@ rm -r "$fh/.pi" "$fh/run"
 # Its own /dev, /run, and keyring, and no list of our keys.
 dry="$(printf '%s\n' "$out" | tr '\n' '|')"
 for want in "|--dev|/dev|--tmpfs|/dev/shm|" "|--tmpfs|/run|" "|--perms|0700|--dir|/run/user/9|" \
-  "|--ro-bind|$fhp/projects/p1.dossier/state/no-listener.sock|/run/nscd/socket|" \
-  "|--ro-bind|$fhp/projects/p1.dossier/state/no-listener.sock|/run/dbus/system_bus_socket|" "|--dev-bind|/dev/null|/proc/keys|" "|--dev-bind|/dev/null|/proc/key-users|" \
+  "|--ro-bind|$d1/state/no-listener.sock|/run/nscd/socket|" \
+  "|--ro-bind|$d1/state/no-listener.sock|/run/dbus/system_bus_socket|" "|--dev-bind|/dev/null|/proc/keys|" "|--dev-bind|/dev/null|/proc/key-users|" \
   "|--|$SCRIPT_DIR/lib/new-session-keyring|cmd|a b|"; do
   case "$dry" in *"$want"*) ;; *) failed "compartment arguments lack $want" ;; esac
 done
 # Other workspaces aren't there: nothing in ~/projects is bound but this
 # workspace and its dossier's inbox, outbox, and logs.
 [ -z "$(printf '%s' "$dry" | tr '|' '\n' | grep "^$fhp/projects" |
-  grep -v "^$fhp/projects/p1\(/\|\$\)\|^$fhp/projects/p1.dossier/")" ] ||
+  grep -v "^$fhp/projects/p1\(/\|\$\)\|^$d1/")" ] ||
   failed "compartment binds another workspace: $dry"
 case "$dry" in
-  *"|--bind|$fhp/projects/p1|$fhp/projects/p1|--bind|$fhp/projects/p1.dossier/inbox|$fhp/projects/p1.dossier/inbox|--bind|$fhp/projects/p1.dossier/outbox|$fhp/projects/p1.dossier/outbox|--bind|$fhp/projects/p1.dossier/logs|$fhp/projects/p1.dossier/logs|"*) ;;
+  *"|--bind|$fhp/projects/p1|$fhp/projects/p1|--bind|$d1/inbox|$d1/inbox|--bind|$d1/outbox|$d1/outbox|--bind|$d1/logs|$d1/logs|"*) ;;
   *) failed "compartment doesn't bind its workspace and its dossier's inbox, outbox, and logs: $dry" ;;
 esac
 # /run is empty but for what compartment-paths lists, after the tmpfs.
@@ -344,7 +346,7 @@ case "$dry" in *"|--tmpfs|/run|"*"|--bind|"*"run%user%9%cc-socks|/run/user/9/cc-
 mkdir -p "$fh/.newtool"
 npdry() { (cd "$fh/projects/p1" && enter --dry-run --nono-profile "$1" cmd 2>&1) | tr '\n' '|'; }
 npout="$(npdry good)"
-newtool="$fhp/projects/p1.dossier/state/$(printf '%s' "${fh#/}/.newtool" | tr '/' '%')"
+newtool="$d1/state/$(printf '%s' "${fh#/}/.newtool" | tr '/' '%')"
 case "$npout" in *"|--bind|$newtool|$fh/.newtool|"*) ;; *) failed "an uncovered writable directory isn't private: $npout" ;; esac
 [ "$(printf '%s' "$npout" | grep -o "|$fh/.cache|" | wc -l)" -eq 1 ] || failed "a covered writable directory was mounted twice: $npout"
 case "$npout" in *"%.readonly|"*) failed "a read-only grant was made private: $npout" ;; esac
@@ -364,7 +366,7 @@ case "$avout" in *"|$fh/.readonly|"*"|--bind|$fhp/projects/p1|$fhp/projects/p1|"
 case "$avout" in *"|--bind-try|$fh/.local/state/compart/claude-credentials|"*) ;; *) failed "the view doesn't bind what's shared on purpose: $avout" ;; esac
 case "$avout" in *"-bind-try|/run|"*) failed "the view binds back the VM's /run: $avout" ;; esac
 # SSSD's socket gets the stand-in too.
-case "$avout" in *"|--ro-bind|$fhp/projects/p1.dossier/state/no-listener.sock|/var/lib/sss/pipes/nss|"*) ;; *) failed "the view lacks SSSD's stand-in socket: $avout" ;; esac
+case "$avout" in *"|--ro-bind|$d1/state/no-listener.sock|/var/lib/sss/pipes/nss|"*) ;; *) failed "the view lacks SSSD's stand-in socket: $avout" ;; esac
 # glibc reaches nscd through /var/run, so its symlink must be there
 # (where we can list /var, as compart-enter can outside a sandbox).
 if [ -L /var/run ] && ls /var > /dev/null 2>&1; then
@@ -381,30 +383,30 @@ printf '%s\n' "$out" | sed -n 2p | grep -qx pasta || failed "compartment runs un
 for opt in --tcp-ports --udp-ports --udp-ns --tcp-ns --map-host-loopback --map-guest-addr; do
   printf '%s\n' "$out" | tr '\n' '|' | grep -qF -- "|$opt|none|" || failed "compartment pasta $opt none"
 done
-(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --forward-port 8089 --forward-port 8090 cmd) | tr '\n' '|' |
   grep -qF -- "|--tcp-ns|8089,8090|" || failed "compartment forwards ports"
-(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --forward-port 80x cmd) > /dev/null 2>&1 && failed "compartment forwarded a bad port"
-(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --expose-port 3000 --expose-port 4000 cmd) | tr '\n' '|' |
   grep -qF -- "|--tcp-ports|127.0.0.1/3000,4000|--host-lo-to-ns-lo|" || failed "compartment exposes ports"
 for bad in 80x 010 ''; do
-  (cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
+  (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
     --expose-port "$bad" cmd) > /dev/null 2>&1 && failed "compartment exposed the port '$bad'"
 done
 # The display's socket directory is bound read-only; only absolute.
-(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --display-dir /run/user/9/d/socket cmd) | tr '\n' '|' |
   grep -qF -- "|--ro-bind|/run/user/9/d/socket|/run/user/9/d/socket|" ||
   failed "compartment binds the display directory read-only"
-(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --display-dir d/socket cmd) > /dev/null 2>&1 && failed "compartment took a relative display directory"
 
 # compart's command line, with a stand-in stub-enter that prints its
 # arguments: nono's options for the workspace (the inbox read-only, the
 # outbox read-write, and local ports), and compart-enter's.
-d1="$fhp/projects/p1.dossier"
+d1="$d1"
 [ -d "$d1/inbox" ] && [ -d "$d1/outbox" ] || failed "prepare made inbox and outbox"
 for f in local-ports expose-ports forward-ports env; do
   grep -q '^#' "$d1/policy/$f" && ! grep -q '^[^#]' "$d1/policy/$f" ||
@@ -528,7 +530,7 @@ ask'; do
   [ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted approvals '$bad'"
 done
 cp "$wst/approvals" "$d1/policy/approvals"
-ds1="$fhp/sensitive/s1.dossier"
+ds1="$(dos "$fh/sensitive/s1")"
 mkdir -p "$ds1/policy"
 echo none > "$ds1/policy/approvals"
 [ -z "$(cargs "$fh/sensitive/s1")" ] || failed "compart accepted approvals none under ~/sensitive"
@@ -548,11 +550,11 @@ printf '#!/bin/sh\nexit 1\n' > "$wst/nbin/nono"
   failed "compart used a nono-profile.json nono can't read"
 rm "$nx"
 printf '#!/bin/sh\necho %s\n' "'{\"filesystem\":{\"grants\":[]}}'" > "$wst/nbin/nono"
-(cd "$fh/projects/p1/sub" && wsenv PATH="$wst/nbin:$PATH" "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+(cd "$fh/projects/p1" && wsenv PATH="$wst/nbin:$PATH" "$SCRIPT_DIR/bin/compart-enter" --dry-run \
   --nono-profile compart-claude --nono-extra /x/policy/nono-profile.json cmd) | tr '\n' '|' |
   grep -qF -- "|--ro-bind|/x/policy/nono-profile.json|/x/policy/nono-profile.json|" ||
   failed "compartment binds nono-profile.json read-only"
-(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --nono-extra x.json cmd) > /dev/null 2>&1 && failed "compartment took a relative --nono-extra"
 # compart policy: show, add, remove, and set, each saying what it did.
 pol() { (cd "$fh/projects/p1" && wsenv "$cbin/compart" policy "$@"); }
@@ -602,7 +604,7 @@ chmod 755 "$wst/dbin/"*
 # A socket's path is at most 108 bytes, so a short runtime directory:
 # in TMPDIR, unless that's in a (long-named) dossier.
 case "$TMPDIR" in
-  *.dossier/*) dr="$wst/dr" ;;
+  */.local/state/compart/dossiers/*) dr="$wst/dr" ;;
   *) dr="$TMPDIR/dr" ;;
 esac
 mkdir "$dr"
@@ -623,7 +625,7 @@ esac
 # read-only (compart-enter) and for nono to connect in, and the
 # Wayland variables. The last session stops the display's launcher;
 # another session (here, holding the lock around compart) keeps it.
-dsock="$dr/compart-display/$(printf '%s' projects-p1 | sha256sum | cut -c 1-16)/socket"
+dsock="$dr/compart-display/$(key "$fh/projects/p1" | tr -d '\n' | sha256sum | cut -c 1-16)/socket"
 if ! command -v systemd-socket-activate > /dev/null || [ "${#dsock}" -gt 96 ]; then
   echo "SKIPPED: compart's display (no systemd-socket-activate, or $dsock is too long for a socket)."
 else
@@ -659,7 +661,7 @@ g="$fh/projects/g1"
 mkdir -p "$g"
 git init -q "$g"
 gcheck() { (cd "$g" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-git-check" "$@" 2>&1); }
-gapproved="$fhp/projects/g1.dossier/git/approved"
+gapproved="$(dos "$g")/git/approved"
 prep "$g" 2> /dev/null
 gcheck > /dev/null || failed "git check: first run"
 grep -qx ".${TAB}repo${TAB}." "$gapproved" || failed "git check: recorded the repository"
@@ -739,7 +741,7 @@ ccheck env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hookspath GIT_CONFIG_VALUE_0
 # compart dossier prints the same dossier compart-workspace does.
 [ "$(cd "$g" && wsenv "$cbin/compart" dossier)" = "$(cd "$g" && wsenv "$SCRIPT_DIR/bin/compart-workspace" dossier)" ] ||
   failed "compart dossier"
-[ "$(cd "$g" && wsenv "$cbin/compart" dossier)" = "$fhp/projects/g1.dossier" ] || failed "compart dossier: printed g1's"
+[ "$(cd "$g" && wsenv "$cbin/compart" dossier)" = "$(dos "$g")" ] || failed "compart dossier: printed g1's"
 # When a session ends, compart runs all of compart check's checks; on
 # a risky change the session made, it warns you not to run git, and
 # keeps the session's exit status. Here a stand-in session plants one.
@@ -762,7 +764,7 @@ out="$(cd "$g" && wsenv PATH="$wst/plant-bin:$PATH" setsid -w "$cbin/compart" sh
 [ "$out" = hi ] || failed "compart sh: stdout holds only the command's output: $out"
 # g1's settings are risky on purpose, so if a later step fails, a kept
 # g1 would just set off your own git checks; keep it only if it failed.
-[ "$fail" -ne "$gfail" ] || rm -rf "$g" "$g.dossier"
+[ "$fail" -ne "$gfail" ] || rm -rf "$(dos "$g")" "$g"
 
 # compart-snapshot: saves tracked files' exact bytes (no repository
 # attributes apply), skips a snapshot when nothing changed, writes no
@@ -778,7 +780,7 @@ git -C "$sw" add -A 2> /dev/null
 git -C "$sw" -c user.name=t -c user.email=t@example.org commit -q -m x
 snap() { (cd "$sw" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-snapshot" "$@" 2>&1); }
 nsnaps() { snap list | wc -l; }
-sstore="$fhp/projects/snap.dossier/snapshots"
+sstore="$(dos "$sw")/snapshots"
 prep "$sw" 2> /dev/null
 snap list | grep -q 'no snapshots' || failed "snapshot: list with none"
 printf '#!/bin/sh\n' > "$wst/plant-bin/stub-enter"
@@ -804,7 +806,7 @@ out="$(snap restore)" || failed "snapshot: restore: $out"
 # Only the paths you name, relative to the current directory.
 printf 'bad\n' > "$sw/a"
 printf 'bad\n' > "$sw/d/b"
-(cd "$sw/d" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-snapshot" restore "$first" b > /dev/null 2>&1) ||
+(cd "$sw" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-snapshot" restore "$first" d/b > /dev/null 2>&1) ||
   failed "snapshot: restore one path"
 [ "$(cat "$sw/d/b")" = b ] && [ "$(cat "$sw/a")" = bad ] || failed "snapshot: restored only d/b"
 rm -r "$sw/d"
@@ -814,7 +816,7 @@ snap restore "$first" > /dev/null && failed "snapshot: restored below a symlink"
 [ -z "$(ls "$wst/target")" ] || failed "snapshot: wrote through a symlink"
 rm "$sw/d"
 mkdir "$sw/d"
-exec 9> "$fhp/projects/snap.dossier/logs/sessions.lock"
+exec 9> "$(dos "$sw")/logs/sessions.lock"
 flock -s 9
 snap restore > /dev/null && failed "snapshot: restored during a session"
 exec 9>&-
@@ -867,35 +869,32 @@ out="$( (cd "$fh/projects/p1" && wsenv CLAUDE_SECURESTORAGE_CONFIG_DIR=/elsewher
 [ "$out" = "$fcreds" ] || failed "compart claude set CLAUDE_SECURESTORAGE_CONFIG_DIR to '$out'"
 jq -e '.environment.set_vars | has("CLAUDE_SECURESTORAGE_CONFIG_DIR") | not' profiles/compart-claude.json > /dev/null ||
   failed "profiles/compart-claude.json sets CLAUDE_SECURESTORAGE_CONFIG_DIR, which nono ignores"
-# Moving a workspace with its dossier updates the record.
-mv "$fh/projects/p1" "$fh/projects/p1b"
-mv "$fh/projects/p1.dossier" "$fh/projects/p1b.dossier"
-run_ws "$fh/projects/p1b" compart-workspace orphans | grep -q . &&
-  failed "orphans listed a moved-together workspace"
-out="$(prep "$fh/projects/p1b" 2>&1)" || failed "prepare after a move"
-case "$out" in *"it's now for"*) ;; *) failed "prepare noticed the move" ;; esac
-[ "$(cat "$fh/projects/p1b.dossier/workspace")" = "$fhp/projects/p1b" ] ||
-  failed "prepare updated the record after a move"
-# Moving a workspace without its dossier leaves an orphan.
+# compart move (compart-workspace's) moves a workspace with its
+# dossier, and the dossiers of the workspaces inside it, recording
+# where each is now; it refuses while a session runs in one, or onto
+# something that exists. A workspace moved without it leaves an orphan.
+mv_ws() { run_ws "$fh/other" compart-workspace "$@" 2> /dev/null; }
+sub1="$(dos "$fh/projects/p1/sub")"
+mv_ws move "$fh/projects/p1" "$fh/projects/p1b" || failed "move"
+[ -d "$fh/projects/p1b/sub" ] && [ ! -e "$d1" ] && [ ! -e "$sub1" ] || failed "move moved the workspace and its dossiers"
+[ "$(cat "$(dos "$fh/projects/p1b")/workspace")" = "$fhp/projects/p1b" ] &&
+  [ "$(cat "$(dos "$fh/projects/p1b/sub")/workspace")" = "$fhp/projects/p1b/sub" ] ||
+  failed "move recorded where the workspaces are now"
+[ -z "$(mv_ws orphans)" ] || failed "orphans listed a moved workspace: $(mv_ws orphans)"
+exec 9> "$(dos "$fh/projects/p1b")/logs/sessions.lock"
+flock -s 9
+mv_ws mv "$fh/projects/p1b" "$fh/projects/p1" && failed "move moved a workspace during a session"
+exec 9>&-
+mkdir "$fh/projects/p4"
+mv_ws mv "$fh/projects/p1b" "$fh/projects/p4" && failed "move moved onto a directory that exists"
+rmdir "$fh/projects/p4"
+(cd "$fh/other" && wsenv "$cbin/compart" mv "$fh/projects/p1b" "$fh/projects/p1" 2> /dev/null) ||
+  failed "compart mv"
+[ -d "$d1/state" ] || failed "mv moved the dossier back"
 prep "$fh/sensitive/s1" 2> /dev/null
 mv "$fh/sensitive/s1" "$fh/sensitive/s1b"
-[ "$(run_ws "$fh/other" compart-workspace orphans)" = "$fhp/sensitive/s1.dossier" ] ||
-  failed "orphans listed a dossier left behind"
-
-# Outside ~/projects and ~/sensitive, each directory is its own
-# workspace, with a central dossier, so nesting puts no dossier in
-# another workspace.
-prep "$fh/junk" 2> /dev/null || failed "prepare in ~/junk"
-prep "$fh/junk/sub" 2> /dev/null || failed "prepare in ~/junk/sub"
-[ "$(cinfo root "$fh/junk/sub")" = "$fhp/junk/sub" ] || failed "a subdirectory elsewhere is its own workspace"
-[ -d "$central/dir$(printf '%s' "$fhp/junk" | tr '/' '%')/state" ] || failed "prepare made a central dossier"
-[ "$(stat -c %a "$central")" = 700 ] || failed "prepare made the central directory mode 700"
-[ ! -e "$fh/junk.dossier" ] && [ ! -e "$fh/junk/sub.dossier" ] || failed "prepare put a dossier beside ~/junk"
-# A central dossier whose workspace is gone is an orphan.
-mv "$fh/junk/sub" "$fh/junk/sub2"
-run_ws "$fh/other" compart-workspace orphans | grep -qx "$central/dir$(printf '%s' "$fhp/junk/sub" | tr '/' '%')" ||
-  failed "orphans listed a central dossier left behind"
-mv "$fh/junk/sub2" "$fh/junk/sub"
+[ "$(mv_ws orphans)" = "$ds1" ] || failed "orphans listed a dossier left behind"
+mv "$fh/sensitive/s1b" "$fh/sensitive/s1"
 
 step "compart-grant-check (files every compartment would share)"
 # A stand-in nono shows one profile, "p", that grants paths to write. A

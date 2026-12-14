@@ -16,7 +16,8 @@ report_status=0
 # compart/bin/, which tells us its workspace), and point TMPDIR (so every
 # mktemp, and every tool that honors TMPDIR) at a new directory that no
 # agent can change while we use it. Outside a sandbox, it's in REPO's
-# dossier (scratch/), outside the workspace, where agents can't write.
+# dossier (scratch/; made if need be), outside the workspace, where
+# agents can't write.
 # Inside one (a compartment or nono), the dossier isn't writable, so
 # it's in the TMPDIR we have; with no dossier (e.g., GitHub's CI), the
 # system's temporary directory. Either way, it's BASE/NAME/XXXXXX, so
@@ -30,7 +31,7 @@ report_begin() {
   [ -z "${REPORT_TMPDIR:-}" ] || return 0
   report_base="${TMPDIR:-/tmp}"
   if [ -z "${COMPART_KEY:-}${NONO_CAP_FILE:-}" ] &&
-    report_dossier="$(cd "$2" && if [ -d bin ]; then bin/compart-workspace dossier; else compart/bin/compart-workspace dossier; fi 2> /dev/null)" &&
+    report_dossier="$(cd "$2" && if [ -d bin ]; then bin/compart-workspace prepare --yes; else compart/bin/compart-workspace prepare --yes; fi 2> /dev/null)" &&
     [ -d "$report_dossier" ] && mkdir -p "$report_dossier/scratch"; then
     report_base="$report_dossier/scratch"
   fi

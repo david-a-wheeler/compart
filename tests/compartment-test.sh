@@ -33,17 +33,21 @@ report_begin compartment-test.sh "$repo"
 # Our own files, outside every compartment (report_begin made it, in
 # the dossier).
 scratch="$TMPDIR"
-cleanup() {
-  report_on_exit
-  report_clean "$a" "$b" "$a.dossier" "$b.dossier" "/tmp/$marker"
-}
 # A failed run keeps its files for you to examine; the names are fixed,
 # so a new run starts by removing them.
-for d in "$a" "$b" "$a.dossier" "$b.dossier"; do
+mkdir -p "$a" "$b"
+ad="$("$repo/bin/compart-workspace" dossier "$a")"
+bd="$("$repo/bin/compart-workspace" dossier "$b")"
+for d in "$ad" "$bd"; do
   [ ! -e "$d" ] || { echo "Removing $d, kept from an earlier run."; rm -rf "$d"; }
 done
-trap cleanup EXIT
+rm -rf "$a" "$b"
 mkdir -p "$a" "$b"
+cleanup() {
+  report_on_exit
+  report_clean "$a" "$b" "$ad" "$bd" "/tmp/$marker"
+}
+trap cleanup EXIT
 # A compartment sees no other workspace, and this repo is one, so each
 # gets its own copy of compart, whose lib/ holds the helper bwrap runs
 # inside.
@@ -75,7 +79,7 @@ run_in() {
   prof=nolabs-ai/pi
   case "$c" in *"--profile "*) prof="${c#*--profile }"; prof="${prof%% *}" ;; esac
   set -- --nono-profile "$prof" "$@"
-  (cd "$d" && "$d/,compart/bin/compart-workspace" prepare > /dev/null 2>&1 &&
+  (cd "$d" && "$d/,compart/bin/compart-workspace" prepare --yes > /dev/null 2>&1 &&
     "$d/,compart/bin/compart-enter" "$@" sh -c "$c")
 }
 
@@ -105,11 +109,11 @@ check "nono passes on the exit status" "$r" 7
 run_in "$a" "echo a > /tmp/$marker && echo a > ~/.claude/$marker && echo a > \$XDG_RUNTIME_DIR/cc-socks/$marker && echo a > ~/.cache/$marker"
 r=$(run_in "$a" "cat /tmp/$marker ~/.claude/$marker 2>/dev/null | tr -d '\n'")
 check "a compartment's /tmp and ~/.claude persist" "$r" aa
-r=$(cat "$a.dossier/state/tmp/$marker" 2>/dev/null)
+r=$(cat "$ad/state/tmp/$marker" 2>/dev/null)
 check "a compartment's /tmp is in its dossier" "$r" a
 # An agent can make the workspace's .tmp (where /tmp once was) a
 # symlink to, e.g., its own policy; that must not become /tmp.
-ln -s "$a.dossier/policy" "$a/.tmp"
+ln -s "$ad/policy" "$a/.tmp"
 r=$(run_in "$a" "[ -e /tmp/approvals ] && echo policy || echo own")
 check "a symlinked .tmp in the workspace doesn't become /tmp" "$r" own
 rm "$a/.tmp"
@@ -206,13 +210,13 @@ for prof in $profiles; do
     check "$prof: $p (granted) is there (so the check works)" "$r" there
   done
 done
-r=$(run_in "$a" "[ -d $a.dossier/inbox ] && [ ! -e $a.dossier/policy ] && echo ok")
+r=$(run_in "$a" "[ -d $ad/inbox ] && [ ! -e $ad/policy ] && echo ok")
 check "a compartment sees only its dossier's inbox, outbox, and logs" "$r" ok
 # nono, run as compart runs it, logs to the dossier (not to stderr,
 # over a harness's display).
-rm -f "$a.dossier/logs/nono.log"
-r=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd --log-file $a.dossier/logs/nono.log -- true" 2>&1)
-case "$r" in *"failed to open log file"*) r=stderr ;; *) [ -f "$a.dossier/logs/nono.log" ] && r=dossier || r=nowhere ;; esac
+rm -f "$ad/logs/nono.log"
+r=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd --log-file $ad/logs/nono.log -- true" 2>&1)
+case "$r" in *"failed to open log file"*) r=stderr ;; *) [ -f "$ad/logs/nono.log" ] && r=dossier || r=nowhere ;; esac
 check "nono's log from a compartment reaches the dossier" "$r" dossier
 # nono mediates Unix sockets: a socket outside the compartment's own
 # places is refused, even where nothing hides it; its own work.
@@ -247,17 +251,17 @@ check "another compartment can't see a compartment's key" "$r" "not found"
 wait "$holder" || :
 rm -f "$a/,compartment-sweep.py" "$b/,compartment-sweep.py"
 r=$(run_in "$a" "echo \"\$COMPART_KEY\"")
-check "COMPART_KEY is set" "$r" "projects-,compartment-test-a"
+check "COMPART_KEY is set" "$r" "$("$repo/bin/compart-workspace" key "$a")"
 r=$(git -C "$a" init -q && git -C "$a" status --porcelain | grep -v '^?? ,compart/$' || :)
 check "the workspace holds no harness state" "$r" ""
-r=$([ -d "$a.dossier/state" ] && [ -d "$a.dossier/logs" ] && echo made || echo missing)
-check "the workspace's dossier is beside it" "$r" made
+r=$([ -d "$ad/state" ] && [ -d "$ad/logs" ] && echo made || echo missing)
+check "the workspace's dossier is made" "$r" made
 
 # nono inside the compartment, with the installed profiles.
 if run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd -- sh -c 'echo hi > ./,nono-ok'" &&
   [ -f "$a/,nono-ok" ]; then r=ok; else r=failed; fi
 check "nono runs inside a compartment" "$r" ok
-r=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd -- sh -c 'ls ../,compartment-test-a.dossier/logs > /dev/null 2>&1 && echo read || echo refused'")
+r=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd -- sh -c 'ls $ad/logs > /dev/null 2>&1 && echo read || echo refused'")
 check "an agent can't read its workspace's dossier" "$r" refused
 
 # run_agent DIR COMMAND [PORT]: run a shell command as an agent, with
@@ -266,22 +270,23 @@ check "an agent can't read its workspace's dossier" "$r" refused
 # a comma, so this catches a grant that nono splits at commas (as it
 # does --allow's; see compart).
 run_agent() {
+  ra_d="$("$repo/bin/compart-workspace" dossier "$1")"
   if [ -n "${3:-}" ]; then
-    run_in "$1" "nono run -s --profile nolabs-ai/pi --allow-cwd --read $1.dossier/inbox --read $1.dossier/outbox --write $1.dossier/outbox --open-port $3 -- sh -c '$2'" --expose-port "$3"
+    run_in "$1" "nono run -s --profile nolabs-ai/pi --allow-cwd --read $ra_d/inbox --read $ra_d/outbox --write $ra_d/outbox --open-port $3 -- sh -c '$2'" --expose-port "$3"
   else
-    run_in "$1" "nono run -s --profile nolabs-ai/pi --allow-cwd --read $1.dossier/inbox --read $1.dossier/outbox --write $1.dossier/outbox -- sh -c '$2'"
+    run_in "$1" "nono run -s --profile nolabs-ai/pi --allow-cwd --read $ra_d/inbox --read $ra_d/outbox --write $ra_d/outbox -- sh -c '$2'"
   fi
 }
-echo hi > "$a.dossier/inbox/given"
-r=$(run_agent "$a" "cat $a.dossier/inbox/given 2>/dev/null || echo refused")
+echo hi > "$ad/inbox/given"
+r=$(run_agent "$a" "cat $ad/inbox/given 2>/dev/null || echo refused")
 check "an agent can read its inbox" "$r" hi
-r=$(run_agent "$a" "{ echo x > $a.dossier/inbox/new; } 2>/dev/null && echo wrote || echo refused")
+r=$(run_agent "$a" "{ echo x > $ad/inbox/new; } 2>/dev/null && echo wrote || echo refused")
 check "an agent can't write its inbox" "$r" refused
-r=$(run_agent "$a" "echo x > $a.dossier/outbox/proposal 2>/dev/null && echo wrote || echo refused")
+r=$(run_agent "$a" "echo x > $ad/outbox/proposal 2>/dev/null && echo wrote || echo refused")
 check "an agent can write its outbox" "$r" wrote
-r=$(run_agent "$a" "cat $a.dossier/outbox/proposal 2>/dev/null || echo refused")
+r=$(run_agent "$a" "cat $ad/outbox/proposal 2>/dev/null || echo refused")
 check "an agent can read back its outbox" "$r" x
-r=$(run_agent "$a" "cd $a.dossier/outbox && echo y > ,new && mv ,new proposal && mkdir ,d && rmdir ,d && rm proposal && echo revised || echo refused")
+r=$(run_agent "$a" "cd $ad/outbox && echo y > ,new && mv ,new proposal && mkdir ,d && rmdir ,d && rm proposal && echo revised || echo refused")
 check "an agent can rename, replace, and remove in its outbox" "$r" revised
 cp "$repo/tests/net-probe.py" "$a/,net-probe.py"
 cp "$repo/tests/net-probe.py" "$b/,net-probe.py"
@@ -492,7 +497,7 @@ for prof in $profiles; do
   # it plants a marker in every directory it may write, and neither the
   # VM nor another compartment may see one, but its outbox's.
   mark=",compartment-sweep-$$"
-  grants="--allow-cwd --read $a.dossier/inbox --read $a.dossier/outbox --write $a.dossier/outbox"
+  grants="--allow-cwd --read $ad/inbox --read $ad/outbox --write $ad/outbox"
   r=$(run_in "$a" "nono run -s --profile $prof $grants -- python3 ,compartment-sweep.py plant $mark $a $shared" --nono-profile "$prof")
     # The list stays outside every compartment, where we read it to
   # remove the markers; B gets a copy to check against.
@@ -501,15 +506,15 @@ for prof in $profiles; do
   r=$(grep -c . "$scratch/planted.list" || :)
   [ "$r" -gt 1 ] && r=some || r=none
   check "$prof: the sweep could write outside the workspace (so it works)" "$r" some
-  r=$([ -e "$a.dossier/outbox/$mark" ] && echo shows || echo missing)
+  r=$([ -e "$ad/outbox/$mark" ] && echo shows || echo missing)
   check "$prof: what it writes in its outbox shows outside (so the check works)" "$r" shows
   leaked=""
   while IFS= read -r f; do
-    [ "$f" != "$a.dossier/outbox/$mark" ] || continue
+    [ "$f" != "$ad/outbox/$mark" ] || continue
     [ ! -e "$f" ] || leaked="$leaked $f"
   done < "$scratch/planted.list"
   check "$prof: nothing else it wrote shows outside its compartment" "$leaked" ""
-  b_grants="--allow-cwd --read $b.dossier/inbox --read $b.dossier/outbox --write $b.dossier/outbox"
+  b_grants="--allow-cwd --read $bd/inbox --read $bd/outbox --write $bd/outbox"
   r=$(run_in "$b" "nono run -s --profile $prof $b_grants -- python3 ,compartment-sweep.py seen ,planted.list" --nono-profile "$prof")
   check "$prof: another compartment sees nothing it wrote" "$r" ""
   # The markers outside are only the outbox's (and any leaks).

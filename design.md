@@ -17,18 +17,31 @@ We rejected writing our own launcher or sandbox: it would be more code
 to review, and we'd have to keep up with each harness ourselves.
 `other-sandboxes.md` compares other sandboxes.
 
-## A workspace is a compartment, with a dossier outside it
+## A workspace is a compartment: the directory you start in
 
-Each workspace (a project under `~/projects` or `~/sensitive`, or
-another directory you approve) is one compartment. Its dossier holds
-what its agent mustn't control or must never arrive with the
-workspace's contents: its policy, logs, git approvals, snapshots, the
-harnesses' private state, and its `/tmp`. The dossier is beside the
-workspace or in `~/.local/state/compart/dossiers`, never inside it,
-and no agent is granted any of it but its inbox (read-only) and
-outbox. We rejected a dot directory in the workspace: anything there
-can be planted by whoever made the workspace's contents (e.g., a
-cloned repository).
+The workspace is the directory you start in, wherever it is, and it's
+one compartment. So you choose how much an agent sees: a project, or
+one part of it (e.g., a nested repository, or a directory for one
+analysis). We once made any directory under `~/projects/NAME` part of
+`NAME`'s workspace, but then a nested repository couldn't be a
+workspace of its own, and starting deeper didn't narrow what the
+agent could reach. What decides the workspace must be something no
+agent can change, so it's the path, never a marker in the workspace
+(e.g., the nearest `.git`), which another agent could plant or
+remove.
+
+Each workspace's dossier holds what its agent mustn't control or must
+never arrive with the workspace's contents: its policy, logs, git
+approvals, snapshots, the harnesses' private state, and its `/tmp`. No
+agent is granted any of it but its inbox (read-only) and outbox. Every
+dossier is in one directory, `~/.local/state/compart/dossiers`, named
+by its workspace's path: one beside its workspace would be inside the
+workspace above it, whose agent could then change it. We rejected a dot
+directory in the workspace too: anything there can be planted by
+whoever made the workspace's contents (e.g., a cloned repository).
+Since a dossier doesn't follow a plain `mv`, `compart move` moves a
+workspace with its dossier; and since starting in the wrong directory
+is easy, compart asks before it makes a new dossier.
 
 ## Each compartment gets its own /tmp, not just a TMPDIR
 

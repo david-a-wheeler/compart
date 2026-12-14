@@ -306,9 +306,11 @@ we could find two, so one mistake doesn't break it.
 - Shared setup is mounted read-only, even where a pack grants it
   read-write.
 - `compart-workspace` refuses to start where an agent would be granted
-  other workspaces or dossiers (`~`, `~/projects`, a dossier, `/tmp`,
-  and others in `lib/workspace-forbidden`), and refuses a dossier that's
-  a symlink or isn't yours.
+  other workspaces or dossiers (`~`, `~/projects`, `~/.*` where the
+  dossiers are, `/tmp`, and others in `lib/workspace-forbidden`), and
+  refuses a dossier that's a symlink or isn't yours. Dossiers are all
+  in one directory outside every workspace, so no workspace holds
+  another's dossier.
 - compart is root-owned, and the dossier's policy, logs, and git
   approvals aren't granted to the agent.
 - `compart-grant-check` warns, at every check and session's end, about

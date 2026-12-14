@@ -2,7 +2,7 @@
 
 compart runs AI coding agents (e.g., Claude Code, pi, and goose), or
 any command, so that each is mostly stuck in its *workspace* (the
-current directory, or the project it's in) and can't use your
+directory you start it in, and below) and can't use your
 credentials. It's for Linux; we run it in a virtual machine (VM), which
 is the next boundary. For example:
 

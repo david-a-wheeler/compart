@@ -12,11 +12,9 @@ next boundary (see "What a compartment does not protect against"); see
 
 ## What a compartment can and can't do
 
-A workspace is `~/projects/NAME` or `~/sensitive/NAME`, with its
-dossier beside it (`NAME.dossier`), and every directory inside it
-shares its compartment. Elsewhere, a workspace is just the directory
-you start in, with its dossier in `~/.local/state/compart/dossiers`
-(see "Where dossiers live"). Either way, `compart dossier` prints it.
+A workspace is the directory you start in, with its dossier in
+`~/.local/state/compart/dossiers` (see "Where dossiers live");
+`compart dossier` prints it.
 
 An agent in a compartment **can**:
 
@@ -252,38 +250,42 @@ e.g., `PS1='${COMPART_KEY:+[c] }'"$PS1"` in your `~/.bashrc`.
 
 ### Choosing the workspace
 
-`compart-workspace` decides which workspace a directory belongs to,
-so every script computes it the same way:
+`compart-workspace` decides a directory's workspace, so every script
+computes it the same way: it's the directory itself (its real path).
+So `~/projects/foo` and `~/projects/foo/bar` are separate workspaces,
+with separate compartments: start where you want the agent to work.
+`~/projects/foo`'s agent can still change everything in
+`~/projects/foo/bar`, since that's part of its workspace. Started in a
+directory with no `.git` of its own, the agent has no git repository;
+if a directory above has one, compart says so when it makes the
+workspace, since the agent can't see it.
 
-- Anything under `~/projects/NAME` or `~/sensitive/NAME` belongs to
-  that `NAME`.
-- Else, the directory itself. So `~/junk` and `~/junk/sub` are separate
-  workspaces, with separate compartments.
-
-Its compartment's key is `projects-NAME`, `sensitive-NAME`, or
-`dir%PATH` (the path with `/` as `%`).
+Its compartment's key is the path, without the first `/`, with each
+`/` as `%` (e.g., `home%you%projects%foo`).
 
 ### Where an agent may not start
 
 Everything runs as you, so the sandbox's grants are the only thing
 keeping an agent away from data, and an agent gets its whole workspace.
-Starting in `~` or `~/projects` would quietly grant every workspace and
-every dossier. So `compart-workspace` refuses (and so `compart`
+Starting in `~` or `~/projects` would quietly grant every workspace
+(and, in `~`, every dossier). So `compart-workspace` refuses (and so `compart`
 refuses, before anything else):
 
-- A directory, or a workspace, matching a pattern in
-  `workspace-forbidden` (data: shell `case` patterns, one per line).
-  It lists `~/projects` and `~/sensitive` themselves, `~/.*` (e.g.,
-  `~/.ssh` and `~/.config`), any dossier, and `/tmp`, `/var/tmp`,
+- A workspace matching a pattern in `workspace-forbidden` (data:
+  shell `case` patterns, one per line). It lists `~/projects` and
+  `~/sensitive` themselves, `~/.*` (e.g., `~/.ssh`, `~/.config`, and
+  the dossiers), and `/tmp`, `/var/tmp`,
   `/dev/shm`, and everything in them, where another user could plant
   files before you.
 - `~` and every directory above it (in code; it's not one pattern).
+- A path with a `%` (in code), since its key could then be another
+  path's.
 
 `compart-workspace prepare` also refuses a workspace you can't write,
 and a dossier that isn't a directory you own (e.g., a symlink).
-Outside `~/projects` and `~/sensitive`, before it creates a dossier,
-it asks on the terminal (`make DIR a workspace, ...? [y/N]`), in case
-you started in the wrong place, e.g., `~/Downloads`. Anything but yes
+Before it creates a dossier, it asks on the terminal (`make DIR a
+workspace, ...? [y/N]`), in case you started in the wrong place, e.g.,
+a subdirectory, or `~/Downloads`. Anything but yes
 refuses, and so does having no terminal (e.g., a script); `prepare
 --yes` skips the question.
 
@@ -321,15 +323,10 @@ purpose.
 
 ### Where dossiers live
 
-To find a workspace's dossier, run `compart dossier` in it. The rule
-it follows:
-
-- **Under `~/projects` and `~/sensitive`**, `NAME`'s dossier is the
-  sibling `NAME.dossier`.
-- **Elsewhere**, `DIR`'s dossier is
-  `~/.local/state/compart/dossiers/KEY`, where `KEY` is `dir%PATH`
-  (`DIR`'s real path with `/` as `%`), e.g.,
-  `dir%srv%foo` for `/srv/foo`.
+To find a workspace's dossier, run `compart dossier` in it. It's
+`~/.local/state/compart/dossiers/KEY`, where `KEY` is the workspace's
+key (see "Choosing the workspace"), e.g.,
+`~/.local/state/compart/dossiers/srv%foo` for `/srv/foo`.
 
 A dossier is never inside its own workspace:
 
@@ -346,55 +343,31 @@ A dossier is never inside its own workspace:
   would delete your transcripts, and archiving the project to share it
   would copy transcripts that may hold secrets you pasted.
 
-Beside the workspace, you see it (`ls` shows `NAME.dossier` right
-beside `NAME`). But a dossier must also never be inside *another*
-workspace: that workspace's agent could then read this one's
-transcripts, change its policy, or plant a `MEMORY.md` in its private
-`~/.claude`, which is what compartments exist to stop. Under
-`~/projects` and `~/sensitive`, that can't happen: the only
-directories holding `~/projects/NAME.dossier` are `~/projects`, `~`,
-and above, and no agent may start there. Elsewhere it could: a dossier
-beside `~/junk/sub` is inside `~/junk`.
-
-So elsewhere, dossiers live in one central directory, under `~/.*`,
-where no agent may start. We used to put them beside their workspaces
-there too, with a registry of every workspace, so we could refuse a
-workspace that held another's dossier, and so a subdirectory of a
-registered workspace could share its compartment. That took about 40
-lines of code (finding the nearest registered workspace, the nested
-check, and keeping the registry up to date), and it trusted that our
-code had made every dossier: one you made by hand wasn't in the
-registry, so the check couldn't see it. The central directory makes
-the whole problem impossible instead, with no registry. The cost:
-outside `~/projects` and `~/sensitive`, you can't see the dossier
-beside the workspace, a subdirectory is a separate workspace, and the
-dossier doesn't follow the workspace when you move it (see below).
-
-We don't move the dossiers under `~/projects` and `~/sensitive` to the
-central directory too, though one rule would be simpler. Beside the
-workspace, moving it is just two side-by-side `mv`s, `ls` shows the
-dossier, and whatever you do to protect `~/sensitive` (e.g., keeping
-it out of backups) covers its dossiers too. The central directory only
-solves a problem these can't have.
+Nor is it inside *another* workspace: that workspace's agent could then
+read this one's transcripts, change its policy, or plant a
+`MEMORY.md` in its private `~/.claude`, which is what compartments
+exist to stop. Since any directory can be a workspace, a dossier beside
+its workspace would be inside the one above it. So every dossier is in
+one central directory, under `~/.*`, where no agent may start. The
+cost: you don't see a dossier beside its workspace, and it doesn't
+follow the workspace when you move it with plain `mv` (see below).
 
 ### Moving a workspace
 
-A dossier doesn't move by itself, so **move or delete a workspace and
-its dossier together, with `mv`**:
+Move a workspace with **`compart move OLD NEW`** (or `compart mv`),
+which moves its dossier too, and the dossiers of the workspaces inside
+it. It refuses while a session runs in any of them, or if `NEW`
+exists. To delete a workspace, delete its dossier too.
 
-- Under `~/projects` and `~/sensitive`, move both:
-  `mv ~/projects/a ~/projects/b && mv ~/projects/a.dossier ~/projects/b.dossier`.
-- Elsewhere, the dossier's name comes from the workspace's path, so
-  rename it to the new path's key, e.g., for `/srv/a` to `/srv/b`:
-  `mv /srv/a /srv/b && mv ~/.local/state/compart/dossiers/dir%srv%a ~/.local/state/compart/dossiers/dir%srv%b`.
-
-`compart-workspace prepare` helps you notice:
+If you move one with plain `mv`, its dossier stays behind: compart
+makes a new one the next time you start there (it asks first, and
+says so). Then move the old dossier over the new, by hand (its name is
+the new key; see "Where dossiers live"). `compart-workspace prepare`
+helps you notice:
 
 - It records the workspace in the dossier's `workspace` file.
-- When it creates a dossier, it says so, so if you moved a workspace
-  without its dossier, you notice and can move the old one.
 - When a dossier's `workspace` names another path, it says so and
-  updates it (you moved both).
+  updates it (you moved the dossier).
 - `compart-workspace orphans` lists dossiers whose workspace is gone,
   and `install.sh` and `compart check` warn about them.
 
@@ -445,8 +418,8 @@ match.
 For a fixed port outside that range (e.g., a Rails server's 3000),
 list it. Two files in `policy/` list ports, one port
 number per line (e.g., `8089`); lines starting with `#`, and blank
-lines, don't count. So `echo 3000 >> ~/projects/NAME.dossier/policy/expose-ports`
-exposes a port. `compart-workspace prepare` creates both, with only
+lines, don't count. So `compart policy add expose-ports 3000` exposes
+a port. `compart-workspace prepare` creates both, with only
 comments:
 
 - `local-ports`: ports the agent may use on its own loopback (connect
@@ -1087,8 +1060,8 @@ way, so `compart-grant-check` now warns only about writable files
 `compartment-paths` doesn't cover.
 
 bwrap also mounts `netns-resolv.conf` (see above), sets
-`COMPART_KEY` to the compartment's key (`projects-NAME`,
-`sensitive-NAME`, or `dir%PATH`), and sets the hostname to `c-` and
+`COMPART_KEY` to the compartment's key (see "Choosing the
+workspace"), and sets the hostname to `c-` and
 at most 8 characters of the workspace's name, in a UTS namespace of
 its own (pasta already gave each run a hostname, `pasta-...`, so
 nothing can depend on the VM's). The state lives in the dossier, outside

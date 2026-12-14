@@ -21,7 +21,8 @@
 #
 # "compart dossier" prints the workspace's dossier, e.g., for
 # cd "$(compart dossier)". It works it out from the workspace's path,
-# not from anything an agent can write.
+# not from anything an agent can write. "compart move OLD NEW" (or mv)
+# moves a workspace with its dossier.
 #
 # "compart check" checks the workspace as a launch would, plus a few
 # things about your setup, and starts nothing. Run it before you run git
@@ -55,6 +56,7 @@ usage() {
 Usage: compart HARNESS [ARGUMENT...]
        compart sh [COMMAND [ARGUMENT...]]
        compart dossier | check | help
+       compart move|mv OLD NEW
        compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
@@ -66,6 +68,8 @@ Run an AI harness, or a command, in this workspace's compartment.
                   code an agent wrote (compart sh make test); exits with
                   COMMAND's status
   dossier         print the workspace's dossier
+  move, mv        move workspace OLD to NEW, with its dossier (and those
+                  of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
   policy          show or change what the workspace's agents may do;
                   FILE is local-ports, expose-ports, forward-ports, or
@@ -444,6 +448,10 @@ case "$harness" in
   dossier)
     [ $# -eq 0 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" dossier
+    ;;
+  move | mv)
+    [ $# -eq 2 ] || { usage >&2; exit 2; }
+    exec "$bin/compart-workspace" move "$@"
     ;;
   policy)
     policy_cmd "$@"

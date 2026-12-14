@@ -3,7 +3,7 @@
 # keeps compartments apart, and that nono still runs inside one. Run it
 # by hand in a VM, outside any sandbox (bwrap can't run inside nono):
 #   tests/compartment-test.sh
-# It uses this directory's compart-workspace, compart-enter, and lib/, makes two scratch
+# It uses a copy of this directory's compart (bin/ and lib/), makes two scratch
 # projects ~/projects/,compartment-test-a and -b, and removes them and
 # their dossiers when it's done. It checks each of compart's own
 # harnesses' nono profiles; to check more (e.g., your site's), name
@@ -45,9 +45,11 @@ done
 trap cleanup EXIT
 mkdir -p "$a" "$b"
 # A compartment sees no other workspace, and this repo is one, so each
-# gets its own copy of lib/, which holds the helper bwrap runs inside.
+# gets its own copy of compart, whose lib/ holds the helper bwrap runs
+# inside.
 for d in "$a" "$b"; do
-  cp -R "$repo/lib" "$d/,lib"
+  mkdir "$d/,compart"
+  cp -R "$repo/bin" "$repo/lib" "$d/,compart/"
 done
 
 fails=0
@@ -73,9 +75,8 @@ run_in() {
   prof=nolabs-ai/pi
   case "$c" in *"--profile "*) prof="${c#*--profile }"; prof="${prof%% *}" ;; esac
   set -- --nono-profile "$prof" "$@"
-  (cd "$d" && export COMPART_LIB_DIR="$d/,lib" &&
-    "$repo/bin/compart-workspace" prepare > /dev/null 2>&1 &&
-    "$repo/bin/compart-enter" "$@" sh -c "$c")
+  (cd "$d" && "$d/,compart/bin/compart-workspace" prepare > /dev/null 2>&1 &&
+    "$d/,compart/bin/compart-enter" "$@" sh -c "$c")
 }
 
 if run_in "$a" true 2> "$scratch/err"; then r=ok; else r=failed; fi
@@ -247,7 +248,7 @@ wait "$holder" || :
 rm -f "$a/,compartment-sweep.py" "$b/,compartment-sweep.py"
 r=$(run_in "$a" "echo \"\$COMPART_KEY\"")
 check "COMPART_KEY is set" "$r" "projects-,compartment-test-a"
-r=$(git -C "$a" init -q && git -C "$a" status --porcelain | grep -v '^?? ,lib/$' || :)
+r=$(git -C "$a" init -q && git -C "$a" status --porcelain | grep -v '^?? ,compart/$' || :)
 check "the workspace holds no harness state" "$r" ""
 r=$([ -d "$a.dossier/state" ] && [ -d "$a.dossier/logs" ] && echo made || echo missing)
 check "the workspace's dossier is beside it" "$r" made

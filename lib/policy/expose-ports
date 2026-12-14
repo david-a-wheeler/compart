@@ -1,0 +1,6 @@
+# Local TCP ports this workspace's agents may listen on that you can
+# reach from the VM, at 127.0.0.1:PORT (e.g., a dev server you open in
+# a browser), one port number per line (e.g., 3000). Lines starting
+# with "#", and blank lines, don't count. Agents may use these ports
+# too, as if in local-ports. Other compartments can't reach them; other
+# processes on the VM can. See compartments.md.

@@ -55,15 +55,9 @@ done
 # compart's files, replaced as a whole, so nothing old lingers.
 new="$dest.new"
 sudo rm -rf "$new"
-sudo install -d -m 755 "$new" "$new/bin" "$new/lib" "$new/harnesses" "$new/profiles" "$new/git-hooks"
-sudo install -m 755 "$src"/bin/* "$new/bin/"
-sudo install -m 755 "$src/lib/new-session-keyring" "$src/lib/git-hook-passthrough" \
-  "$src/lib/make-git-safety-env" "$new/lib/"
-sudo install -m 644 "$src/lib/compartment-paths" "$src/lib/workspace-forbidden" \
-  "$src/lib/netns-resolv.conf" "$src/lib/git-config-entries.awk" \
-  "$src/lib/git-config-risks" "$src/lib/snapshot-feed.py" "$new/lib/"
-sudo install -m 644 "$src"/harnesses/* "$new/harnesses/"
-sudo install -m 644 "$src"/profiles/*.json "$new/profiles/"
+sudo mkdir -p "$new/git-hooks"
+sudo cp -R "$src/bin" "$src/lib" "$src/harnesses" "$src/profiles" "$new/"
+sudo rm -rf "$new/lib/__pycache__"
 # Each client-side hook name runs the passthrough (see
 # lib/git-hook-passthrough). reference-transaction is left out, since
 # a hook there would run on every ref update.
@@ -73,6 +67,9 @@ for hook in applypatch-msg pre-applypatch post-applypatch pre-commit \
   sendemail-validate; do
   sudo ln -s ../lib/git-hook-passthrough "$new/git-hooks/$hook"
 done
+# Root's, and only root may change them; programs stay executable.
+sudo chown -R root:root "$new"
+sudo chmod -R u=rwX,go=rX "$new"
 sudo rm -rf "$dest.old"
 [ ! -e "$dest" ] || sudo mv "$dest" "$dest.old"
 sudo mv "$new" "$dest"

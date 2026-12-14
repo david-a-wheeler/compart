@@ -39,12 +39,11 @@
 # (e.g., 1280x720) for a size other than 70% of your monitor each way,
 # which keeps GNOME from maximizing it.
 set -eu
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
 usage="Usage: compart-display dir|start|stop|title"
 [ "$#" -eq 1 ] || { echo "$usage" >&2; exit 2; }
-say() { echo "compart-display: $*" >&2; }
-
-bin="$(dirname "$(readlink -f "$0")")"
 ws="$bin/compart-workspace"
 key="$("$ws" key)"
 root="$("$ws" root)"
@@ -99,6 +98,45 @@ if [ "$1" != stop ]; then
   esac
 fi
 
+# supervise LOCK PIDFILE LABEL COMMAND...: in the background, run
+# COMMAND, and again whenever it ends, logging LABEL each time. It holds
+# LOCK while it runs, writes its PID in PIDFILE, and has its own process
+# group (which stop_group kills) and no terminal. It doesn't inherit
+# descriptors 8 or 9 (compart's hold on the sessions lock), or no
+# session would ever look like the last.
+supervise() {
+  sv_lock="$1"
+  sv_pid="$2"
+  sv_label="$3"
+  shift 3
+  # shellcheck disable=SC2016 # The inner shell expands these.
+  setsid flock -n -o "$sv_lock" sh -c '
+    echo "$$" > "$1"
+    label="$2"
+    shift 2
+    while :; do
+      echo "== $(date -u +%Y-%m-%dT%H:%M:%SZ): $label"
+      "$@" || :
+      sleep 1
+    done' sh "$sv_pid" "$sv_label" "$@" < /dev/null >> "$log" 2>&1 8>&- 9>&- &
+}
+
+# stop_group LOCK PIDFILE WHAT: stop what supervise started with LOCK
+# and PIDFILE: its whole process group, never ours. ("env kill": dash's
+# own kill can't signal a group.)
+stop_group() {
+  [ -e "$1" ] || return 0
+  if ! flock -n "$1" true; then
+    sg_pid="$(cat "$2" 2> /dev/null)" || sg_pid=""
+    sg_pgid="$(ps -o pgid= -p "${sg_pid:-0}" 2> /dev/null | tr -d ' ')" || sg_pgid=""
+    if [ -n "$sg_pgid" ] && [ "$sg_pgid" != "$(ps -o pgid= -p "$$" | tr -d ' ')" ]; then
+      env kill -TERM -- "-$sg_pgid" 2> /dev/null || :
+    fi
+    flock -w 5 "$1" true || die "the display's $3 didn't stop."
+  fi
+  rm -f "$2"
+}
+
 case "$1" in
   dir)
     for p in "$base" "$d" "$sock"; do
@@ -107,7 +145,7 @@ case "$1" in
     printf '%s\n' "$sock"
     ;;
   start)
-    [ -d "$sock" ] || { say "no $sock; run \"compart-display dir\" first."; exit 1; }
+    [ -d "$sock" ] || die "no $sock; run \"compart-display dir\" first."
     # One start at a time, so only one launcher removes an old socket and
     # makes a new one.
     exec 8> "$d/start.lock"
@@ -131,13 +169,10 @@ case "$1" in
         }')"
       [ -n "$size" ] || size=896x560
     fi
-    case "$size" in
-      [1-9]*x[1-9]*) ;;
-      *) say "COMPART_DISPLAY_SIZE must be WIDTHxHEIGHT, not $size."; exit 1 ;;
-    esac
     width="${size%x*}"
     height="${size#*x}"
-    case "$width$height" in *[!0-9]*) say "COMPART_DISPLAY_SIZE must be WIDTHxHEIGHT, not $size."; exit 1 ;; esac
+    case "$size" in [1-9]*x[1-9]*) ;; *) die "COMPART_DISPLAY_SIZE must be WIDTHxHEIGHT, not $size." ;; esac
+    case "$width$height" in *[!0-9]*) die "COMPART_DISPLAY_SIZE must be WIDTHxHEIGHT, not $size." ;; esac
     # The pointer's image: the default theme is a symlink into
     # /etc/alternatives, which weston's sandbox lacks, so name GNOME's.
     cursor_theme="$(gsettings get org.gnome.desktop.interface cursor-theme 2> /dev/null | tr -cd 'A-Za-z0-9._-')" || :
@@ -155,16 +190,17 @@ case "$1" in
     # weston's own (--xwayland), whose socket weston makes in $d/x11.
     copy=""
     if [ "${COMPART_DISPLAY_COPY:-yes}" != no ]; then
-      xnum="${DISPLAY:-}"
-      xnum="${xnum#:}"
-      xnum="${xnum%.*}"
+      # XNUM, from a local X server's DISPLAY, :XNUM or :XNUM.0.
+      xnum=""
+      case "${DISPLAY:-}" in
+        :*)
+          xnum="${DISPLAY#:}"
+          xnum="${xnum%.0}"
+          ;;
+      esac
+      case "$xnum" in '' | *[!0-9]*) xnum="" ;; esac
       xsock="/tmp/.X11-unix/X$xnum"
-      if [ "${DISPLAY:-}" = ":$xnum" ] || [ "${DISPLAY:-}" = ":$xnum.0" ]; then
-        case "$xnum" in "" | *[!0-9]*) xsock="" ;; esac
-      else
-        xsock=""
-      fi
-      if [ -z "$xsock" ] || [ ! -S "$xsock" ]; then
+      if [ -z "$xnum" ] || [ ! -S "$xsock" ]; then
         say "no X display (DISPLAY) to copy to, so what you copy in this compartment's window stays there."
       elif ! command -v xclip > /dev/null || ! command -v Xwayland > /dev/null; then
         say "no xclip or Xwayland, so what you copy in this compartment's window stays there; install them (see README.md)."
@@ -183,9 +219,7 @@ case "$1" in
         printf '%s\n' '[xwayland]' 'path=/run/xwayland' >> "$d/weston.ini"
       fi
     fi
-    if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 1000000 ]; then
-      mv -f "$log" "$log.1"
-    fi
+    rotate_log "$log"
     links=""
     for l in bin sbin lib lib64 lib32; do
       [ ! -L "/$l" ] || links="$links --symlink $(readlink "/$l") /$l"
@@ -203,23 +237,12 @@ case "$1" in
     # LISTEN_PID is weston's own PID, which only a shell inside bwrap's
     # PID namespace knows. weston's own socket goes in its private
     # XDG_RUNTIME_DIR. When weston exits (e.g., you close its window),
-    # the loop starts a new launcher, which waits for the next program.
-    # setsid: its own process group (which stop kills) and no terminal.
-    # It mustn't inherit descriptor 9 (compart's hold on the sessions
-    # lock), or no session would ever look like the last.
+    # supervise starts a new launcher, which waits for the next program.
     # With copying, weston's X server's socket goes in $d/x11, as X0
-    # (it's the only X server in weston's sandbox).
-    # shellcheck disable=SC2086,SC2016 # $links, $fonts, and $xwayland split on purpose; the inner shells expand the rest.
-    setsid flock -n -o "$d/run.lock" sh -c '
-      d="$1"
-      shift
-      echo "$$" > "$d/pid"
-      while :; do
-        echo "== $(date -u +%Y-%m-%dT%H:%M:%SZ): waiting for a program"
-        rm -f "$d/x11/X0"
-        "$@" || :
-        sleep 1
-      done' sh "$d" \
+    # (it's the only X server in weston's sandbox), so we remove an old
+    # one first.
+    # shellcheck disable=SC2086,SC2016 # $links, $fonts, and $xwayland split on purpose; the inner shell expands the rest.
+    supervise "$d/run.lock" "$d/pid" "waiting for a program" \
       systemd-socket-activate --listen="$sock/wayland-0" \
       bwrap --unshare-all --die-with-parent --new-session --clearenv \
       --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache $fonts \
@@ -232,31 +255,21 @@ case "$1" in
       --setenv XCURSOR_PATH /usr/share/icons --setenv XCURSOR_THEME "$cursor_theme" \
       --setenv XCURSOR_SIZE "$cursor_size" --setenv LANG "${LANG:-C.UTF-8}" \
       --setenv LISTEN_FDS 1 \
-      -- sh -c 'LISTEN_PID=$$ exec "$0" "$@"' \
+      -- sh -c 'rm -f /tmp/.X11-unix/X0; LISTEN_PID=$$ exec "$0" "$@"' \
       weston --config=/run/weston.ini --renderer=pixman ${copy:+--xwayland} \
-      --width="$width" --height="$height" --modules=systemd-notify.so \
-      < /dev/null >> "$log" 2>&1 8>&- 9>&- &
-    # The copying, in its own sandbox and process group, with only the
-    # two X servers: yours as :XNUM, and weston's (through $d/x11, since
-    # weston makes a new socket each time it starts) as the next number.
-    # It waits while weston isn't running, and its loop restarts it if
-    # it ever fails.
+      --width="$width" --height="$height" --modules=systemd-notify.so
+    # The copying, in its own sandbox, with only the two X servers: yours
+    # as :XNUM, and weston's (through $d/x11, since weston makes a new
+    # socket each time it starts) as the next number. It waits while
+    # weston isn't running.
     if [ -n "$copy" ] && flock -n "$d/copy.lock" true; then
       wnum=$((xnum + 1))
       xauth=""
       [ -z "${XAUTHORITY:-}" ] || [ ! -f "$XAUTHORITY" ] ||
         xauth="--ro-bind $XAUTHORITY /run/xauthority --setenv DESKTOP_XAUTHORITY /run/xauthority"
       case "${XAUTHORITY:-}" in *[[:space:]]*) xauth="" ;; esac
-      echo "== $(date -u +%Y-%m-%dT%H:%M:%SZ): copying this window's clipboard to DISPLAY :$xnum" >> "$log"
-      # shellcheck disable=SC2086,SC2016 # $links and $xauth split on purpose; the inner shell expands the rest.
-      setsid flock -n -o "$d/copy.lock" sh -c '
-        d="$1"
-        shift
-        echo "$$" > "$d/copy.pid"
-        while :; do
-          "$@" || :
-          sleep 1
-        done' sh "$d" \
+      # shellcheck disable=SC2086 # $links and $xauth split on purpose.
+      supervise "$d/copy.lock" "$d/copy.pid" "copying this window's clipboard to DISPLAY :$xnum" \
         bwrap --unshare-all --die-with-parent --new-session --clearenv \
         --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
         --ro-bind "$bin/compart-display-copy" /run/compart-display-copy \
@@ -265,41 +278,19 @@ case "$1" in
         --bind "$d/x11" /run/weston-x11 --symlink /run/weston-x11/X0 "/tmp/.X11-unix/X$wnum" \
         $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
         --setenv DESKTOP_DISPLAY ":$xnum" --setenv WESTON_DISPLAY ":$wnum" \
-        -- sh /run/compart-display-copy \
-        < /dev/null >> "$log" 2>&1 8>&- 9>&- &
+        -- sh /run/compart-display-copy
     fi
     i=0
     while [ ! -S "$sock/wayland-0" ] && [ "$i" -lt 50 ]; do
       sleep 0.1
       i=$((i + 1))
     done
-    [ -S "$sock/wayland-0" ] || {
-      say "the display's launcher didn't start; see $log."
-      exit 1
-    }
+    [ -S "$sock/wayland-0" ] || die "the display's launcher didn't start; see $log."
     ;;
   stop)
     [ -d "$d" ] || exit 0
-    # The launcher (run.lock and pid), then the copying (copy.lock and
-    # copy.pid).
-    for g in run:pid:launcher copy:copy.pid:copying; do
-      lock="$d/${g%%:*}.lock"
-      pidf="${g#*:}"
-      what="${pidf#*:}"
-      pidf="$d/${pidf%:*}"
-      [ -e "$lock" ] || continue
-      if ! flock -n "$lock" true; then
-        pid="$(cat "$pidf" 2> /dev/null)" || pid=""
-        pgid="$(ps -o pgid= -p "${pid:-0}" 2> /dev/null | tr -d ' ')" || pgid=""
-        # Only that group, never ours. "env kill": dash's own kill can't
-        # signal a group.
-        if [ -n "$pgid" ] && [ "$pgid" != "$(ps -o pgid= -p "$$" | tr -d ' ')" ]; then
-          env kill -TERM -- "-$pgid" 2> /dev/null || :
-        fi
-        flock -w 5 "$lock" true || { say "the display's $what didn't stop."; exit 1; }
-      fi
-      rm -f "$pidf"
-    done
+    stop_group "$d/run.lock" "$d/pid" launcher
+    stop_group "$d/copy.lock" "$d/copy.pid" copying
     rm -f "$sock/wayland-0"
     ;;
   *)

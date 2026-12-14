@@ -18,31 +18,12 @@
 # /proc, and the current directory (the workspace, as nono grants it).
 # It exits 1 if it warned, else 0.
 set -eu
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
-paths_file="${COMPART_LIB_DIR:-$(dirname "$(dirname "$(readlink -f "$0")")")/lib}/compartment-paths"
 command -v nono > /dev/null || exit 0
 here="$(pwd -P)"
-
-# Every path compartment-paths names, expanded as compart-enter
-# expands it.
-covered="$(while read -r kind path; do
-  case "$kind" in '' | '#'*) continue ;; esac
-  # These patterns are the data file's literal text, not expansions.
-  # shellcheck disable=SC2088,SC2016
-  case "$path" in
-    '~/'*) path="$HOME/${path#'~/'}" ;;
-    '$XDG_RUNTIME_DIR/'*)
-      [ -n "${XDG_RUNTIME_DIR:-}" ] || continue
-      path="$XDG_RUNTIME_DIR/${path#'$XDG_RUNTIME_DIR/'}"
-      ;;
-  esac
-  echo "$path"
-done < "$paths_file")"
-
-# is_covered PATH: whether PATH is, or is under, a path compartment-paths names.
-is_covered() {
-  printf '%s\n' "$covered" | P="$1/" awk 'index(ENVIRON["P"], $0 "/") == 1 { found = 1 } END { exit !found }'
-}
+read_paths
 
 uncovered=""
 for profile in "$@"; do
@@ -52,7 +33,7 @@ for profile in "$@"; do
   while IFS= read -r p; do
     # Each compartment's own (see compart-enter).
     case "$p" in '' | /dev/* | /proc/* | /tmp | /tmp/*) continue ;; esac
-    case "$p/" in "$here"/*) continue ;; esac
+    ! under "$p" "$here" || continue
     is_covered "$p" || uncovered="$uncovered  $profile: $p
 "
   done << EOF

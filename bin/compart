@@ -44,9 +44,11 @@
 # still apply to it.
 
 set -eu
-
-bin="$(dirname "$(readlink -f "$0")")"
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
+me=compart
 site="${COMPART_SITE_DIR:-/usr/local/etc/compart}"
+harnesses="$(dirname "$bin")/harnesses"
 
 usage() {
   cat << EOF
@@ -74,17 +76,12 @@ See compartments.md, especially "Workspace policy".
 EOF
 }
 
-die() {
-  echo "compart: $*" >&2
-  exit 1
-}
-
 # harness_file NAME: print the file for harness NAME: your site's, else
 # compart's own. Fails if there's none. A name is letters, digits, and
 # "-", so it can't name a file elsewhere.
 harness_file() {
   case "$1" in '' | -* | *[!a-z0-9-]*) return 1 ;; esac
-  for hf in "$site/harnesses/$1" "$(dirname "$bin")/harnesses/$1"; do
+  for hf in "$site/harnesses/$1" "$harnesses/$1"; do
     [ ! -f "$hf" ] || { printf '%s\n' "$hf"; return 0; }
   done
   return 1
@@ -92,7 +89,7 @@ harness_file() {
 
 # harness_names: print every harness's name, one per line.
 harness_names() {
-  for hn in "$site/harnesses/"* "$(dirname "$bin")/harnesses/"*; do
+  for hn in "$site/harnesses/"* "$harnesses/"*; do
     case "${hn##*/}" in *[!a-z0-9-]*) continue ;; esac
     [ ! -f "$hn" ] || printf '%s\n' "${hn##*/}"
   done | LC_ALL=C sort -u
@@ -127,9 +124,18 @@ state_path() {
 
 # The workspace policy files (in the dossier's policy/; see
 # compartments.md, "Workspace policy"). In each, blank lines and those
-# starting with "#" don't count, and a bad line is an error.
+# starting with "#" don't count, and a bad line is an error. Messages
+# name each file as policy/NAME.
 
-# check_port FILE P: P is a port number, with no leading zeros.
+# policy_lines FILE: print FILE's lines that count.
+policy_lines() {
+  [ -f "$1" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in '' | '#'*) ;; *) printf '%s\n' "$l" ;; esac
+  done < "$1"
+}
+
+# check_port NAME P: P is a port number, with no leading zeros.
 check_port() {
   case "$2" in
     '' | *[!0-9]* | 0*) die "$1: not a port number: $2" ;;
@@ -137,18 +143,15 @@ check_port() {
   [ "$2" -le 65535 ] || die "$1: not a port number (1-65535): $2"
 }
 
-# ports FILE: print FILE's ports (one port number per line).
-# shellcheck disable=SC2094 # check_port only names FILE in a message.
+# ports FILE: print FILE's ports, one per line.
 ports() {
-  [ -f "$1" ] || return 0
-  while IFS= read -r p || [ -n "$p" ]; do
-    case "$p" in '' | '#'*) continue ;; esac
-    check_port "$1" "$p"
+  policy_lines "$1" | while IFS= read -r p; do
+    check_port "policy/${1##*/}" "$p"
     echo "$p"
-  done < "$1"
+  done
 }
 
-# check_env FILE LINE: LINE is NAME=VALUE, with a NAME that doesn't
+# check_env NAME LINE: LINE is NAME=VALUE, with a NAME that doesn't
 # configure the sandbox itself (nono's and ours), which this file isn't
 # for: nono-profile.json changes nono's policy.
 check_env() {
@@ -160,72 +163,71 @@ check_env() {
 }
 
 # env_lines FILE: print FILE's NAME=VALUE lines.
-# shellcheck disable=SC2094 # check_env only names FILE in a message.
 env_lines() {
-  [ -f "$1" ] || return 0
-  while IFS= read -r l || [ -n "$l" ]; do
-    case "$l" in '' | '#'*) continue ;; esac
-    check_env "$1" "$l"
+  policy_lines "$1" | while IFS= read -r l; do
+    check_env "policy/${1##*/}" "$l"
     printf '%s\n' "$l"
-  done < "$1"
+  done
 }
 
 # approvals FILE: print "ask" (the default) or "none", the one word
 # FILE may hold.
 approvals() {
-  ap_value=""
-  if [ -f "$1" ]; then
-    while IFS= read -r l || [ -n "$l" ]; do
-      case "$l" in
-        '' | '#'*) continue ;;
-        ask | none) [ -z "$ap_value" ] || die "$1: give only one of ask or none." ;;
-        *) die "$1: not ask or none: $l" ;;
-      esac
-      ap_value="$l"
-    done < "$1"
-  fi
-  echo "${ap_value:-ask}"
+  ap_value="$(policy_lines "$1")"
+  case "$ap_value" in
+    '') echo ask ;;
+    ask | none) echo "$ap_value" ;;
+    *) die "policy/${1##*/}: give one line, ask or none." ;;
+  esac
 }
 
-# compart-loopback (compart/profiles/compart-loopback.json) also opens port 0 and
-# Linux's ephemeral range, so programs that let the kernel pick a port
-# (e.g., chromedriver, Capybara) work. That's harmless only because the
-# loopback is the compartment's own, so a forwarded port (which reaches
-# the VM) mustn't be in that range. Keep these the same as the profile's.
+# compart-loopback (profiles/compart-loopback.json) also opens port 0
+# and Linux's ephemeral range, so programs that let the kernel pick a
+# port (e.g., chromedriver, Capybara) work. That's harmless only because
+# the loopback is the compartment's own, so a port forwarded from the
+# VM mustn't be in that range. Keep these the same as the profile's.
 eph_lo=32768
 eph_hi=60999
 
-# read_policy: read and check $dossier's policy, setting $local_ports,
+# check_forward WHO P: P, a VM port that WHO forwards into the
+# compartment, is a port number outside that range, and isn't one of the
+# agent's own ports (local-ports and expose-ports), since pasta holds a
+# forwarded port inside the compartment. Says why if not.
+check_forward() {
+  case "$2" in '' | *[!0-9]*) say "$1 forwards a port that isn't a number: $2"; return 1 ;; esac
+  if [ "$2" -ge "$eph_lo" ] && [ "$2" -le "$eph_hi" ]; then
+    say "$1 forwards port $2, which is in the range $eph_lo-$eph_hi that every compartment may use on its own loopback; forward a port outside it."
+    return 1
+  fi
+  for q in $local_ports $expose_ports; do
+    [ "$q" != "$2" ] || {
+      say "$1 forwards port $2, which is also in local-ports or expose-ports, for the agent's own server; it can't be both."
+      return 1
+    }
+  done
+}
+
+# read_policy DIR: read and check the policy in DIR (the dossier's
+# policy/, or a changed copy of it), setting $local_ports,
 # $expose_ports, $forward_ports, $env_lines, $approvals, and
 # $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
 # why) if any of that fails, but still runs every check it can.
 read_policy() {
   rp_ok=true
-  local_ports="$(ports "$dossier/policy/local-ports")" || rp_ok=false
-  expose_ports="$(ports "$dossier/policy/expose-ports")" || rp_ok=false
-  forward_ports="$(ports "$dossier/policy/forward-ports")" || rp_ok=false
-  # A forwarded port is pasta's inside the compartment, so no agent can
-  # listen on it, and it reaches the VM, so it mustn't be in the range
-  # compart-loopback opens.
+  local_ports="$(ports "$1/local-ports")" || rp_ok=false
+  expose_ports="$(ports "$1/expose-ports")" || rp_ok=false
+  forward_ports="$(ports "$1/forward-ports")" || rp_ok=false
   for p in $forward_ports; do
-    if [ "$p" -ge "$eph_lo" ] && [ "$p" -le "$eph_hi" ]; then
-      echo "compart: port $p in policy/forward-ports is in the range $eph_lo-$eph_hi that every compartment may use on its own loopback; forward a port outside it." >&2
-      rp_ok=false
-    fi
-    for q in $local_ports $expose_ports; do
-      [ "$q" = "$p" ] || continue
-      echo "compart: port $p is in policy/forward-ports, for a VM service, and in local-ports or expose-ports, for the agent's own server; it can't be both." >&2
-      rp_ok=false
-    done
+    check_forward policy/forward-ports "$p" || rp_ok=false
   done
-  env_lines="$(env_lines "$dossier/policy/env")" || rp_ok=false
-  approvals="$(approvals "$dossier/policy/approvals")" || rp_ok=false
+  env_lines="$(env_lines "$1/env")" || rp_ok=false
+  approvals="$(approvals "$1/approvals")" || rp_ok=false
   nono_extra=""
-  if [ -e "$dossier/policy/nono-profile.json" ]; then
-    if nono profile show "$dossier/policy/nono-profile.json" --format manifest > /dev/null 2>&1; then
-      nono_extra="$dossier/policy/nono-profile.json"
+  if [ -e "$1/nono-profile.json" ]; then
+    if nono profile show "$1/nono-profile.json" --format manifest > /dev/null 2>&1; then
+      nono_extra="$1/nono-profile.json"
     else
-      echo "compart: nono can't use $dossier/policy/nono-profile.json; run nono profile show on it to see why." >&2
+      say "nono can't use $1/nono-profile.json; run nono profile show on it to see why."
       rp_ok=false
     fi
   fi
@@ -243,7 +245,7 @@ read_policy() {
 launch_checks() {
   lc_ok=true
   dossier="$("$bin/compart-workspace" prepare)" || return 1
-  read_policy || lc_ok=false
+  read_policy "$dossier/policy" || lc_ok=false
   if "$1"; then
     "$bin/compart-git-check" --after || lc_ok=false
   else
@@ -282,32 +284,19 @@ check_workspace() {
 
 # policy_drop FILE KIND VALUE: remove FILE's lines that KIND (line: the
 # whole line; name: an env line's name; any: every line) says match
-# VALUE, keeping comments, and set $dropped to how many it removed.
+# VALUE, keeping comments.
 policy_drop() {
-  pd_new="$(mktemp "$1.XXXXXX")"
-  dropped=0
   while IFS= read -r l || [ -n "$l" ]; do
-    case "$l" in
-      '' | '#'*) ;;
-      *)
-        case "$2" in
-          line) pd_key="$l" ;;
-          name) pd_key="${l%%=*}" ;;
-          any) pd_key="$3" ;;
-        esac
-        if [ "$pd_key" = "$3" ]; then
-          dropped=$((dropped + 1))
-          continue
-        fi
-        ;;
+    case "$l" in '' | '#'*) ;; *)
+      case "$2" in
+        line) [ "$l" != "$3" ] || continue ;;
+        name) [ "${l%%=*}" != "$3" ] || continue ;;
+        any) continue ;;
+      esac
     esac
     printf '%s\n' "$l"
-  done < "$1" > "$pd_new" || { rm -f "$pd_new"; exit 1; }
-  if [ "$dropped" -gt 0 ]; then
-    mv "$pd_new" "$1"
-  else
-    rm -f "$pd_new"
-  fi
+  done < "$1" > "$1.new"
+  mv "$1.new" "$1"
 }
 
 # policy_append FILE LINE: add LINE to FILE, on a line of its own.
@@ -376,8 +365,10 @@ See compartments.md, "Workspace policy".
 EOF
 }
 
-# policy_cmd [ARGUMENTS...]: compart policy.
+# policy_cmd [ARGUMENTS...]: compart policy. It makes a change in a
+# copy of the policy, and keeps it only if a launch would accept it.
 policy_cmd() {
+  me="compart policy"
   case "${1:-}" in
     -h | --help | help)
       policy_usage
@@ -392,87 +383,49 @@ policy_cmd() {
   # The git check matters only for a launch.
   dossier="$("$bin/compart-workspace" prepare)" || exit 1
   pc_dir="$dossier/policy"
-  read_policy || die "fix what's named above (in $pc_dir) first."
-  case "${1:-show} $#" in
-    "show 0" | "show 1")
-      policy_show
-      return
-      ;;
-    "add 3" | "remove 3") ;;
-    "set 3")
-      [ "$2" = approvals ] || die "only approvals can be set (to ask or none)."
+  read_policy "$pc_dir" || die "fix what's named above (in $pc_dir) first."
+  if [ "${1:-show}" = show ]; then
+    policy_show
+    return
+  fi
+  case "$1 $2" in
+    "set approvals")
       case "$3" in ask | none) ;; *) die "approvals must be ask or none, not $3." ;; esac
-      if [ "$approvals" = "$3" ]; then
-        echo "compart policy: approvals is already $3; nothing to do." >&2
-        return
-      fi
-      [ -e "$pc_dir/approvals" ] || : > "$pc_dir/approvals"
-      policy_drop "$pc_dir/approvals" any ""
-      policy_append "$pc_dir/approvals" "$3"
-      if [ "$3" = none ]; then
-        echo "compart policy: approvals is now none: from the next launch, agents here act without asking you." >&2
-      else
-        echo "compart policy: approvals is now ask: from the next launch, agents here ask you as usual." >&2
-      fi
-      return
       ;;
-    *) policy_usage >&2; exit 2 ;;
-  esac
-  pc_file="$pc_dir/$2"
-  pc_kind=line
-  pc_value="$3"
-  case "$2" in
-    local-ports | expose-ports | forward-ports) check_port "$2" "$3" ;;
-    env)
-      pc_kind=name
-      if [ "$1" = add ]; then
-        check_env "$2" "$3"
-        pc_value="${3%%=*}"
-      else
-        pc_value="${3%%=*}"
-        check_env "$2" "$pc_value=x"
-      fi
-      ;;
+    "set "*) die "only approvals can be set (to ask or none)." ;;
+    *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
+    "add env") check_env "$2" "$3" ;;
+    "remove env") check_env "$2" "$3=x" ;;
     *) die "FILE must be local-ports, expose-ports, forward-ports, or env; edit nono-profile.json yourself." ;;
   esac
+  if [ "$1" != remove ] && policy_lines "$pc_dir/$2" | grep -qxF -- "$3"; then
+    say "$2 already has $3; nothing to do."
+    return
+  fi
+  pc_new="$(mktemp -d "$dossier/,policy.XXXXXX")"
+  trap 'rm -rf "$pc_new"' EXIT
+  cp -p "$pc_dir"/* "$pc_new/"
+  pc_file="$pc_new/$2"
   [ -e "$pc_file" ] || : > "$pc_file"
-  if [ "$1" = remove ]; then
-    policy_drop "$pc_file" "$pc_kind" "$pc_value"
-    if [ "$dropped" -eq 0 ]; then
-      echo "compart policy: $2 has no $3; nothing to do." >&2
-    else
-      echo "compart policy: removed $3 from $2; that takes effect at the next launch." >&2
-    fi
-    return
-  fi
-  # add. For env, a new value for a name replaces the old one.
-  if [ "$2" = env ]; then
-    if printf '%s\n' "$env_lines" | grep -qxF -- "$3"; then
-      echo "compart policy: env already has $3; nothing to do." >&2
-      return
-    fi
-    policy_drop "$pc_file" name "$pc_value"
-  elif ports "$pc_file" | grep -qxF -- "$3"; then
-    echo "compart policy: $2 already lists $3; nothing to do." >&2
-    return
-  fi
-  # What read_policy would refuse at the next launch.
-  case "$2" in
-    forward-ports)
-      [ "$3" -lt "$eph_lo" ] || [ "$3" -gt "$eph_hi" ] ||
-        die "port $3 is in the range $eph_lo-$eph_hi that every compartment may use on its own loopback, so it can't be forwarded from the VM."
-      for q in $local_ports $expose_ports; do
-        [ "$q" != "$3" ] || die "port $3 is in local-ports or expose-ports, for the agent's own server, so it can't also be forwarded from the VM."
-      done
-      ;;
-    local-ports | expose-ports)
-      for q in $forward_ports; do
-        [ "$q" != "$3" ] || die "port $3 is in forward-ports, for a VM service, so the agent can't serve on it."
-      done
-      ;;
+  case "$1 $2" in
+    "set approvals") policy_drop "$pc_file" any "" ;;
+    "add env") policy_drop "$pc_file" name "${3%%=*}" ;;
+    "remove env") policy_drop "$pc_file" name "$3" ;;
+    "remove "*) policy_drop "$pc_file" line "$3" ;;
   esac
-  policy_append "$pc_file" "$3"
-  echo "compart policy: added $3 to $2; that takes effect at the next launch." >&2
+  [ "$1" = remove ] || policy_append "$pc_file" "$3"
+  if cmp -s "$pc_file" "$pc_dir/$2"; then
+    say "$2 has no $3; nothing to do."
+    return
+  fi
+  read_policy "$pc_new" || die "not changing $2 (see above)."
+  mv "$pc_file" "$pc_dir/$2"
+  case "$1 $3" in
+    "set none") say "approvals is now none: from the next launch, agents here act without asking you." ;;
+    "set ask") say "approvals is now ask: from the next launch, agents here ask you as usual." ;;
+    "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
+    *) say "removed $3 from $2; that takes effect at the next launch." ;;
+  esac
 }
 
 [ $# -gt 0 ] || { usage >&2; exit 2; }
@@ -594,7 +547,11 @@ harness_mode=run
 # Ports are only digits (ports checks them), and profile names have no
 # spaces, so we can split them.
 #
-# policy/forward-ports adds to the harness's own forwarded ports.
+# policy/forward-ports (already checked) adds to the harness's own
+# forwarded ports.
+for p in $forward; do
+  check_forward "$hfile" "$p" || exit 1
+done
 for p in $forward_ports; do
   case " $forward " in *" $p "*) ;; *) forward="${forward:+$forward }$p" ;; esac
 done
@@ -610,11 +567,6 @@ open_opts=""
 for p in $local_ports $expose_ports $forward_ports; do open_opts="$open_opts --open-port $p"; done
 # The display's socket: a directory, since a new launcher makes a new one.
 [ -z "$display" ] || open_opts="$open_opts --allow-unix-socket-dir $display"
-for p in $forward; do
-  case "$p" in '' | *[!0-9]*) die "$hfile forwarded a port that isn't a number: $p" ;; esac
-  [ "$p" -lt "$eph_lo" ] || [ "$p" -gt "$eph_hi" ] ||
-    die "port $p reaches the VM, but compart-loopback opens every port from $eph_lo to $eph_hi; use a port outside that range."
-done
 # policy/env, after the harness, so it can override what the harness
 # set. Names are checked, so export takes each line as one assignment.
 while IFS= read -r l; do
@@ -630,9 +582,7 @@ EOF
 log=""
 if [ -z "${NONO_LOG_FILE:-}" ]; then
   log="$dossier/logs/nono.log"
-  if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 1000000 ]; then
-    mv -f "$log" "$log.1"
-  fi
+  rotate_log "$log"
 fi
 # The inbox holds files you give the agent (it can't change them); the
 # outbox, files the agent gives you (read-write, so it can revise them).

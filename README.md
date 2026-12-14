@@ -148,9 +148,11 @@ Put your site's own files in `/usr/local/etc/compart`
   `compart-snapshot`, and `compart-grant-check` are the checks around
   each session; `compart-display` and `compart-display-copy` give a
   compartment its own display.
-- `lib/`: data and helpers they read: `compartment-paths` (what's
-  private to each compartment), `workspace-forbidden` (where no agent
-  may start), git's risky settings and hooks, and more.
+- `lib/`: data and helpers they read: `compart.sh` (what the commands
+  share), `compartment-paths` (what's private to each compartment),
+  `workspace-forbidden` (where no agent may start), `policy/` (each
+  workspace's policy files, as they start), git's risky settings and
+  hooks, and more.
 - `harnesses/`: one file per harness.
 - `profiles/`: compart's nono profiles. `default.json` is what every
   harness shares; `compart-broad.json` (GET and HEAD to the whole web)

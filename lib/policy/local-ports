@@ -1,0 +1,5 @@
+# Extra local TCP ports this workspace's agents may use (connect and
+# listen), one port number per line (e.g., 8089). Lines starting with
+# "#", and blank lines, don't count. With none listed, each agent gets
+# its own private loopback instead, where it can use any port, and
+# can't see the VM's other ports. See compartments.md.

@@ -1,0 +1,6 @@
+# Environment variables for this workspace's agents, one NAME=VALUE per
+# line (e.g., PGHOST=127.0.0.1); the value is the rest of the line,
+# as is. Agents can read them, and they override what compart sets,
+# but not compart's own (e.g., TMPDIR). Not NONO_* or COMPART_*.
+# Lines starting with "#", and blank lines, don't count. See
+# compartments.md, "Workspace policy".

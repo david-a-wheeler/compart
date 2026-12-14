@@ -32,13 +32,14 @@
 # git-config-risks says what each kind of change can do. The first run
 # for a workspace records what's there without asking.
 set -eu
-
-bin="$(dirname "$(readlink -f "$0")")"
-LIB_DIR="${COMPART_LIB_DIR:-$(dirname "$bin")/lib}"
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
+me=compart
 tab="$(printf '\t')"
 
-say() {
-  echo "compart: $*" >&2
+usage() {
+  echo "Usage: compart-git-check [--after] [--yes] [DIR]" >&2
+  exit 2
 }
 # Show a path or name on one line, with no control characters.
 shown() {
@@ -52,6 +53,10 @@ if [ "${1:-}" = --repo ]; then
   root="$2"
   out="$3"
   shift 3
+  # G ARG...: git, for the repository at $git.
+  G() {
+    (cd "$dir" && GIT_DIR="$git" git "$@")
+  }
   for git in "$@"; do
     dir="$(dirname "$git")"
     rel="${dir#"$root"}"
@@ -59,8 +64,7 @@ if [ "${1:-}" = --repo ]; then
     rel="$(shown "${rel:-.}")"
     file="$out/$(printf '%s' "$dir" | sha256sum | cut -c1-64)"
     # GIT_DIR, so git doesn't look above a .git that isn't a repository.
-    if ! where="$(cd "$dir" && GIT_DIR="$git" git rev-parse --path-format=absolute \
-      --git-dir --git-common-dir 2> /dev/null)"; then
+    if ! where="$(G rev-parse --path-format=absolute --git-dir --git-common-dir 2> /dev/null)"; then
       printf '%s\terror\tnot a repository git can read\n' "$rel" > "$file"
       continue
     fi
@@ -68,15 +72,10 @@ if [ "${1:-}" = --repo ]; then
     common="$(printf '%s\n' "$where" | sed -n 2p)"
     {
       printf '%s\trepo\t%s\n' "$rel" "$rel"
-      for d in git-dir common-dir; do
-        if [ "$d" = git-dir ]; then p="$gitdir"; else p="$common"; fi
-        case "$p" in
-          "$root"/*) p="${p#"$root"/}" ;;
-        esac
-        printf '%s\t%s\t%s\n' "$rel" "$d" "$(shown "$p")"
-      done
-      if (cd "$dir" && GIT_DIR="$git" git config --list --show-scope --includes -z) > "$file.z" 2> /dev/null; then
-        tr '\0' '\001' < "$file.z" | awk -v repo="$rel" -f "$LIB_DIR/git-config-entries.awk"
+      printf '%s\tgit-dir\t%s\n' "$rel" "$(shown "${gitdir#"$root"/}")"
+      printf '%s\tcommon-dir\t%s\n' "$rel" "$(shown "${common#"$root"/}")"
+      if G config --list --show-scope --includes -z > "$file.z" 2> /dev/null; then
+        tr '\0' '\001' < "$file.z" | awk -v repo="$rel" -f "$lib/git-config-entries.awk"
       else
         printf '%s\terror\tgit can'"'"'t read its config\n' "$rel"
       fi
@@ -86,12 +85,12 @@ if [ "${1:-}" = --repo ]; then
       # it (git-config-entries.awk skips those). A branch with no
       # remote set (or no branch yet) pushes to origin. A name that
       # isn't a remote (e.g., a URL) is shown as it is.
-      { (cd "$dir" && GIT_DIR="$git" git for-each-ref --format='%(push:remotename)' refs/heads 2> /dev/null)
-        echo; } | sort -u | while IFS= read -r r; do
+      { G for-each-ref --format='%(push:remotename)' refs/heads 2> /dev/null; echo; } |
+        sort -u | while IFS= read -r r; do
         if [ -z "$r" ]; then
-          (cd "$dir" && GIT_DIR="$git" git remote get-url --push origin 2> /dev/null) || :
+          G remote get-url --push origin 2> /dev/null || :
         else
-          (cd "$dir" && GIT_DIR="$git" git remote get-url --push "$r" 2> /dev/null) || printf '%s\n' "$r"
+          G remote get-url --push "$r" 2> /dev/null || printf '%s\n' "$r"
         fi
       done | sort -u | while IFS= read -r u; do
         printf '%s\tpush-to\t%s\n' "$rel" "$(shown "$u")"
@@ -112,16 +111,16 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --after) after=true ;;
     --yes) yes=true ;;
-    -*) echo "Usage: compart-git-check [--after] [--yes] [DIR]" >&2; exit 2 ;;
+    -*) usage ;;
     *) break ;;
   esac
   shift
 done
-[ $# -le 1 ] || { echo "Usage: compart-git-check [--after] [--yes] [DIR]" >&2; exit 2; }
+[ $# -le 1 ] || usage
 workspace="$bin/compart-workspace"
 root="$("$workspace" root "${1:-.}")"
 dossier="$("$workspace" dossier "${1:-.}")"
-[ -d "$dossier" ] || { say "$dossier doesn't exist; run compart-workspace prepare first."; exit 1; }
+[ -d "$dossier" ] || die "$dossier doesn't exist; run compart-workspace prepare first."
 gdir="$dossier/git"
 [ -d "$gdir" ] || mkdir -m 700 "$gdir"
 approved="$gdir/approved"
@@ -159,7 +158,7 @@ risk() {
     case "$kind:$what" in
       $pattern) printf '%s %s\n' "$level" "$text"; return ;;
     esac
-  done < "$LIB_DIR/git-config-risks"
+  done < "$lib/git-config-risks"
   echo ask
 }
 
@@ -182,20 +181,11 @@ if [ ! -s "$work/risky" ]; then
 fi
 say "risky changes to the git settings in $root since you approved them:"
 cat "$work/risky" >&2
-if "$yes"; then
-  answer=y
-else
-  printf 'compart: did you expect the RISKY changes (approve them all)? [y/N] ' >&2
-  answer=""
-  read -r answer 2> /dev/null < /dev/tty || echo >&2
+if "$yes" || ask "did you expect the RISKY changes (approve them all)?"; then
+  mv "$work/current" "$approved"
+  say "approved; recorded them in $approved."
+  exit 0
 fi
-case "$answer" in
-  y | Y | yes | YES | Yes)
-    mv "$work/current" "$approved"
-    say "approved; recorded them in $approved."
-    exit 0
-    ;;
-esac
 if "$after"; then
   say "WARNING: don't run git in $root until you've undone these changes, or run compart-git-check there and approve them."
 else

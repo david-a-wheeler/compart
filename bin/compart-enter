@@ -51,6 +51,8 @@
 # without a compartment. To run without one anyway, set
 # COMPART_DISABLE=1.
 set -eu
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
 usage="Usage: compart-enter [--dry-run] [--nono-profile PROFILE] [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or compart-enter --tidy"
 dry_run=false
@@ -102,81 +104,34 @@ done
 "$tidy_only" || [ "$#" -gt 0 ] || { echo "$usage" >&2; exit 2; }
 
 if [ -n "${COMPART_DISABLE:-}" ] && ! "$tidy_only"; then
-  echo "compart-enter: WARNING: running without a compartment." >&2
+  say "WARNING: running without a compartment."
   exec "$@"
 fi
 
-bin="$(dirname "$(readlink -f "$0")")"
-lib="${COMPART_LIB_DIR:-$(dirname "$bin")/lib}"
-paths_file="$lib/compartment-paths"
 resolv_file="$lib/netns-resolv.conf"
 keyring="$lib/new-session-keyring"
-# What compart's install.sh installs for us. Missing or empty (e.g., after a
-# crash while it ran), each would make a compartment fail obscurely, or
-# (compartment-paths) quietly share what should be private.
-for f in "$paths_file" "$resolv_file" "$keyring"; do
-  [ -s "$f" ] || {
-    echo "compart-enter: $f is missing or empty, so not starting; reinstall compart." >&2
-    exit 1
-  }
+# What compart's install.sh installs for us. Missing or empty (e.g.,
+# after a crash while it ran), each would make a compartment fail
+# obscurely, or (compartment-paths) quietly share what should be private.
+for f in "$lib/compartment-paths" "$resolv_file" "$keyring"; do
+  [ -s "$f" ] || die "$f is missing or empty, so not starting; reinstall compart."
 done
+read_paths
 here="$(pwd -P)"
 ws="$bin/compart-workspace"
 key="$("$ws" key)"
 root="$("$ws" root)"
 dossier="$("$ws" dossier)"
 comp="$dossier/state"
-if ! "$dry_run" && [ ! -d "$comp" ]; then
-  echo "compart-enter: no $comp; run \"compart-workspace prepare\" first (compart does)." >&2
-  exit 1
-fi
+"$dry_run" || [ -d "$comp" ] ||
+  die "no $comp; run \"compart-workspace prepare\" first (compart does)."
 
 # The compartment sees only what the harness's nono profile grants (as
 # nono resolves it), plus what nono itself needs and what we provide;
 # anything else isn't there at all (see design.md). So it needs the
 # profile, except for --tidy, which builds no view.
-"$tidy_only" || [ -n "$nono_profile" ] ||
-  { echo "compart-enter: needs --nono-profile." >&2; exit 2; }
+"$tidy_only" || [ -n "$nono_profile" ] || { echo "$me: needs --nono-profile." >&2; exit 2; }
 
-# under PATH TOP: whether PATH is TOP or inside it.
-under() {
-  case "$1/" in "${2%/}"/*) return 0 ;; esac
-  return 1
-}
-# expand PATH: print a compartment-paths PATH with "~/" and
-# "$XDG_RUNTIME_DIR/" expanded, or nothing if XDG_RUNTIME_DIR is unset.
-expand() {
-  # These patterns are the data file's literal text, not expansions.
-  # shellcheck disable=SC2088,SC2016
-  case "$1" in
-    '~/'*) printf '%s\n' "$HOME/${1#'~/'}" ;;
-    '$XDG_RUNTIME_DIR/'*)
-      [ -z "${XDG_RUNTIME_DIR:-}" ] || printf '%s\n' "$XDG_RUNTIME_DIR/${1#'$XDG_RUNTIME_DIR/'}"
-      ;;
-    /*) printf '%s\n' "$1" ;;
-    *)
-      echo "compart-enter: $paths_file: bad path: $1" >&2
-      return 1
-      ;;
-  esac
-}
-# Every path compartment-paths names, of any kind, one per line.
-covered=""
-while read -r kind path; do
-  case "$kind" in '' | '#'*) continue ;; esac
-  path="$(expand "$path")" || exit 1
-  [ -z "$path" ] || covered="$covered$path
-"
-done < "$paths_file"
-# is_covered PATH: whether compartment-paths says what PATH is.
-is_covered() {
-  while IFS= read -r c; do
-    [ -z "$c" ] || ! under "$1" "$c" || return 0
-  done << EOF
-$covered
-EOF
-  return 1
-}
 # Each private path so far, with its copy: "PATH<tab>COPY" lines.
 tab="$(printf '\t')"
 privates=""
@@ -190,29 +145,26 @@ private_copy() {
 "
 }
 
-# What the harness's nono profile grants, as nono resolves it (extends
-# and groups): "ACCESS TYPE PATH" lines, parents before what's in them.
-# We refuse to start if nono can't say.
+# grants_of PROFILE: what nono's PROFILE (a name, or a file) grants, as
+# nono resolves it (extends and groups): "ACCESS TYPE PATH" lines. It
+# fails, saying why, if nono can't say.
+grants_of() {
+  if ! go_manifest="$(nono profile show "$1" --format manifest 2> /dev/null)" ||
+    ! printf '%s' "$go_manifest" |
+    jq -r '(.filesystem.grants // error("no grants")) | .[] | "\(.access) \(.type) \(.path)"'; then
+    die "can't find out what nono's $1 grants, so not starting."
+  fi
+}
+# The grants, parents before what's in them. --nono-extra's FILE alone
+# resolves to nono's defaults plus what it names, all of which the
+# harness's profile (which extends nono's "default") grants anyway, or
+# which nono's sandbox will add. Where both grant a path, read sorts
+# first, so a write grant's private copy is mounted last.
 grants=""
 if [ -n "$nono_profile" ]; then
-  # Separate steps, since a pipeline's status is only its last command's.
-  if ! manifest="$(nono profile show "$nono_profile" --format manifest 2> /dev/null)" ||
-    ! grants="$(printf '%s' "$manifest" |
-      jq -r '(.filesystem.grants // error("no grants")) | .[] | "\(.access) \(.type) \(.path)"')"; then
-    echo "compart-enter: can't find out what nono's $nono_profile grants, so not starting." >&2
-    exit 1
-  fi
-  # FILE alone resolves to nono's defaults plus what it names, all of
-  # which the harness's profile (which extends nono's "default") grants
-  # anyway, or which nono's sandbox will add. Where both grant a path,
-  # read sorts first, so a write grant's private copy is mounted last.
+  grants="$(grants_of "$nono_profile")" || exit 1
   if [ -n "$nono_extra" ]; then
-    if ! manifest="$(nono profile show "$nono_extra" --format manifest 2> /dev/null)" ||
-      ! extra="$(printf '%s' "$manifest" |
-        jq -r '(.filesystem.grants // error("no grants")) | .[] | "\(.access) \(.type) \(.path)"')"; then
-      echo "compart-enter: can't find out what nono's $nono_extra grants, so not starting." >&2
-      exit 1
-    fi
+    extra="$(grants_of "$nono_extra")" || exit 1
     grants="$grants
 $extra"
   fi
@@ -276,8 +228,7 @@ while read -r access type path; do
   under "$path" "$root" && continue
   under "$path" "$dossier" && continue
   if [ "$access" != read ] && { under "$root" "$path" || under "$dossier" "$path"; }; then
-    echo "compart-enter: nono's $nono_profile lets agents write $path, which holds the workspace or its dossier, so not starting." >&2
-    exit 1
+    die "nono's $nono_profile lets agents write $path, which holds the workspace or its dossier, so not starting."
   fi
   is_covered "$path" && continue
   if [ "$access" != read ] && [ "$type" = directory ]; then
@@ -382,10 +333,8 @@ EOF
 }
 # compartment-paths, last, so its lines apply on top of the grants.
 while read -r kind path; do
-  case "$kind" in '' | '#'*) continue ;; esac
-  path="$(expand "$path")" || exit 1
-  [ -n "$path" ] || continue
   case "$kind" in
+    '') ;;
     private)
       "$dry_run" || mkdir -p "$path"
       private_copy "$path"
@@ -400,12 +349,11 @@ while read -r kind path; do
       # The compartment's view starts empty, so we must bind it.
       set -- "$@" --bind-try "$path" "$path"
       ;;
-    *)
-      echo "compart-enter: $paths_file: bad kind: $kind" >&2
-      exit 1
-      ;;
+    *) die "$lib/compartment-paths: bad kind: $kind" ;;
   esac
-done < "$paths_file"
+done << EOF
+$paths
+EOF
 ! "$tidy_only" || exit 0
 set -- "$@" --chdir "$here" -- "$keyring"
 i=0

@@ -1,0 +1,7 @@
+# Whether this workspace's agents ask you before acting: "ask" (the
+# default), or "none" ("YOLO"), so each harness turns off its own
+# approval prompts (e.g., Claude's bypass mode) while it runs here. The
+# compartment still limits them either way. Refused under ~/sensitive.
+# Lines starting with "#", and blank lines, don't count. See
+# compartments.md, "Workspace policy".
+ask

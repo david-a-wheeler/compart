@@ -1,0 +1,7 @@
+# TCP ports of services on the VM that this workspace's agents may
+# connect to, at 127.0.0.1:PORT, one port number per line (e.g., 5432
+# for the VM's PostgreSQL). This pokes a hole in the compartment: agents
+# get whatever that service lets any local client do, so make sure that
+# isn't more than you mean (e.g., don't let a database superuser log in
+# from 127.0.0.1; see compartments.md, "Workspace policy"). Lines
+# starting with "#", and blank lines, don't count.

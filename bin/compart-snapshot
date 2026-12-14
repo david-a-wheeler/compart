@@ -33,21 +33,13 @@
 # filters or attributes apply. We always keep the newest 3, and prune
 # others once they're 30 days old. history/snapshot-plan.md says why.
 set -eu
-
-bin="$(dirname "$(readlink -f "$0")")"
-LIB_DIR="${COMPART_LIB_DIR:-$(dirname "$bin")/lib}"
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 # git's empty tree, as an attribute source: see T().
 EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 KEEP=3
 MAX_AGE_DAYS=30
 
-say() {
-  echo "compart-snapshot: $*" >&2
-}
-die() {
-  say "$*"
-  exit 1
-}
 usage() {
   echo "Usage: compart-snapshot take|list|diff [SNAPSHOT] [PATH...]|restore [SNAPSHOT] [PATH...]|refs [SNAPSHOT]" >&2
   exit 2
@@ -99,10 +91,16 @@ need_store() {
   [ -d "$store" ] || die "there are no snapshots of $root yet."
 }
 
+# newest FIELD: the newest snapshot's FIELD (e.g., objectname), as
+# git for-each-ref names it, or nothing if there's none.
+newest() {
+  S for-each-ref --sort=-refname --count=1 --format="%($1)" refs/snapshots
+}
+
 # commit_of [NAME]: the commit of snapshot NAME, or of the newest.
 commit_of() {
   if [ $# -eq 0 ]; then
-    co="$(S for-each-ref --sort=-refname --count=1 --format='%(objectname)' refs/snapshots)"
+    co="$(newest objectname)"
     [ -n "$co" ] || die "there are no snapshots of $root yet."
     printf '%s\n' "$co"
     return
@@ -144,13 +142,13 @@ take() {
     echo "Refs:"
     W for-each-ref --format='%(objectname) %(refname)' 2> /dev/null || :
   } > "$work/message"
-  newest="$(S for-each-ref --sort=-refname --count=1 --format='%(objectname)' refs/snapshots)"
+  last="$(newest objectname)"
   cache=/dev/null
-  if [ -n "$newest" ] && [ -f "$store/cache" ] &&
-    [ "$(cat "$store/cache.commit" 2> /dev/null)" = "$newest" ]; then
+  if [ -n "$last" ] && [ -f "$store/cache" ] &&
+    [ "$(cat "$store/cache.commit" 2> /dev/null)" = "$last" ]; then
     cache="$store/cache"
   fi
-  [ -n "$newest" ] || say "saving the first snapshot of $root; later ones save only changes."
+  [ -n "$last" ] || say "saving the first snapshot of $root; later ones save only changes."
   base="refs/snapshots/$(date -u +%Y%m%dT%H%M%SZ)"
   ref="$base"
   n=2
@@ -159,7 +157,7 @@ take() {
     n=$((n + 1))
   done
   status=0
-  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 -I "$LIB_DIR/snapshot-feed.py" \
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 python3 -I "$lib/snapshot-feed.py" \
     "$root" "$store" "$ref" "$work/message" "$cache" "$work/cache" < "$work/index-list" ||
     status=$?
   case "$status" in
@@ -170,10 +168,10 @@ take() {
   commit="$(S rev-parse "$ref")"
   # Same files, new stat data (e.g., after git checkout): keep the
   # older one.
-  if [ -n "$newest" ] &&
-    [ "$(S rev-parse "$ref^{tree}")" = "$(S rev-parse "$newest^{tree}")" ]; then
+  if [ -n "$last" ] &&
+    [ "$(S rev-parse "$ref^{tree}")" = "$(S rev-parse "$last^{tree}")" ]; then
     S update-ref -d "$ref"
-    commit="$newest"
+    commit="$last"
   fi
   mv -f "$work/cache" "$store/cache"
   printf '%s\n' "$commit" > "$work/cache.commit"
@@ -242,7 +240,7 @@ case "$cmd" in
       shift
     else
       snap="$(commit_of)"
-      name="$(S for-each-ref --sort=-refname --count=1 --format='%(refname:strip=2)' refs/snapshots)"
+      name="$(newest refname:strip=2)"
     fi
     [ "${1:-}" != -- ] || shift
     new_work

@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh update-broad-profile.sh bin/compart bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-broad-profile.sh bin/compart bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -919,12 +919,15 @@ gcws="$(cd "$gc/ws" && pwd -P)"
   printf 'JSON\n'
 } > "$gc/bin/nono"
 chmod 755 "$gc/bin/nono"
-printf '%s\n' '# a comment' 'private ~/.cache' 'shared ~/shared' 'private ~/.pi/agent/sessions' 'private ~/.private-parent/x' > "$gc/compartment-paths"
-grantcheck() { (cd "$gc/ws" && HOME=/h PATH="$gc/bin:$PATH" COMPART_LIB_DIR="$gc" "$SCRIPT_DIR/bin/compart-grant-check" "$@" 2>&1); }
+# A copy of compart, with its own compartment-paths.
+mkdir "$gc/c"
+cp -R bin lib "$gc/c/"
+printf '%s\n' '# a comment' 'private ~/.cache' 'shared ~/shared' 'private ~/.pi/agent/sessions' 'private ~/.private-parent/x' > "$gc/c/lib/compartment-paths"
+grantcheck() { (cd "$gc/ws" && HOME=/h PATH="$gc/bin:$PATH" "$gc/c/bin/compart-grant-check" "$@" 2>&1); }
 out="$(grantcheck p missing)" && failed "compart-grant-check passed uncovered paths"
 [ "$(printf '%s\n' "$out" | sed 1d)" = "  p: /h/.pi
   p: /h/.private-parent" ] || failed "compart-grant-check warned about: $out"
-printf 'ro ~/.pi\nro ~/.private-parent\n' >> "$gc/compartment-paths"
+printf 'ro ~/.pi\nro ~/.private-parent\n' >> "$gc/c/lib/compartment-paths"
 out="$(grantcheck p)" || failed "compart-grant-check warned about covered paths: $out"
 # Each harness's file sets its profile, and in "profile" mode does
 # nothing else (compart check reads them all that way).
@@ -981,16 +984,17 @@ step "missing or empty installed files (e.g., after a crash during setup)"
 # Each stops the launch, naming the file, before anything obscure fails.
 mkdir -p "$fh/projects/p9"
 for f in compartment-paths netns-resolv.conf new-session-keyring workspace-forbidden; do
-  rm -rf "$tmp/elib"
-  cp -R lib "$tmp/elib"
-  : > "$tmp/elib/$f"
+  rm -rf "$tmp/e"
+  mkdir "$tmp/e"
+  cp -R bin lib "$tmp/e/"
+  : > "$tmp/e/lib/$f"
   case "$f" in
     workspace-forbidden)
-      (cd "$fh/projects/p9" && wsenv COMPART_LIB_DIR="$tmp/elib" "$SCRIPT_DIR/bin/compart-workspace" key 2>&1) |
+      (cd "$fh/projects/p9" && wsenv "$tmp/e/bin/compart-workspace" key 2>&1) |
         grep -q "missing, empty, or unreadable" || failed "compart-workspace with an empty $f"
       ;;
     *)
-      (cd "$fh/projects/p9" && wsenv COMPART_LIB_DIR="$tmp/elib" "$SCRIPT_DIR/bin/compart-enter" --dry-run cmd 2>&1) |
+      (cd "$fh/projects/p9" && wsenv "$tmp/e/bin/compart-enter" --dry-run cmd 2>&1) |
         grep -q "$f is missing or empty, so not starting; reinstall compart" || failed "compart-enter with an empty $f"
       ;;
   esac

@@ -1,0 +1,3 @@
+#!/bin/sh
+# wl-copy, for a compartment: see clipboard.py.
+exec python3 -I "$(dirname "$0")/clipboard.py" copy "$@"

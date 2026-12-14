@@ -309,7 +309,7 @@ binds its grants at start, so a directory made later stays denied.
 | `workspace` | none | `DIR`'s real path when last launched |
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
 | `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs") |
-| `policy/` | none | what you let its agents do beyond the defaults (see "Workspace policy") |
+| `policy/` | read-only (nono `--read`) | what you let its agents do beyond the defaults (see "Workspace policy") |
 | `git/` | none | `approved`: the repositories' git settings you've approved (see `compart-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
 | `inbox/` | read-only (nono `--read`) | files you give the agent |
@@ -486,10 +486,16 @@ nothing extra but GET from the whole web (`compart-read-most-sites`, in
 `extends`), except under `~/sensitive`, where a new workspace's
 `extends` is empty. Where a
 workspace is only sets these starting points; after that, its policy
-is what counts, and `compart` shows it to you when it makes a dossier. Only you can change it, from outside every compartment;
-agents can't see it, so no agent can grant itself anything. That makes
-it the place to poke a hole for one workspace when you need to, and
-only there.
+is what counts, and `compart` shows it to you when it makes a dossier.
+Only you can change it, from outside every compartment, so no agent can
+grant itself anything. That makes it the place to poke a hole for one
+workspace when you need to, and only there.
+
+Agents can read it, though: `compart policy` and `compart dossier`
+work inside a compartment (and nothing else there does). An agent could
+learn what it may do by trying anyway, so hiding the policy only wastes
+its effort. Don't put secrets in it; e.g., `env`'s values are in the
+agent's environment anyway.
 
 `compart policy` (run in the workspace) shows it, and changes it,
 saying what it did:
@@ -500,6 +506,7 @@ compart policy add forward-ports 5432       # add a port to a port list
 compart policy add env PGHOST=127.0.0.1     # set a variable (replaces its old value)
 compart policy remove env PGHOST            # remove a port, or a variable by name
 compart policy set approvals none           # "YOLO" here; "ask" undoes it
+compart policy set clipboard-out no         # programs here can't set your clipboard
 compart policy remove extends compart-read-most-sites # only the allowlist; "add" undoes it
 compart policy help                         # explain these
 ```
@@ -509,7 +516,8 @@ You can also edit the files yourself (`cd "$(compart dossier)/policy"`).
 with comments that say what it does. `compart` checks them all at every
 launch, and `compart check` checks them too; a bad line stops the
 launch. Changes take effect at the next launch: a running session
-keeps what it started with.
+keeps what it started with. `clipboard-out` and `clipboard-in` are the
+exception: they apply at once (see "The clipboard").
 
 | File | Format | Lets agents |
 | --- | --- | --- |
@@ -518,12 +526,15 @@ keeps what it started with.
 | `forward-ports` | port numbers | connect to these services on the VM, at `127.0.0.1:PORT` |
 | `env` | `NAME=VALUE` lines | have these environment variables |
 | `approvals` | `ask` or `none` | act without asking you first, with `none` |
+| `clipboard-out` | `yes` or `no` | set your desktop's clipboard, with `yes` (the default; see "The clipboard") |
+| `clipboard-in` | `yes` or `no` | read your desktop's clipboard, with `yes` (the default is `no`; see "The clipboard") |
 | `transcript-days` | a number of days | nothing: it says how long to keep copies of their transcripts (see "Transcripts and logs") |
 | `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
 In each file but `nono-profile.json`, blank lines and lines starting
-with `#` don't count. A missing `approvals` means `ask`, and a missing
+with `#` don't count. A missing `approvals` means `ask`, a missing
+`clipboard-out` or `clipboard-in` means `no`, and a missing
 `extends` means none, the safer choices; `compart-workspace
 prepare` (which every launch runs) adds a missing file, from
 `lib/policy/`, or under `~/sensitive`, `lib/policy-sensitive/` where it
@@ -625,7 +636,7 @@ changes to tracked files), send data out through broad GET, and use
 every hole this policy pokes, e.g., change the data behind a
 `forward-ports` service. Where a person's judgment is the point, keep
 `ask` (and probably leave `compart-read-most-sites` out of `extends`).
-An agent can't change this setting, since it can't see `policy/`.
+An agent can read this setting, but can't change it.
 
 #### nono-profile.json: anything else nono can grant
 
@@ -709,14 +720,8 @@ How it works, and what it means:
   clipboard and drag and drop. That adds little, since they share
   files anyway. Programs in different compartments never share one.
 - Text you copy in the compartment's window goes to your desktop's
-  clipboard too, so you can paste it elsewhere. It's one way: nothing in
-  the compartment can read what you copy elsewhere, and you can't paste
-  into the window from outside. The catch: `weston` lets any program
-  set its clipboard at any time, with no keypress, so a program in the
-  compartment could replace your clipboard (e.g., with a command you'd
-  then paste into a terminal). Look before you paste into a terminal,
-  or set `COMPART_DISPLAY_COPY=no` (before `compart`) to turn copying
-  off. It copies only text, up to 1 MB.
+  clipboard too, if the workspace's policy allows (see "The
+  clipboard").
 - How copying works: `weston` runs with Xwayland, which only it (and
   the copying) can reach, so Xwayland needs no cookies, and puts each new clipboard of its own on Xwayland's
   clipboard. `compart-display-copy`, in its own bwrap sandbox with
@@ -743,6 +748,62 @@ How it works, and what it means:
   maximizes a new window nearly as big as the screen. Over SSH (no
   `WAYLAND_DISPLAY`), there's no display, and the compartment gets no
   `WAYLAND_DISPLAY` either.
+
+### The clipboard
+
+A workspace's policy says whether programs in its compartment may set
+your desktop's clipboard (`clipboard-out`, `yes` by default) and read
+it (`clipboard-in`, `no` by default):
+
+- `clipboard-out` lets an agent replace your clipboard at any time,
+  e.g., with a command you'd then paste into a terminal, so look before
+  you paste there. It's on by default, since otherwise you can't copy
+  anything out of a harness or a GUI program.
+- `clipboard-in` lets an agent read whatever you copy anywhere,
+  including passwords and tokens, so it's off by default. You can
+  always paste into your terminal yourself, which gives the agent only
+  what you choose.
+
+Your terminal's own selection and paste never go through either. Other
+systems split clipboard sharing by direction too (e.g., VirtualBox and
+VMware); Qubes OS also has you start each transfer with a keystroke.
+
+How it works:
+
+- Any program that connects to the compartment's `weston` starts it, so
+  its window would appear on every copy. So `compart-enter` puts
+  compart's own `wl-copy` and `wl-paste` (`lib/clipboard/`) first in
+  `PATH`, and they don't use `weston`. Harnesses (e.g., Claude Code and
+  pi) use the clipboard by running those.
+- They send each request to a socket beside `weston`'s. For each,
+  `compart-display-clipboard` runs outside the compartment, in its own
+  bwrap sandbox with only your desktop's Xwayland (`DISPLAY`) and the
+  policy, checks the policy, and uses `xclip`.
+- Text only, up to 1 MB, and no primary selection (`--primary` does
+  nothing). `wl-paste` succeeds with no output when there's nothing to
+  paste or it's refused, so programs don't then try `weston`.
+- GUI programs use `weston`'s clipboard, which `compart-display-copy`
+  copies out if `clipboard-out` allows (see "GUI programs"). You can't
+  paste into `weston`'s window from outside.
+- Changes apply at once, even to running sessions, since each request
+  reads the policy; so you can, e.g., turn on `clipboard-in` just while
+  you need it.
+
+#### Why not give the compartment your clipboard itself
+
+There's no way to grant only the clipboard. A program gets it by
+connecting to your desktop's display, which grants much more:
+
+- Your desktop's Wayland socket lets a program open windows on your
+  real desktop, e.g., a fake password prompt.
+- Your desktop's X server (Xwayland) lets a program log what you type
+  into other X programs, send them keystrokes, and capture their
+  windows.
+
+nono can only allow or refuse a socket, not limit what's said over it,
+and GNOME's compositor has no per-program clipboard rules that we know
+of. So every combination of the two settings uses the same narrow
+path.
 
 ### Snapshots
 

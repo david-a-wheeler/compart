@@ -48,9 +48,9 @@ harness, e.g., Claude Code, and everything it runs):
 - **R5. Separation from your session.** An agent can't reach your
   desktop (other windows, input, or what's on your clipboard), your
   other terminals, the machine's other processes, or kernel keys
-  another compartment holds. It can replace your clipboard's text,
-  through its display's copying out, unless you turn that off
-  (`COMPART_DISPLAY_COPY=no`).
+  another compartment holds. As the workspace's policy allows, it can
+  replace your clipboard's text (`clipboard-out`, on by default) and
+  read it (`clipboard-in`, off by default), only as text.
 - **R6. No quiet escape through git.** An agent can't make git run a
   command, or send your push somewhere new, the next time you run git
   in its workspace, without your approving it first.
@@ -315,8 +315,9 @@ we could find two, so one mistake doesn't break it.
   refuses a dossier that's a symlink or isn't yours. Dossiers are all
   in one directory outside every workspace, so no workspace holds
   another's dossier.
-- compart is root-owned, and the dossier's policy, logs, and git
-  approvals aren't granted to the agent.
+- compart is root-owned, and the dossier's logs and git approvals
+  aren't granted to the agent; its policy is granted read-only (so the
+  agent can see what it may do), from a read-only bind.
 - `compart-grant-check` warns, at every check and session's end, about
   any file a profile lets agents write that every compartment would
   share (e.g., after a pack update).
@@ -358,8 +359,10 @@ we could find two, so one mistake doesn't break it.
 - Its own `/dev` (with only its own ptys), PID namespace, empty `/run`,
   session keyring, and an empty `/proc/keys`.
 - GUI programs see only the compartment's own nested weston, in its own
-  sandbox. Text goes only out, to your clipboard, never in, and that's
-  off with `COMPART_DISPLAY_COPY=no`.
+  sandbox.
+- The clipboard goes only through handlers outside the compartment
+  that check its policy, never your desktop's display
+  (`compartments.md`, "The clipboard").
 
 **R6 (git).**
 - git's safety settings, in every login, pin the keys that run commands
@@ -530,12 +533,11 @@ parentheses):
   would break the harnesses' displays, so compart doesn't; use a
   current terminal (which doesn't answer the dangerous queries), and
   don't let it set the clipboard.
-- **Your clipboard.** Text a GUI program copies in its display replaces
-  your clipboard's (R5), e.g., with a command you'd then paste. We keep
-  copying out on by default anyway (`design.md`, "Copy text out of a
-  compartment's display by default"): losing it is very inconvenient,
-  and you'd likely notice a paste that isn't what you copied. Turn it
-  off with `COMPART_DISPLAY_COPY=no`.
+- **Your clipboard.** With `clipboard-out` (the default), a program in
+  the compartment can replace your clipboard's text (R5), e.g., with a
+  command you'd then paste (`design.md`, "Copy text out of a
+  compartment by default"). Turn it off with `compart policy set
+  clipboard-out no`.
 - **The git check's first run.** The first check of a workspace records
   its repositories' settings without asking. `git clone` brings no
   config or hooks, but a repository copied from elsewhere (e.g., from an

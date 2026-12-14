@@ -5,12 +5,8 @@
 # your desktop session (its clipboard, other windows, or input). compart
 # runs this; see compartments.md, "GUI programs".
 #
-# The one exception: text copied in weston goes to your desktop's
-# clipboard (never the other way), through compart-display-copy in its
-# own sandbox, unless you set COMPART_DISPLAY_COPY=no. weston lets any
-# program set its clipboard at any time, so a program in the
-# compartment could replace your clipboard, e.g., with a command you'd
-# then paste into a terminal.
+# The exception is the clipboard, as the workspace's policy allows: see
+# compartments.md, "The clipboard".
 #
 # Each compartment gets one weston, shared by all its sessions, which
 # starts only when a program first connects. Until then, a small
@@ -22,18 +18,15 @@
 # clipboard and drag and drop), which adds little, since they share
 # files anyway; programs in different compartments never do.
 #
-# Usage:
-#   compart-display dir    print the directory holding the compartment's
-#                           socket (wayland-0), or nothing if this
-#                           session has no Wayland desktop to show on
-#   compart-display start  start the compartment's launcher, unless it's
-#                           running (compart does this once a session
-#                           holds the dossier's sessions lock); like dir,
-#                           it needs your desktop's WAYLAND_DISPLAY, and
-#                           its DISPLAY (and XAUTHORITY) for copying
-#   compart-display stop   stop it, its weston, and the copying (compart
-#                           does this when the last session ends)
-#   compart-display title  print the window's title
+# Usage (compart runs it):
+# - compart-display dir: print the directory holding the compartment's
+#   sockets, or nothing if this session has no Wayland desktop.
+# - compart-display start: start the launcher and the clipboard's
+#   sockets unless they're running. Like
+#   dir, it needs your desktop's WAYLAND_DISPLAY, and its DISPLAY (and
+#   XAUTHORITY) for the clipboard.
+# - compart-display stop: stop all of that, and weston.
+# - compart-display title: print the window's title.
 #
 # Set COMPART_NO_DISPLAY=1 for no display, and COMPART_DISPLAY_SIZE
 # (e.g., 1280x720) for a size other than 70% of your monitor each way,
@@ -186,24 +179,34 @@ case "$1" in
       "cursor-theme=${cursor_theme:=Adwaita}" "cursor-size=${cursor_size:=24}" \
       '[output]' "name=$title" "mode=${width}x$height" > "$d/weston.ini"
     log="$("$ws" dossier)/logs/display.log"
-    # Copying out needs your desktop's Xwayland (e.g., DISPLAY=:0) and
-    # weston's own (--xwayland), whose socket weston makes in $d/x11.
+    # The workspace's policy, which the clipboard's sandboxes read (only
+    # clipboard-out and clipboard-in) for each request, so a change
+    # applies at once. A directory, since compart policy replaces a
+    # file by renaming, and a bind follows the old one.
+    policy="$("$ws" dossier)/policy"
+    # The clipboard needs your desktop's Xwayland (e.g., DISPLAY=:0) and
+    # xclip; copying from weston also needs weston's own (--xwayland),
+    # whose socket weston makes in $d/x11.
+    clip=""
     copy=""
-    if [ "${COMPART_DISPLAY_COPY:-yes}" != no ]; then
-      # XNUM, from a local X server's DISPLAY, :XNUM or :XNUM.0.
-      xnum=""
-      case "${DISPLAY:-}" in
-        :*)
-          xnum="${DISPLAY#:}"
-          xnum="${xnum%.0}"
-          ;;
-      esac
-      case "$xnum" in '' | *[!0-9]*) xnum="" ;; esac
-      xsock="/tmp/.X11-unix/X$xnum"
-      if [ -z "$xnum" ] || [ ! -S "$xsock" ]; then
-        say "no X display (DISPLAY) to copy to, so what you copy in this compartment's window stays there."
-      elif ! command -v xclip > /dev/null || ! command -v Xwayland > /dev/null; then
-        say "no xclip or Xwayland, so what you copy in this compartment's window stays there; install them (see README.md)."
+    # XNUM, from a local X server's DISPLAY, :XNUM or :XNUM.0.
+    xnum=""
+    case "${DISPLAY:-}" in
+      :*)
+        xnum="${DISPLAY#:}"
+        xnum="${xnum%.0}"
+        ;;
+    esac
+    case "$xnum" in '' | *[!0-9]*) xnum="" ;; esac
+    xsock="/tmp/.X11-unix/X$xnum"
+    if [ -z "$xnum" ] || [ ! -S "$xsock" ]; then
+      say "no X display (DISPLAY), so this compartment can't use your clipboard."
+    elif ! command -v xclip > /dev/null; then
+      say "no xclip, so this compartment can't use your clipboard; install it (see README.md)."
+    else
+      clip=yes
+      if ! command -v Xwayland > /dev/null; then
+        say "no Xwayland, so what you copy in this compartment's window stays there; install it (see README.md)."
       else
         copy=yes
         [ -d "$d/x11" ] || mkdir -m 700 "$d/x11"
@@ -258,27 +261,49 @@ case "$1" in
       -- sh -c 'rm -f /tmp/.X11-unix/X0; LISTEN_PID=$$ exec "$0" "$@"' \
       weston --config=/run/weston.ini --renderer=pixman ${copy:+--xwayland} \
       --width="$width" --height="$height" --modules=systemd-notify.so
+    # Your desktop's X cookies, for the clipboard's sandboxes.
+    xauth=""
+    [ -z "${XAUTHORITY:-}" ] || [ ! -f "$XAUTHORITY" ] ||
+      xauth="--ro-bind $XAUTHORITY /run/xauthority --setenv DESKTOP_XAUTHORITY /run/xauthority"
+    case "${XAUTHORITY:-}" in *[[:space:]]*) xauth="" ;; esac
     # The copying, in its own sandbox, with only the two X servers: yours
     # as :XNUM, and weston's (through $d/x11, since weston makes a new
-    # socket each time it starts) as the next number. It waits while
-    # weston isn't running.
+    # socket each time it starts) as the next number, and the policy. It
+    # waits while weston isn't running.
     if [ -n "$copy" ] && flock -n "$d/copy.lock" true; then
       wnum=$((xnum + 1))
-      xauth=""
-      [ -z "${XAUTHORITY:-}" ] || [ ! -f "$XAUTHORITY" ] ||
-        xauth="--ro-bind $XAUTHORITY /run/xauthority --setenv DESKTOP_XAUTHORITY /run/xauthority"
-      case "${XAUTHORITY:-}" in *[[:space:]]*) xauth="" ;; esac
       # shellcheck disable=SC2086 # $links and $xauth split on purpose.
       supervise "$d/copy.lock" "$d/copy.pid" "copying this window's clipboard to DISPLAY :$xnum" \
         bwrap --unshare-all --die-with-parent --new-session --clearenv \
         --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
         --ro-bind "$bin/compart-display-copy" /run/compart-display-copy \
+        --ro-bind "$policy" /run/policy \
         --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
         --bind "$xsock" "/tmp/.X11-unix/X$xnum" \
         --bind "$d/x11" /run/weston-x11 --symlink /run/weston-x11/X0 "/tmp/.X11-unix/X$wnum" \
         $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
         --setenv DESKTOP_DISPLAY ":$xnum" --setenv WESTON_DISPLAY ":$wnum" \
         -- sh /run/compart-display-copy
+    fi
+    # The clipboard's sockets: compart-display-clipboard answers each
+    # request, in its own sandbox.
+    if [ -n "$clip" ]; then
+      for p in out in; do
+        flock -n "$d/clipboard-$p.lock" true || continue
+        rm -f "$sock/clipboard-$p"
+        # shellcheck disable=SC2086 # $links and $xauth split on purpose.
+        supervise "$d/clipboard-$p.lock" "$d/clipboard-$p.pid" "clipboard-$p, with DISPLAY :$xnum" \
+          systemd-socket-activate --accept --inetd --listen="$sock/clipboard-$p" \
+          bwrap --unshare-all --die-with-parent --new-session --clearenv \
+          --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+          --ro-bind "$bin/compart-display-clipboard" /run/compart-display-clipboard \
+          --ro-bind "$policy" /run/policy \
+          --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
+          --bind "$xsock" "/tmp/.X11-unix/X$xnum" \
+          $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
+          --setenv DESKTOP_DISPLAY ":$xnum" \
+          -- sh /run/compart-display-clipboard "$p"
+      done
     fi
     i=0
     while [ ! -S "$sock/wayland-0" ] && [ "$i" -lt 50 ]; do
@@ -291,6 +316,10 @@ case "$1" in
     [ -d "$d" ] || exit 0
     stop_group "$d/run.lock" "$d/pid" launcher
     stop_group "$d/copy.lock" "$d/copy.pid" copying
+    for p in out in; do
+      stop_group "$d/clipboard-$p.lock" "$d/clipboard-$p.pid" "clipboard-$p"
+      rm -f "$sock/clipboard-$p"
+    done
     rm -f "$sock/wayland-0"
     ;;
   *)

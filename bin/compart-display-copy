@@ -4,8 +4,10 @@
 # nothing here reads your desktop's clipboard. compart-display runs
 # this in its own bubblewrap sandbox, which has only two X servers:
 # weston's (WESTON_DISPLAY) and your desktop's Xwayland
-# (DESKTOP_DISPLAY, with its cookies in DESKTOP_XAUTHORITY). See
-# compartments.md, "GUI programs".
+# (DESKTOP_DISPLAY, with its cookies in DESKTOP_XAUTHORITY), and the
+# workspace's policy: we copy only while /run/policy/clipboard-out
+# says "yes" (as compart-display-clipboard reads it). See
+# compartments.md, "The clipboard".
 #
 # weston (run with --xwayland) puts each new clipboard of its own on its
 # X server's CLIPBOARD, and GNOME takes CLIPBOARD from any X program, so
@@ -40,7 +42,9 @@ while :; do
     mv -f "$f.new" "$f"
     # xclip stays in the background, serving the text, until something
     # else takes your desktop's clipboard.
-    desktop -i < "$f" > /dev/null 2>&1 || :
+    if [ "$(grep -v -e '^#' -e '^$' /run/policy/clipboard-out 2> /dev/null)" = yes ]; then
+      desktop -i < "$f" > /dev/null 2>&1 || :
+    fi
   else
     : > "$f"
   fi

@@ -30,8 +30,9 @@
 #   reaches the agent's server on PORT inside.
 #
 # --display-dir DIR (from compart-display, which compart runs) binds
-# DIR, which holds the compartment's own display socket, read-only, at
-# the same path.
+# DIR, which holds the compartment's own display and clipboard sockets,
+# read-only, at the same path (and in COMPART_DISPLAY_DIR), and puts
+# lib/clipboard first in PATH (see compartments.md, "The clipboard").
 #
 # --nono-extra FILE (compart passes the dossier's
 # policy/nono-profile.json, which nono's sandbox adds to the harness's
@@ -262,11 +263,16 @@ EOF
 for keep in "$root" "$dossier/inbox" "$dossier/outbox" "$dossier/logs"; do
   set -- "$@" --bind "$keep" "$keep"
 done
+# Its policy, read-only, so agents can see what they may do (see
+# compartments.md, "Workspace policy").
+set -- "$@" --ro-bind "$dossier/policy" "$dossier/policy"
 # The display's socket directory (after XDG_RUNTIME_DIR, which it's in).
 # Read-only, so agents can't replace the socket; connecting to it works
 # anyway. A directory, not the socket, since a new weston launcher makes
 # a new socket.
-[ -z "$display_dir" ] || set -- "$@" --ro-bind "$display_dir" "$display_dir"
+[ -z "$display_dir" ] || set -- "$@" --ro-bind "$display_dir" "$display_dir" \
+  --setenv COMPART_DISPLAY_DIR "$display_dir" \
+  --ro-bind "$lib/clipboard" "$lib/clipboard" --setenv PATH "$lib/clipboard:$PATH"
 # The workspace's nono-profile.json, for nono (see --nono-extra).
 [ -z "$nono_extra" ] || set -- "$@" --ro-bind "$nono_extra" "$nono_extra"
 # glibc tries nscd's socket on every user or group lookup, then reads

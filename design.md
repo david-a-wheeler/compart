@@ -175,16 +175,15 @@ an `env.sh`, and git hooks. So adding a harness, or adapting compart to
 one site, needs no change to compart's code. They run outside every
 sandbox, so only root may change them.
 
-## Copy text out of a compartment's display by default
+## Copy text out of a compartment by default
 
-Text a GUI program copies in a compartment's display goes to your
-desktop's clipboard (never the other way), unless you set
-`COMPART_DISPLAY_COPY=no`. That lets a program in the compartment
-replace your clipboard, e.g., with a command you'd then paste into a
-terminal. We accept that: without copying out, you can't take anything
-out of a GUI program, which is very inconvenient, and you'd likely
-notice when a paste isn't what you copied. Copying in stays off, since
-it would show an agent whatever you copy anywhere.
+By default, programs in a compartment may set your clipboard
+(`clipboard-out`) but not read it (`clipboard-in`). Setting it lets an
+agent replace what you copied, but without it you can't copy anything
+out, and you'd likely notice a paste that isn't what you copied.
+Reading would show an agent everything you copy, including passwords.
+See `compartments.md`, "The clipboard", including why compartments
+never get your desktop's display for it.
 
 ## Discard the terminal's replies when a session ends
 

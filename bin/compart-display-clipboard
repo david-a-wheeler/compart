@@ -1,0 +1,58 @@
+#!/bin/sh
+# compart-display-clipboard out|in: answer one request from a
+# compartment's wl-copy (out) or wl-paste (in), on standard input and
+# output, if the workspace's policy/clipboard-out or clipboard-in (in
+# /run/policy) says "yes", now. compart-display runs this per request,
+# in a sandbox with only your desktop's X server and the policy. See
+# compartments.md, "The clipboard".
+# - out: copy the text sent to your clipboard; reply "ok", or why not.
+# - in: reply "y" and your clipboard's text, or "n" if refused.
+set -u
+max=1048576
+# allowed FILE: FILE's one line that counts (as for compart) is "yes".
+# CLIPBOARD_POLICY is for tests; compart-display clears the environment.
+allowed() {
+  [ "$(grep -v -e '^#' -e '^$' "${CLIPBOARD_POLICY:-/run/policy}/$1" 2> /dev/null)" = yes ]
+}
+desktop() {
+  XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}" xclip -display "$DESKTOP_DISPLAY" \
+    -selection clipboard -t UTF8_STRING "$@"
+}
+case "${1:-}" in
+  out)
+    if ! allowed clipboard-out; then
+      echo "this workspace's policy (clipboard-out) doesn't let programs here set your clipboard."
+      exit 0
+    fi
+    f=/tmp/clipboard
+    if ! timeout 10 head -c "$((max + 1))" > "$f"; then
+      echo "it took too long to send, so it wasn't copied."
+      exit 0
+    fi
+    size="$(wc -c < "$f")"
+    if [ "$size" -gt "$max" ]; then
+      echo "that's more than $max bytes, so it wasn't copied."
+      exit 0
+    fi
+    # Reply and close the connection first, since xclip -quiet serves
+    # the text until something else takes your clipboard. If it fails
+    # after all, its message goes to the display's log.
+    echo ok
+    exec < "$f" > /dev/null
+    XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}"
+    export XAUTHORITY
+    exec xclip -display "$DESKTOP_DISPLAY" -selection clipboard -t UTF8_STRING -i -quiet
+    ;;
+  in)
+    if ! allowed clipboard-in; then
+      printf n
+      exit 0
+    fi
+    printf y
+    desktop -o 2> /dev/null | head -c "$max"
+    ;;
+  *)
+    echo "Usage: compart-display-clipboard out|in" >&2
+    exit 2
+    ;;
+esac

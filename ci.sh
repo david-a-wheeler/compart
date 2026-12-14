@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -64,7 +64,7 @@ for f in $SCRIPTS; do
 done
 
 step "python"
-for f in lib/new-session-keyring lib/snapshot-feed.py lib/transcript-copy.py lib/log-read.py tests/compartment-sweep.py tests/net-probe.py; do
+for f in lib/new-session-keyring lib/clipboard/clipboard.py lib/snapshot-feed.py lib/transcript-copy.py lib/log-read.py tests/compartment-sweep.py tests/net-probe.py; do
   python3 -m py_compile "$f" || failed "$f (py_compile)"
 done
 # new-session-keyring runs its command, and passes on its exit status.
@@ -334,7 +334,7 @@ done
   grep -v "^$fhp/projects/p1\(/\|\$\)\|^$d1/")" ] ||
   failed "compartment binds another workspace: $dry"
 case "$dry" in
-  *"|--bind|$fhp/projects/p1|$fhp/projects/p1|--bind|$d1/inbox|$d1/inbox|--bind|$d1/outbox|$d1/outbox|--bind|$d1/logs|$d1/logs|"*) ;;
+  *"|--bind|$fhp/projects/p1|$fhp/projects/p1|--bind|$d1/inbox|$d1/inbox|--bind|$d1/outbox|$d1/outbox|--bind|$d1/logs|$d1/logs|--ro-bind|$d1/policy|$d1/policy|"*) ;;
   *) failed "compartment doesn't bind its workspace and its dossier's inbox, outbox, and logs: $dry" ;;
 esac
 # /run is empty but for what compartment-paths lists, after the tmpfs.
@@ -406,8 +406,8 @@ done
 # The display's socket directory is bound read-only; only absolute.
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --display-dir /run/user/9/d/socket cmd) | tr '\n' '|' |
-  grep -qF -- "|--ro-bind|/run/user/9/d/socket|/run/user/9/d/socket|" ||
-  failed "compartment binds the display directory read-only"
+  grep -qF -- "|--ro-bind|/run/user/9/d/socket|/run/user/9/d/socket|--setenv|COMPART_DISPLAY_DIR|/run/user/9/d/socket|--ro-bind|$SCRIPT_DIR/lib/clipboard|$SCRIPT_DIR/lib/clipboard|--setenv|PATH|$SCRIPT_DIR/lib/clipboard:" ||
+  failed "compartment binds the display directory read-only, and lib/clipboard first in PATH"
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --display-dir d/socket cmd) > /dev/null 2>&1 && failed "compartment took a relative display directory"
 
@@ -430,7 +430,7 @@ cargs() {
   (cd "$d" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude "$@" 2> /dev/null)
 }
 nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart-loopback"
-inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox"
+inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox|--read|$d1/policy"
 [ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|x|" ] ||
   failed "compart: nono options: $(cargs "$fh/projects/p1" x)"
 # compart sh runs a command, or your $SHELL, under compart-sh.
@@ -603,6 +603,16 @@ pol add nono-profile.json x > /dev/null 2>&1 && failed "compart policy added to 
 pol set approvals none 2>&1 | grep -q "without asking" || failed "compart policy set approvals none"
 [ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy set approvals: file"
 pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals maybe"
+# clipboard-out and clipboard-in: prepare's are yes and no; each takes
+# only yes or no, and clipboard-in yes warns.
+[ "$(grep -v '^#' "$d1/policy/clipboard-out") $(grep -v '^#' "$d1/policy/clipboard-in")" = "yes no" ] ||
+  failed "prepare made clipboard-out yes and clipboard-in no"
+pol set clipboard-out no > /dev/null 2>&1 && [ "$(grep -v '^#' "$d1/policy/clipboard-out")" = no ] ||
+  failed "compart policy set clipboard-out no"
+pol set clipboard-in yes 2>&1 | grep -q "passwords" || failed "compart policy set clipboard-in yes"
+pol set clipboard-in no 2>&1 | grep -q "running sessions too" || failed "compart policy set clipboard-in no: applies at once"
+pol set clipboard-in yes > /dev/null 2>&1
+pol set clipboard-in maybe > /dev/null 2>&1 && failed "compart policy set clipboard-in maybe"
 [ "$(grep -v '^#' "$d1/policy/transcript-days")" = 30 ] || failed "prepare made transcript-days 30"
 pol set transcript-days 90 2> /dev/null && [ "$(grep -v '^#' "$d1/policy/transcript-days")" = 90 ] ||
   failed "compart policy set transcript-days"
@@ -621,9 +631,22 @@ npol remove extends good 2> /dev/null && ! grep -qx good "$d1/policy/extends" ||
 pol set network narrow > /dev/null 2>&1 && failed "compart policy set network"
 pol set env x > /dev/null 2>&1 && failed "compart policy set env"
 out="$(pol 2> /dev/null)"
-for want in "approvals          none" "transcript-days    0" "extends            compart-read-most-sites" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
+for want in "approvals          none" "clipboard-out      no" "clipboard-in       yes" "transcript-days    0" "extends            compart-read-most-sites" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
   printf '%s\n' "$out" | grep -qF -- "$want" || failed "compart policy: shows '$want': $out"
 done
+# Inside a compartment (COMPART_KEY and COMPART_INBOX set), compart
+# shows the compartment's policy and dossier, from any directory, and
+# does nothing else.
+ipol() { (cd "$fh/other" && wsenv COMPART_KEY="$(key "$fh/projects/p1")" COMPART_INBOX="$d1/inbox" "$cbin/compart" "$@"); }
+ipol policy 2> /dev/null | grep -qF "clipboard-in       yes" || failed "compart policy, inside: $(ipol policy 2>&1)"
+ipol policy 2> /dev/null | grep -qF "Policy for $fhp/projects/p1," || failed "compart policy, inside: names the workspace"
+[ "$(ipol dossier 2> /dev/null)" = "$d1" ] || failed "compart dossier, inside"
+ipol --help | grep -q '^Usage: compart HARNESS' || failed "compart --help, inside"
+for c in "policy set approvals ask" "policy add forward-ports 5433" "claude" "check"; do
+  # shellcheck disable=SC2086 # Split on purpose.
+  ipol $c 2>&1 | grep -q "only shows" || failed "compart $c, inside, wasn't refused"
+done
+[ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy, inside, changed approvals"
 pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"
 pol remove forward-ports 5432 2>&1 | grep -q "nothing to do" || failed "compart policy remove, again"
 pol remove env PGHOST 2> /dev/null || failed "compart policy remove env"
@@ -685,7 +708,7 @@ else
   [ ! -e "$dr/compart-display" ] || failed "display: given to compart check or dossier"
   out="$(dcompart env WAYLAND_DISPLAY=wayland-0 QT_IM_MODULE=ibus)"
   case "$out" in *"|--display-dir|$dsock|"*) ;; *) failed "display: compartment option: $out" ;; esac
-  case "$out" in *"|--allow-unix-socket-dir|$dsock|"*) ;; *) failed "display: nono option: $out" ;; esac
+  case "$out" in *"|--allow-unix-socket-dir|$dsock|--read|${cbin%/bin}/lib/clipboard|"*) ;; *) failed "display: nono options: $out" ;; esac
   case "$out" in *"|W=$dsock/wayland-0|D=unset|G=wayland|S=memory|I=simple|Q=unset|") ;; *) failed "display: variables: $out" ;; esac
   grep -q "waiting for a program" "$d1/logs/display.log" 2> /dev/null || failed "display: never started"
   [ ! -e "$dsock/wayland-0" ] || failed "display: the last session didn't stop it"
@@ -942,6 +965,60 @@ prep "$fh/sensitive/s1" 2> /dev/null
 mv "$fh/sensitive/s1" "$fh/sensitive/s1b"
 [ "$(mv_ws orphans)" = "$ds1" ] || failed "orphans listed a dossier left behind"
 mv "$fh/sensitive/s1b" "$fh/sensitive/s1"
+
+step "clipboard (lib/clipboard and compart-display-clipboard)"
+# The shims, through the handler, each run per connection as
+# compart-display does, but with no sandbox, the policy in $cpol, and a
+# stand-in xclip: it saves what it's given, or prints "from desktop".
+cdir="$dr/clip"
+cpol="$wst/clip-policy"
+mkdir -p "$cdir" "$cpol" "$wst/clip-bin"
+printf '#!/bin/sh\ncase " $* " in *" -o "*) printf "from desktop" ;; *) cat > "%s" ;; esac\n' "$wst/copied" > "$wst/clip-bin/xclip"
+chmod 755 "$wst/clip-bin/xclip"
+if ! command -v systemd-socket-activate > /dev/null || [ "${#cdir}" -gt 90 ]; then
+  echo "SKIPPED: the clipboard (no systemd-socket-activate, or $cdir is too long for a socket)."
+else
+  cpids=""
+  for p in out in; do
+    systemd-socket-activate --accept --inetd --listen="$cdir/clipboard-$p" \
+      env PATH="$wst/clip-bin:$PATH" CLIPBOARD_POLICY="$cpol" DESKTOP_DISPLAY=:0 \
+      sh "$SCRIPT_DIR/bin/compart-display-clipboard" "$p" 2> /dev/null &
+    cpids="$cpids $!"
+  done
+  i=0
+  while { [ ! -S "$cdir/clipboard-out" ] || [ ! -S "$cdir/clipboard-in" ]; } && [ "$i" -lt 50 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  copy() { COMPART_DISPLAY_DIR="$cdir" "$SCRIPT_DIR/lib/clipboard/wl-copy" "$@"; }
+  paste() { COMPART_DISPLAY_DIR="$cdir" "$SCRIPT_DIR/lib/clipboard/wl-paste" "$@"; }
+  printf '# A comment.\n\nyes\n' > "$cpol/clipboard-out"
+  echo yes > "$cpol/clipboard-in"
+  printf 'a\n' | copy -n && [ "$(cat "$wst/copied")" = a ] || failed "wl-copy -n, from standard input"
+  copy hello world && [ "$(cat "$wst/copied")" = "hello world" ] || failed "wl-copy TEXT"
+  rm -f "$wst/copied"
+  echo x | copy --primary && [ ! -e "$wst/copied" ] || failed "wl-copy --primary copied"
+  echo x | copy -t image/png 2> /dev/null && failed "wl-copy copied an image"
+  [ "$(paste)" = "from desktop" ] || failed "wl-paste"
+  [ "$(paste -n | od -c | tail -c 3)" != '\n' ] || failed "wl-paste -n"
+  paste -l | grep -qx UTF8_STRING || failed "wl-paste --list-types"
+  [ -z "$(paste --primary)" ] || failed "wl-paste --primary pasted"
+  paste -t image/png > /dev/null 2>&1 && failed "wl-paste pasted an image"
+  # Refused: wl-copy fails, saying why; wl-paste succeeds with nothing.
+  # Each request reads the policy, so a change applies at once.
+  echo no > "$cpol/clipboard-out"
+  echo no > "$cpol/clipboard-in"
+  echo x | copy 2>&1 | grep -q "clipboard-out" || failed "wl-copy: refused, saying why"
+  [ ! -e "$wst/copied" ] || failed "wl-copy copied, though refused"
+  out="$(paste 2> /dev/null)" && [ -z "$out" ] || failed "wl-paste: refused, but not quietly empty ($out)"
+  # Too much text, and no compart.
+  rm -f "$cpol/clipboard-out"
+  echo yes > "$cpol/clipboard-out"
+  head -c 1048577 /dev/zero | tr '\0' x | copy 2>&1 | grep -q "more than" || failed "wl-copy: too much"
+  echo x | COMPART_DISPLAY_DIR="$wst/none" "$SCRIPT_DIR/lib/clipboard/wl-copy" 2> /dev/null && failed "wl-copy with no socket"
+  # shellcheck disable=SC2086 # PIDs.
+  kill $cpids 2> /dev/null || :
+fi
 
 step "compart-grant-check (files every compartment would share)"
 # A stand-in nono shows one profile, "p", that grants paths to write. A
@@ -1307,6 +1384,8 @@ HOME="$thp" bin/compart-transcripts copy "$td" x > /dev/null 2>&1 && failed "com
 HOME="$thp" bin/compart-transcripts follow "$td" 30 > /dev/null 2>&1 && failed "compart-transcripts follow took no PID"
 
 step "compart (usage and unknown harnesses)"
+# As outside a compartment, even when this runs in one.
+unset COMPART_KEY
 for h in --help -h help; do
   bin/compart "$h" | grep -q '^Usage: compart HARNESS' || failed "compart $h"
 done

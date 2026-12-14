@@ -1,0 +1,4 @@
+# Whether programs in this workspace's compartment may read your
+# desktop's clipboard: "yes" or "no". Lines starting with "#", and
+# blank lines, don't count. See compartments.md, "The clipboard".
+no

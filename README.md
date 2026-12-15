@@ -7,11 +7,11 @@ This lets you securely run agents or other commands on a project.
 
 Compart is intended for people using agentic AI to write or modify software,
 perform a research task, write a document, or something similar.
-We presume that the user will have *many* workspaces, one for each task
+We presume you'll have *many* workspaces, one for each task
 (e.g., a workspace might have one or two software repositories).
-We use container technology, but compartments aren't containers;
-compartments *share* the readable public files such as installed programs,
-and specially constrain their network access.
+Compart builds on some of the same primitives containers use, but
+compartments aren't containers; they *share* the readable public files
+such as installed programs, and specially constrain their network access.
 This makes compartments less heavyweight than containers; once you install
 or update a program in a shared location, all the compartments can use it.
 
@@ -49,14 +49,18 @@ may go in or out, depending on that compartment's policy. Data marked "secret"
 into a clipboard is *never* directly shared to the compartment;
 a human action is required in that case.
 
-Unlike typical AI agents, compart ensures that AI logs are *immutable*
-once written, compressed, and kept for a period of time (by default
+Unlike typical agent setups, compart copies AI logs out of the
+workspace, where no agent can change them; once written, they're
+*immutable*, compressed, and kept for a period of time (by default
 30 days). The logs are per workspace, so you don't mix up different
 workspaces' activities.
 
 The expectation is that you'd let the agent do a lot of work within
-its workspace to create *proposed* results. The human will then gate
-the *release* of those results to the outside world.
+its workspace to create *proposed* results, and that you'd then gate
+the *release* of those results to the outside world. Compart backs
+this up at the network layer: agents can read the web (GET and HEAD)
+but not publish to it, and git can't push. They can still send data
+in a URL's query string, so the gate stays yours.
 
 We recommend that you run this within a virtual machine (VM), which
 provides an additional security boundary.

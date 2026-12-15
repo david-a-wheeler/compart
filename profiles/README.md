@@ -1,4 +1,4 @@
-# compart's nono profiles
+# Compart's nono profiles
 
 `install.sh` installs each in `~/.config/nono/profiles`, leaving one
 you've changed since (it's newer, and differs) alone, with a warning.
@@ -10,8 +10,8 @@ only public content. On Linux, nono can't deny a file inside a granted
 directory, so a too-broad grant can't be patched later with a deny
 rule. Record here any known exposure we can't avoid.
 
-- `compart.json`: what every compart launch should have beyond what
-  the harness's own profile grants. compart adds it to every launch
+- `compart.json`: what every Compart launch should have beyond what
+  the harness's own profile grants. Compart adds it to every launch
   (`--extends compart`), so this one file covers every harness, and
   your own nono `default` profile (if you have one) is yours alone.
   Its files: `~/.rbenv`, `~/.gitconfig`,

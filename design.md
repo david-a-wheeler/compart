@@ -1,4 +1,4 @@
-# compart's design decisions
+# Compart's design decisions
 
 This records what we decided and why, so you can change it knowingly.
 Each entry gives the decision, the reason, and what we rejected.
@@ -41,7 +41,7 @@ directory in the workspace too: anything there can be planted by
 whoever made the workspace's contents (e.g., a cloned repository).
 Since a dossier doesn't follow a plain `mv`, `compart move` moves a
 workspace with its dossier; and since starting in the wrong directory
-is easy, compart asks before it makes a new dossier.
+is easy, Compart asks before it makes a new dossier.
 
 ## Each compartment gets its own /tmp, not just a TMPDIR
 
@@ -55,7 +55,7 @@ its own `/tmp`, and its `TMPDIR` is `/tmp` too.
 
 ## Nothing bwrap mounts comes from inside the workspace
 
-compart and bwrap run outside every sandbox, and bwrap follows
+Compart and bwrap run outside every sandbox, and bwrap follows
 symlinks when it mounts, so a path inside the workspace (other than
 the workspace itself) must never be a mount's source: the agent can
 replace it with a symlink between sessions. So each compartment's
@@ -74,7 +74,7 @@ binding an opened directory (`--bind-fd`): more code, and it depends
 on pasta passing the descriptor on. The dossier is out of every
 agent's reach, so there's nothing to check or race.
 
-The same rule covers everything compart does outside the sandbox: it
+The same rule covers everything Compart does outside the sandbox: it
 never reads, runs, or keeps files in the workspace, since the
 workspace's agent could change them meanwhile (it does keep
 `XDG_CACHE_HOME` there, but only as a name in the session's
@@ -120,7 +120,7 @@ web access: `compart-read-most-sites` (GET and HEAD to nearly any site);
 without it, its agents reach only a narrow allowlist. A new workspace
 lists `compart-read-most-sites`, since most work isn't sensitive and a
 narrow list breaks too much, but under `~/sensitive` it lists nothing.
-Where a workspace is sets only that starting point, and compart shows
+Where a workspace is sets only that starting point, and Compart shows
 you the policy when it makes the dossier; from then on, the policy
 decides, and you change it with `compart policy`. A rule by path alone
 would tie a workspace's protection to where it happens to be, and
@@ -135,7 +135,7 @@ too, so the compartment shows what it grants.
 
 A possible next step, not built: one workspace's own rules, e.g., POST
 to one API for that workspace only, without making a named profile.
-compart already passes a workspace's `policy/nono-profile.json` to nono,
+Compart already passes a workspace's `policy/nono-profile.json` to nono,
 so this works now by editing that file (nono's JSON). A command such as
 `compart policy allow HOST METHOD [PATH]` could edit it for you. Before
 relying on either, check how nono's proxy combines rules that overlap on
@@ -146,7 +146,7 @@ for `api.example.org`), with `tests/agent-network-test.sh`.
 
 ## Remove known credentials from the environment
 
-compart removes the variables known to hold credentials (e.g.,
+Compart removes the variables known to hold credentials (e.g.,
 `SSH_AUTH_SOCK` and `GH_TOKEN`), and a site's `env.sh` may remove more.
 We rejected passing only known-safe variables, since harnesses need
 much of your environment. This is defense in depth: the main defense
@@ -157,7 +157,7 @@ is to keep long-lived secrets off the machine.
 Some programs (e.g., Ptyxis) start each command with
 `systemd-run --user`, which needs your user's systemd. We don't let a
 compartment reach it, since through it a program could start anything
-outside the compartment. Instead, compart's own `systemd-run` runs the
+outside the compartment. Instead, Compart's own `systemd-run` runs the
 command in the compartment, so those programs work. See
 compartments.md, "systemd-run".
 
@@ -180,8 +180,8 @@ only through nono's proxy, so an agent can't take your login. See
 
 Each harness is one sourced file, and a site's files (in
 `/usr/local/etc/compart`, owned by root) may replace or add harnesses,
-an `env.sh`, and git hooks. So adding a harness, or adapting compart to
-one site, needs no change to compart's code. They run outside every
+an `env.sh`, and git hooks. So adding a harness, or adapting Compart to
+one site, needs no change to Compart's code. They run outside every
 sandbox, so only root may change them.
 
 ## Copy text out of a compartment by default
@@ -227,14 +227,14 @@ can still send it with `compart paste-in`.
 A terminal answers some escape sequences (queries) by typing a reply
 into its input, as if you'd typed it. An agent can send such queries,
 so when its session ends, a reply still unread would be your shell's
-next command, or an answer to compart's own questions. So compart
+next command, or an answer to Compart's own questions. So Compart
 discards unread terminal input as soon as the session ends, which
 also drops anything you typed ahead. We don't filter the escape
 sequences themselves, since the harnesses' displays need them.
 
 ## Transcripts: copied out, append-only, per harness
 
-compart copies harnesses' transcripts and logs into the dossier (see
+Compart copies harnesses' transcripts and logs into the dossier (see
 compartments.md, "Transcripts and logs"), so an agent can't delete or
 change what's been recorded, though a harness keeps them where its
 agent can. Decisions a later change might undo:
@@ -287,6 +287,6 @@ agent can. Decisions a later change might undo:
 
 ## Snapshots before each session
 
-compart takes a snapshot of the files the workspace's git repository
+Compart takes a snapshot of the files the workspace's git repository
 tracks before each session, so you can undo an agent's damage.
 `history/snapshot-plan.md` has the design.

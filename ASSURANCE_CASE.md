@@ -1,26 +1,26 @@
-# compart's assurance case
+# Compart's assurance case
 
-This argues why compart meets its security requirements: what it
+This argues why Compart meets its security requirements: what it
 promises (section 1), against whom (section 2, the threat model), the
 components it's built from (3), where its trust boundaries are (4), how
 each requirement is met and how we know (5), how its design follows
 secure design principles (6), how it counters common implementation
 weaknesses (7), how it's verified (8), and what risks remain (9). It
-describes compart as it is now. It links to the details rather than
+describes Compart as it is now. It links to the details rather than
 repeating them: `compartments.md` says how each mechanism works,
 `design.md` why each decision was made, and `profiles/README.md` what
 the profiles grant and the exposures we can't avoid.
 
-The top claim: **an AI agent that compart runs can affect only its own
+The top claim: **an AI agent that Compart runs can affect only its own
 workspace, what that workspace's policy lets it reach, and what you
 choose to do with its output; it can't read or change another
-workspace, take the credentials compart keeps from it, or quietly plant
+workspace, take the credentials Compart keeps from it, or quietly plant
 something that runs outside its sandbox**, as long as the assumptions
 in section 2.4 hold, and apart from the residual risks in section 9.
 
 ## 1. Security requirements
 
-What compart promises, for each agent it runs (an agent is the
+What Compart promises, for each agent it runs (an agent is the
 harness, e.g., Claude Code, and everything it runs):
 
 - **R1. Separation between workspaces.** An agent can't read or
@@ -28,11 +28,11 @@ harness, e.g., Claude Code, and everything it runs):
   (e.g., its `/tmp` or `~/.claude`), or another workspace's dossier.
 - **R2. Integrity outside its compartment.** An agent can't change
   your shared setup (e.g., `~/.agents` or `~/.claude/settings.json`),
-  compart itself, its own dossier's policy, logs, or approvals, or
+  Compart itself, its own dossier's policy, logs, or approvals, or
   anything else outside its workspace, private state, and outbox,
   except what `lib/compartment-paths` shares on purpose (only Claude's
   login, which holds only nono's phantom tokens).
-- **R3. No credentials.** An agent can't read the credentials compart
+- **R3. No credentials.** An agent can't read the credentials Compart
   knows of: those it removes from the environment, and credential
   files, none of which the profiles grant (but the exposures
   `profiles/README.md` lists). It can't use your SSH or GPG agent, and
@@ -60,7 +60,7 @@ harness, e.g., Claude Code, and everything it runs):
   to the files git tracks in the workspace (if its top is a git
   repository), and its sandbox's log is out of its reach.
 
-What compart deliberately doesn't promise (see section 9 for why):
+What Compart deliberately doesn't promise (see section 9 for why):
 
 - Keeping an agent from damaging its own workspace (beyond R7's
   snapshots), or from misusing what its policy grants.
@@ -77,7 +77,7 @@ Roughly in order of how bad their loss would be:
 1. Your credentials: tokens, keys, passwords, and logins.
 2. Your other workspaces, and their dossiers.
 3. Code you run outside any sandbox later: git's settings and hooks,
-   your shared harness setup, and compart itself.
+   your shared harness setup, and Compart itself.
 4. The machine's local services (e.g., a database, sshd, Docker's
    socket, the session bus) and other machines on its network.
 5. Your desktop session and terminals.
@@ -96,14 +96,14 @@ Roughly in order of how bad their loss would be:
   workspace before any session (e.g., a cloned repository, its `.git`,
   or its dependencies), aimed at the agent or at you.
 - **A3. Another session in the same workspace**, running at the same
-  time, controlled by A1; e.g., racing compart as it starts a new one.
+  time, controlled by A1; e.g., racing Compart as it starts a new one.
 
 Not adversaries here: you, anyone who already has a shell as you
 outside every sandbox, and root.
 
 ### 2.3 What the adversary controls
 
-Everything an agent can write, which compart and you must treat as
+Everything an agent can write, which Compart and you must treat as
 hostile: the workspace's files (including every `.git` in it, and the
 names of its files), its private state (e.g., its `~/.claude` and
 `/tmp`), its outbox, the Claude credentials file (which holds only
@@ -115,24 +115,24 @@ writes to your terminal, and text it copies out of its display.
 - **A single-user machine, ideally a VM.** Everything runs as you, on
   one kernel; the VM (or the machine's other users' absence) is the
   next boundary.
-- **The kernel and compart's components (section 3) work as
-  documented**, where compart's tests don't check them directly.
-- **No long-lived secrets in the environment** beyond those compart and
+- **The kernel and Compart's components (section 3) work as
+  documented**, where Compart's tests don't check them directly.
+- **No long-lived secrets in the environment** beyond those Compart and
   your site's `env.sh` remove, and none in files the profiles grant
   (see `profiles/README.md` for the known ones, e.g., `~/.gitconfig`).
-- **compart is installed as `install.sh` installs it**: its code owned
+- **Compart is installed as `install.sh` installs it**: its code owned
   by root, your site's files writable only by root, and git's safety
   settings in your login environment.
 - **You run a workspace's code only in its compartment** (e.g.,
   `compart sh make test`), and check before you run git there after a
-  session you didn't watch (`compart check`, which compart also runs).
+  session you didn't watch (`compart check`, which Compart also runs).
 - **You read what an agent gives you** (its outbox, and its commits)
   before you trust it.
 
 ### 2.5 Out of scope
 
 - Kernel exploits (the VM is the boundary for those). A bug in one of
-  compart's components (section 3) is in scope, in that compart's
+  Compart's components (section 3) is in scope, in that Compart's
   design should limit what it can do, but its fix belongs upstream.
 - An agent misusing what it's legitimately granted: its workspace, its
   model provider, GET requests to the web when its network is broad,
@@ -143,26 +143,26 @@ writes to your terminal, and text it copies out of its display.
 
 ## 3. Components
 
-compart relies on three external components to do the actual
-confining. compart itself decides what goes where (the policy), sets
+Compart relies on three external components to do the actual
+confining. Compart itself decides what goes where (the policy), sets
 them up for each session, and checks around each session. We use them
 because each does its job better than code we'd write: each is
 maintained by people who know that job, is widely used, and would be
 far more code for you to review if we wrote it ourselves (`design.md`,
 "Combine existing tools; don't write a sandbox"). Each subsection says
-what the component does for compart, and then how compart limits the
+what the component does for Compart, and then how Compart limits the
 damage a bug in it could do.
 
 ### nono: the sandbox
 
-What it does for compart:
+What it does for Compart:
 
 - **Limits the agent's files** to what the profile grants, with
   Land&#108;ock, checked by the kernel on every access by path. This is
   the core of R1 (other workspaces), R2 (your setup and the dossier),
   and R3 (credential files).
 - **Limits the agent's network** (R4). Land&#108;ock allows TCP
-  connections only to nono's proxy and the ports compart opens, and
+  connections only to nono's proxy and the ports Compart opens, and
   seccomp refuses UDP sockets, so the agent can't do its own DNS or go
   around the proxy.
 - **Enforces the network policy** with its proxy, which allows only
@@ -176,12 +176,12 @@ What it does for compart:
 - **Keeps Claude's real login** (R3): it captures the real tokens and
   gives Claude phantoms that work only through its proxy.
 - **Supplies each harness's needs** as maintained profiles (packs,
-  e.g., `nolabs-ai/claude`), which compart's profiles combine with the
+  e.g., `nolabs-ai/claude`), which Compart's profiles combine with the
   shared policy through `extends`; and explains denials (`nono why`).
-- **Writes the session's log** (R7), which compart puts in the dossier.
+- **Writes the session's log** (R7), which Compart puts in the dossier.
 
-How compart limits the damage a bug in nono could do: bwrap's view and
-pasta's namespace cover the same files and network; compart turns on
+How Compart limits the damage a bug in nono could do: bwrap's view and
+pasta's namespace cover the same files and network; Compart turns on
 nono's Unix-socket mediation, which is off by default; it checks every
 pack's grants after each session (`compart-grant-check`); and
 `compartment-test.sh` tests what nono actually enforces, which is how
@@ -189,7 +189,7 @@ we found that its sockets were unmediated by default.
 
 ### bubblewrap (bwrap): the compartment's view
 
-What it does for compart:
+What it does for Compart:
 
 - **Gives each compartment its own copy of what it may write** (R1).
   nono grants real paths, so on its own, every agent granted
@@ -209,13 +209,13 @@ by Flatpak), and Ubuntu's AppArmor rules allow it, while nono can't
 make these namespaces itself here (`compartments.md`, "Why nono
 doesn't make the namespace").
 
-How compart limits the damage a bug in it (or in what compart asks of
+How Compart limits the damage a bug in it (or in what Compart asks of
 it) could do: Land&#108;ock still checks every access by path, so a
 mount that shows too much still doesn't expose your files.
 
 ### pasta (from passt): the network namespace
 
-What it does for compart:
+What it does for Compart:
 
 - **Gives each run its own network namespace** (R4, R1), with its own
   loopback, so the machine's local services and other compartments'
@@ -233,19 +233,19 @@ Why pasta: it gives an unprivileged process its own network namespace
 with working connections out, it's maintained and widely used (e.g.,
 by Podman), and Ubuntu's AppArmor rules allow it.
 
-How compart limits the damage a bug in it could do: Land&#108;ock and
+How Compart limits the damage a bug in it could do: Land&#108;ock and
 nono's proxy still limit where the agent can connect, so a forwarding
 mistake doesn't by itself open the machine's services.
 
 ### The kernel
 
 All three rely on the Linux kernel's namespaces, Land&#108;ock, and
-seccomp. That makes the kernel compart's single point of failure, and
+seccomp. That makes the kernel Compart's single point of failure, and
 the VM the next boundary.
 
 ### Supporting components
 
-With smaller roles: git, which compart uses outside the sandbox (under
+With smaller roles: git, which Compart uses outside the sandbox (under
 your pinned settings) to read a workspace's repositories and take
 snapshots; Python, for snapshots and each compartment's session
 keyring; `jq`, to read nono's profiles; and, for GUI programs, weston
@@ -259,7 +259,7 @@ From most trusted to least:
 
 ```
 you, in a shell outside every sandbox
-  compart (root-owned code, run as you, outside every sandbox)
+  Compart (root-owned code, run as you, outside every sandbox)
     pasta: the compartment's own network namespace
       bwrap: its own mounts, PIDs, uid mapping, hostname, /dev, /run, /tmp
         new-session-keyring: its own session keyring
@@ -270,9 +270,9 @@ you, in a shell outside every sandbox
 nono runs inside bwrap, and grants the agent none of what nono itself
 uses (its config and state, and the dossier's `logs/`).
 
-The trusted computing base: the kernel; compart's components
-(section 3); compart's `bin/`, `lib/`, and profiles; the harness files
-(yours and compart's), which run outside the sandbox to set up a
+The trusted computing base: the kernel; Compart's components
+(section 3); Compart's `bin/`, `lib/`, and profiles; the harness files
+(yours and Compart's), which run outside the sandbox to set up a
 session; and git's safety settings.
 
 What crosses a boundary inward, from the untrusted side to trusted
@@ -317,7 +317,7 @@ we could find two, so one mistake doesn't break it.
   refuses a dossier that's a symlink or isn't yours. Dossiers are all
   in one directory outside every workspace, so no workspace holds
   another's dossier.
-- compart is root-owned, and the dossier's logs and git approvals
+- Compart is root-owned, and the dossier's logs and git approvals
   aren't granted to the agent; its policy is granted read-only (so the
   agent can see what it may do), from a read-only bind.
 - `compart-grant-check` warns, at every check and session's end, about
@@ -329,7 +329,7 @@ we could find two, so one mistake doesn't break it.
   compartment but in its outbox (section 8).
 
 **R3 (no credentials).**
-- compart removes the credentials it knows of from the environment
+- Compart removes the credentials it knows of from the environment
   (e.g., `SSH_AUTH_SOCK` and `GH_TOKEN`), then runs your site's
   `env.sh`, which can remove more.
 - The agent's `/run` is empty but for listed sockets, and nono's socket
@@ -399,15 +399,15 @@ From Saltzer and Schroeder, and others widely used since:
   listed ports. A workspace's policy can narrow its network to an
   allowlist, and a new one under `~/sensitive` starts that way.
 - **Fail-safe defaults.** Anything a profile lets agents write is
-  private unless declared otherwise; compart refuses to start rather
+  private unless declared otherwise; Compart refuses to start rather
   than run without a compartment (missing files, a profile nono can't
   resolve, a grant holding the workspace or dossier); policy files
   reject any line they don't understand; a risky git change blocks the
   launch until you approve it.
 - **Complete mediation.** Every file access, connection, and request
   goes through the kernel's checks and nono's proxy, not through
-  compart; compart only sets them up.
-- **Economy of mechanism.** compart is about 2,000 lines of POSIX
+  Compart; Compart only sets them up.
+- **Economy of mechanism.** Compart is about 2,000 lines of POSIX
   shell, with small awk and Python helpers, that combines maintained
   components (section 3) rather than reimplementing them, with policy
   as data (nono's profiles, `compartment-paths`, `workspace-forbidden`,
@@ -431,7 +431,7 @@ From Saltzer and Schroeder, and others widely used since:
 
 ## 7. Countering common implementation weaknesses
 
-compart's riskiest code is the shell that runs outside the sandbox, so
+Compart's riskiest code is the shell that runs outside the sandbox, so
 these are the weaknesses that matter most for it (CWE numbers in
 parentheses):
 
@@ -448,7 +448,7 @@ parentheses):
   won't follow or replace a planted file. `compart-enter`'s tidy step
   removes only symlinks, and empty placeholders, at read-only mount
   points directly inside a private copy; that's safe because every such
-  point is a direct child of a private directory, which only compart
+  point is a direct child of a private directory, which only Compart
   creates. Keep it that way: a deeper one would let an agent steer that
   removal through a symlinked directory. Nothing checks this yet.
 - **Command and argument injection** (CWE-78, CWE-88). Variables are
@@ -460,22 +460,22 @@ parentheses):
   name a file elsewhere. The display's window title is reduced to plain
   characters before it goes into weston's configuration.
 - **Running code from the workspace** (CWE-427, and git's own
-  documented risk). compart never runs a program from the workspace.
+  documented risk). Compart never runs a program from the workspace.
   When it runs git there, it's with your pinned settings, and
   `compart-snapshot` also turns off the few settings that run a program
   on what it reads; its store ignores your global config. The git check
   reads config, hooks' hashes, and push destinations only.
-- **Insecure temporary files** (CWE-377). compart's own temporary
+- **Insecure temporary files** (CWE-377). Compart's own temporary
   files go in the dossier (via `mktemp`), never in the shared `/tmp` or
   the workspace.
-- **Output that misleads you** (CWE-150). Where compart shows you a
+- **Output that misleads you** (CWE-150). Where Compart shows you a
   name or value the agent chose (in `compart-git-check` and
   `compart-snapshot`), it replaces or escapes control characters.
 - **Unchecked errors** (CWE-252). Every script uses `set -eu` (but
   `compart-display-copy`, a loop that must keep going), and a failure
   to build the compartment stops the launch; only the explicit
   `COMPART_DISABLE=1` runs without one, with a warning.
-- **Wrong permissions** (CWE-732). compart's code is root-owned and
+- **Wrong permissions** (CWE-732). Compart's code is root-owned and
   not writable by others; dossiers are mode 700.
 - **Exposing data through grants** (CWE-200). The read-grant rule in
   `profiles/README.md` (public data only, the narrowest directory,
@@ -487,10 +487,10 @@ parentheses):
 - **`./ci.sh`**, run after every change: shellcheck and `dash -n` on
   every script, lint for the awk programs, and tests of the workspace
   rules, the arguments `compart-enter` builds (including that nothing
-  from the workspace is mounted at `/tmp`), the command line compart
+  from the workspace is mounted at `/tmp`), the command line Compart
   builds for each harness, the policy commands, the credential
   removal, the git check, the hook passthrough, git's safety settings,
-  snapshots, and the display's launcher. It also checks that compart
+  snapshots, and the display's launcher. It also checks that Compart
   mentions no one site's setup.
 - **`tests/compartment-test.sh`**, run by hand outside any sandbox:
   real compartments, checking the separations in section 5, then a
@@ -505,7 +505,7 @@ parentheses):
   comma (`compartments.md`, "nono: what the agent may touch").
 - **`tests/agent-network-test.sh`**, run by hand: the network policy,
   from inside a harness's sandbox.
-- **Review.** compart's security code is kept small so a person can
+- **Review.** Compart's security code is kept small so a person can
   review all of it; `design.md` records each decision a later change
   might undo by mistake.
 
@@ -519,7 +519,7 @@ parentheses):
   what's in the workspace; make the network narrow for a workspace
   whose data mustn't leave (`compart policy remove extends
   compart-read-most-sites`).
-- **Credentials compart doesn't know.** It removes known variables,
+- **Credentials Compart doesn't know.** It removes known variables,
   not all but known-safe ones, so another secret in your environment
   reaches the agent unless your site's `env.sh` removes it; and a file
   a profile grants may hold one (`profiles/README.md`).
@@ -529,11 +529,11 @@ parentheses):
   the terminal lets a program set it (OSC 52), and on any reply the
   terminal types back into its input (its answer to a query). During
   the session, a reply goes to the agent's own program, still
-  sandboxed. When the session ends, compart discards any reply still
+  sandboxed. When the session ends, Compart discards any reply still
   unread, so it can't become your shell's next command or answer
-  compart's own questions; only one the terminal sends in the
+  Compart's own questions; only one the terminal sends in the
   moment after that could get through. Filtering every escape sequence
-  would break the harnesses' displays, so compart doesn't; use a
+  would break the harnesses' displays, so Compart doesn't; use a
   current terminal (which doesn't answer the dangerous queries), and
   don't let it set the clipboard.
 - **Your clipboard.** With `clipboard-out` (the default), a program in
@@ -551,7 +551,7 @@ parentheses):
 - **The escape hatch.** `COMPART_DISABLE=1` runs a harness under nono
   without a compartment, if one won't start; then R1's separation of
   private state, R4's network namespace, and R5's separate `/dev`,
-  `/run`, and processes are gone. compart warns when it does this.
+  `/run`, and processes are gone. Compart warns when it does this.
 - **Sessions in one workspace share it.** Two sessions in the same
   compartment share its files (but not its network).
 - **Things beside git.** Files other tools read from the workspace

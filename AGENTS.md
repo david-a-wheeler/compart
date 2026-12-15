@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Notes for AI coding agents working on compart. `README.md` says what
+Notes for AI coding agents working on Compart. `README.md` says what
 it is; `design.md` says why it's built as it is (read the entry for
 anything you'd change); `compartments.md` (long) says how it works.
 
-- compart is an early prototype for now, though it's meant for others
+- Compart is an early prototype for now, though it's meant for others
   to use eventually: commit to `main`, not a branch, unless the human
   asks for one.
 - Don't push. The human decides what's ready to share.

@@ -7,25 +7,25 @@ another project's agent, or to the machine itself. This file explains
 what a compartment gives you, how to use it (including each workspace's
 *dossier*), how it's built, what's in the repository, and what install
 changes on your machine. We say "the VM" for the machine
-compart runs on, since we run it in a virtual machine, which is the
+Compart runs on, since we run it in a virtual machine, which is the
 next boundary (see "What a compartment does not protect against"); see
 `README.md` for how to install it.
 
 ## What install changes
 
-compart protects you only if some settings apply everywhere, not just
-in compartments, so install changes more than compart's own files.
+Compart protects you only if some settings apply everywhere, not just
+in compartments, so install changes more than Compart's own files.
 Read this before you install:
 
-- **compart's files**, in `/usr/local/lib/compart`, owned by root,
+- **Compart's files**, in `/usr/local/lib/compart`, owned by root,
   since no agent may change the code that confines it, with its
   commands linked from `/usr/local/bin`. This part is for every user.
-- **compart's nono profiles**, in `~/.config/nono/profiles`, beside
-  yours. compart's shared profile is named `compart`, not nono's
-  `default`, and compart adds it to every launch it runs, so your own
+- **Compart's nono profiles**, in `~/.config/nono/profiles`, beside
+  yours. Compart's shared profile is named `compart`, not nono's
+  `default`, and Compart adds it to every launch it runs, so your own
   `default` (if you have one) and your direct nono use are untouched
   (see `profiles/README.md`).
-- **git's global `core.hooksPath`**, pointing at compart's hooks, so a
+- **git's global `core.hooksPath`**, pointing at Compart's hooks, so a
   hook an agent plants in a repository's `.git/hooks` can't run when
   you commit. That also stops every repository's own hooks (e.g.,
   pre-commit's, husky's, or git-lfs's) until you approve each, by its
@@ -294,7 +294,7 @@ with separate compartments: start where you want the agent to work.
 `~/projects/foo`'s agent can still change everything in
 `~/projects/foo/bar`, since that's part of its workspace. Started in a
 directory with no `.git` of its own, the agent has no git repository;
-if a directory above has one, compart says so when it makes the
+if a directory above has one, Compart says so when it makes the
 workspace, since the agent can't see it.
 
 Its compartment's key is the path, without the first `/`, with each
@@ -396,7 +396,7 @@ which moves its dossier too, and the dossiers of the workspaces inside
 it. It refuses while a session runs in any of them, or if `NEW`
 exists. To delete a workspace, delete its dossier too.
 
-If you move one with plain `mv`, its dossier stays behind: compart
+If you move one with plain `mv`, its dossier stays behind: Compart
 makes a new one the next time you start there (it asks first, and
 says so). Then move the old dossier over the new, by hand (its name is
 the new key; see "Where dossiers live"). `compart-workspace prepare`
@@ -827,7 +827,7 @@ How it works:
 
 - Any program that connects to the compartment's `weston` starts it, so
   its window would appear on every copy. So `compart-enter` puts
-  compart's own `wl-copy` and `wl-paste` (`lib/clipboard/`) first in
+  Compart's own `wl-copy` and `wl-paste` (`lib/clipboard/`) first in
   `PATH`, and they don't use `weston`. Harnesses (e.g., Claude Code and
   pi) use the clipboard by running those.
 - They send each request to a socket beside `weston`'s. For each,
@@ -895,7 +895,7 @@ terminal's shell with `systemd-run --user --scope ... bash`, after
 checking that `systemd-run --version` works; without help, every new
 window had no shell.
 
-So `compart-enter` puts compart's own `systemd-run` (`lib/shims/`)
+So `compart-enter` puts Compart's own `systemd-run` (`lib/shims/`)
 first in every compartment's `PATH` (after `lib/clipboard`, with a
 display). It runs the command in the compartment:
 
@@ -1087,7 +1087,7 @@ it is (it's compressed, and `compart logs --dir` reads it), or the
 output of `extract` (plain text, for any tool). Either way, it's only
 as safe from tampering as the machine you copy it to, and only covers
 what had been copied when you did. These hold whatever you showed the
-agent, so think before you put them anywhere shared. Without compart,
+agent, so think before you put them anywhere shared. Without Compart,
 the copies are still readable: `gzip -dc` for `.gz`, and for goose's
 chains, `zstd -d --patch-from=PREVIOUS FILE` from a keyframe on.
 
@@ -1138,7 +1138,7 @@ them again.
 
 The sections below say how each one is set up.
 
-### compart
+### `compart`
 
 `compart sh COMMAND...` runs COMMAND the same way, but with no
 harness: under `compart-sh` (nono's own `linux-host-compat`, plus the
@@ -1170,12 +1170,12 @@ at or above `~`, or one that holds another workspace's dossier.
 
 Then it checks the workspace's git settings (see "Git runs commands
 from local files"), takes a snapshot (see "Snapshots"), and runs the
-harness's file (your site's, else compart's own; see
+harness's file (your site's, else Compart's own; see
 `harnesses/README.md`), which sets up what that harness alone needs and
 gives its nono profile, options, and command. `compart` then builds the
 harness's `nono run` command, adding:
 
-- `--extends compart` always (compart's shared profile; see "nono:
+- `--extends compart` always (Compart's shared profile; see "nono:
   what the agent may touch"), and `--extends compart-loopback` always
   (port 0 and the ephemeral range; see "Ports").
 - `--extends NAME` for each profile the policy's `extends` lists
@@ -1429,7 +1429,7 @@ specially, and check the grants that result.
 nono's job is to limit what the agent can touch, from policy written as
 data. It runs inside bwrap and sandboxes the harness with Land&#108;ock and
 seccomp, using its shared `compart` profile (`compart/profiles/compart.json`),
-which compart adds to every launch, plus the harness's pack and small
+which Compart adds to every launch, plus the harness's pack and small
 profile (e.g., `compart-claude`).
 
 The shared profile lets agents read what's installed and where it comes
@@ -1500,7 +1500,7 @@ Network:
   workspace's policy files, as they start), git's risky settings and
   hooks, and more.
 - `harnesses/`: one file per harness (see `harnesses/README.md`).
-- `profiles/`: compart's nono profiles (see `profiles/README.md`).
+- `profiles/`: Compart's nono profiles (see `profiles/README.md`).
 - `install.sh` and `uninstall.sh`: see the README's "Install".
 
 ## Why nono doesn't make the namespace

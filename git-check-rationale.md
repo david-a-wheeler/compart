@@ -1,4 +1,4 @@
-# What compart-git-check asks about, and why
+# What `compart-git-check` asks about, and why
 
 `compart-git-check` notices every change to the settings a
 workspace's git repositories give git, but it shows you, and asks you

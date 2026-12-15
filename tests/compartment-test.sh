@@ -218,12 +218,12 @@ done
 r=$(run_in "$a" "v=hidden; p=exposed;
   [ -d $ad/inbox ] && [ -d $ad/outbox ] && [ -d $ad/logs ] && [ -d $ad/policy ] && v=visible;
   [ ! -e $ad/state ] && [ ! -e $ad/git ] && [ ! -e $ad/snapshots ] && p=private;
-  echo $v $p; true")
+  echo \$v \$p; true")
 check "a compartment sees its dossier's inbox, outbox, logs, and policy, but not state, git, or snapshots" "$r" "visible private"
 r=$(run_in "$a" "v=unreadable; n=refused;
   [ -r $ad/policy/approvals ] && v=readable;
   { touch $ad/policy/.probe 2>/dev/null && rm -f $ad/policy/.probe && n=wrote; } 2>/dev/null;
-  echo $v $n; true")
+  echo \$v \$n; true")
 check "a compartment reads its policy but can't change it" "$r" "readable refused"
 # nono, run as compart runs it, logs to the dossier (not to stderr,
 # over a harness's display).

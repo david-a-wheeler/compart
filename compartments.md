@@ -506,7 +506,7 @@ compart policy add forward-ports 5432       # add a port to a port list
 compart policy add env PGHOST=127.0.0.1     # set a variable (replaces its old value)
 compart policy remove env PGHOST            # remove a port, or a variable by name
 compart policy set approvals none           # "YOLO" here; "ask" undoes it
-compart policy set clipboard-out no         # programs here can't set your clipboard
+compart policy set clipboard-out no         # programs in the compartment can't set your clipboard
 compart policy remove extends compart-read-most-sites # only the allowlist; "add" undoes it
 compart policy help                         # explain these
 ```

@@ -118,7 +118,7 @@ def paste(args):
     if reply[:1] != b"y":
         # Refused: say so, but succeed with nothing, so the program
         # doesn't try another way (e.g., through weston).
-        print("wl-paste (compart): this workspace's policy (clipboard-in) doesn't let programs here read your clipboard.", file=sys.stderr)
+        print("wl-paste (compart): this workspace's policy (clipboard-in) doesn't let programs in this compartment read your clipboard.", file=sys.stderr)
         return
     data = reply[1:]
     if a.list_types:

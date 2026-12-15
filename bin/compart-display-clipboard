@@ -22,7 +22,7 @@ desktop() {
 case "${1:-}" in
   out)
     if ! allowed clipboard-out; then
-      echo "this workspace's policy (clipboard-out) doesn't let programs here set your clipboard."
+      echo "this workspace's policy (clipboard-out) doesn't let programs in this compartment set your clipboard."
       exit 0
     fi
     f=/tmp/clipboard

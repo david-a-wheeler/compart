@@ -430,8 +430,8 @@ and clipboard-in, which apply at once.
                   "none" turns off each harness's approval prompts
                   ("YOLO")
   set clipboard-out|clipboard-in yes|no
-                  whether programs here may set (out) or read (in) your
-                  desktop's clipboard
+                  whether programs in the compartment may set (out) or
+                  read (in) your desktop's clipboard
   set transcript-days DAYS
                   keep copies of agents' transcripts DAYS days after
                   they last grew; 0 keeps none
@@ -521,8 +521,8 @@ policy_cmd() {
   read_policy "$pc_new" || die "not changing $2 (see above)."
   mv "$pc_file" "$pc_dir/$2"
   case "$1 $2 $3" in
-    "set approvals none") say "approvals is now none: from the next launch, agents here act without asking you." ;;
-    "set clipboard-in yes") say "clipboard-in is now yes: programs here now get everything you copy anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
+    "set approvals none") say "approvals is now none: from the next launch, agents in the compartment act without asking you." ;;
+    "set clipboard-in yes") say "clipboard-in is now yes: programs in the compartment now get everything you copy to the clipboard anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
     "set clipboard-"*) say "$2 is now $3, for running sessions too." ;;
     "set transcript-days 0") say "transcript-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;

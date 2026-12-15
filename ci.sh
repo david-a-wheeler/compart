@@ -1155,6 +1155,18 @@ if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-pr
     printf '%s' "$shown" | jq -e '.linux.af_unix_mediation != "off"' > /dev/null ||
       failed "nono profile $prof sets af_unix_mediation to \"off\", which would override compart's at launch"
   done
+  # And compart's profile really brings mediation to the profiles that
+  # set none of their own: a connect to nono's state, which no profile
+  # can grant, is unmediated without compart's profile and denied with
+  # it. (compart-sh mediates on its own, so it's not one of these.)
+  for prof in compart-claude nolabs-ai/pi nolabs-ai/goose; do
+    nono profile show "$prof" > /dev/null 2>&1 || continue
+    without="$(nono why --profile "$prof" --unix-socket "$HOME/.local/state/nono/mediation-probe.sock" --socket-op connect 2>&1 | head -1)"
+    [ "$without" = UNMEDIATED ] ||
+      failed "nono profile $prof mediates sockets without compart's profile; this check assumes it doesn't"
+    with="$(nono why --extends compart --profile "$prof" --unix-socket "$HOME/.local/state/nono/mediation-probe.sock" --socket-op connect 2>&1 | head -1)"
+    [ "$with" = DENIED ] || failed "compart's profile doesn't mediate $prof's socket connects (got $with)"
+  done
 fi
 
 step "tests/report.sh (how test scripts end)"

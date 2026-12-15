@@ -213,13 +213,17 @@ for prof in $profiles; do
 done
 # The dossier's inbox, outbox, logs, and policy are visible (the policy
 # read-only, so agents can see what they may do), and its state, git,
-# and snapshots are not. Each part echoes, so a failure reports instead
-# of ending the script (sh -c's status is the last command's).
-r=$(run_in "$a" "[ -d $ad/inbox ] && [ -d $ad/outbox ] && [ -d $ad/logs ] && [ -d $ad/policy ] && echo visible || echo hidden;
-  [ ! -e $ad/state ] && [ ! -e $ad/git ] && [ ! -e $ad/snapshots ] && echo private || echo exposed; true")
+# and snapshots are not. One line of results, so a failure reports
+# instead of ending the script (sh -c's status is the last command's).
+r=$(run_in "$a" "v=hidden; p=exposed;
+  [ -d $ad/inbox ] && [ -d $ad/outbox ] && [ -d $ad/logs ] && [ -d $ad/policy ] && v=visible;
+  [ ! -e $ad/state ] && [ ! -e $ad/git ] && [ ! -e $ad/snapshots ] && p=private;
+  echo $v $p; true")
 check "a compartment sees its dossier's inbox, outbox, logs, and policy, but not state, git, or snapshots" "$r" "visible private"
-r=$(run_in "$a" "[ -r $ad/policy/approvals ] && echo readable || echo unreadable;
-  { touch $ad/policy/.probe 2>/dev/null && rm -f $ad/policy/.probe && echo wrote || echo refused; } 2>/dev/null; true")
+r=$(run_in "$a" "v=unreadable; n=refused;
+  [ -r $ad/policy/approvals ] && v=readable;
+  { touch $ad/policy/.probe 2>/dev/null && rm -f $ad/policy/.probe && n=wrote; } 2>/dev/null;
+  echo $v $n; true")
 check "a compartment reads its policy but can't change it" "$r" "readable refused"
 # nono, run as compart runs it, logs to the dossier (not to stderr,
 # over a harness's display).
@@ -238,20 +242,6 @@ conn="python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).connect(s
 r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$conn $sock 2>/dev/null && echo connected || echo refused\"")
 kill "$listener" 2> /dev/null; rm -f "$sock"
 check "nono refuses a socket outside the compartment" "$r" refused
-# compart adds its own profile to every launch (--extends compart),
-# which brings Unix-socket mediation to a pack's profile, which sets
-# none of its own. This socket is in the workspace, so it's reachable:
-# with mediation nono refuses the connect, and without it the connect
-# succeeds, so the refusal proves mediation and not a missing path.
-msock="$a/,compartment-test-$$-mediated.sock"
-python3 -I -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(60)' "$msock" > /dev/null 2>&1 &
-mlistener=$!
-sleep 1
-r_med=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --extends compart --allow-cwd -- sh -c \"$conn $msock 2>/dev/null && echo connected || echo refused\"")
-r_plain=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd -- sh -c \"$conn $msock 2>/dev/null && echo connected || echo refused\"")
-kill "$mlistener" 2> /dev/null; rm -f "$msock"
-check "compart's --extends brings socket mediation to a pack's profile" "$r_med" refused
-check "without it, the same connect succeeds (so the check works)" "$r_plain" connected
 bind="python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'"
 r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$bind $a/,s && echo bound\""; rm -f "$a/,s")
 check "nono lets an agent make a socket in its workspace" "$r" bound
@@ -288,16 +278,18 @@ r=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd -- sh -c 'ls $ad
 check "an agent can't read its workspace's dossier" "$r" refused
 
 # run_agent DIR COMMAND [PORT]: run a shell command as an agent, with
-# the options compart adds (inbox and outbox), plus an exposed PORT.
+# the options compart adds (its own profiles, the workspace's inbox and
+# outbox), plus an exposed PORT. It doesn't add the workspace's
+# policy/extends; a check that needs one names it.
 # COMMAND mustn't contain single quotes. Our workspaces' names start with
 # a comma, so this catches a grant that nono splits at commas (as it
 # does --allow's; see compart).
 run_agent() {
   ra_d="$("$repo/bin/compart-workspace" dossier "$1")"
   if [ -n "${3:-}" ]; then
-    run_in "$1" "nono run -s --profile nolabs-ai/pi --allow-cwd --read $ra_d/inbox --read $ra_d/outbox --write $ra_d/outbox --open-port $3 -- sh -c '$2'" --expose-port "$3"
+    run_in "$1" "nono run -s --profile nolabs-ai/pi --extends compart --extends compart-loopback --allow-cwd --read $ra_d/inbox --read $ra_d/outbox --write $ra_d/outbox --open-port $3 -- sh -c '$2'" --expose-port "$3"
   else
-    run_in "$1" "nono run -s --profile nolabs-ai/pi --allow-cwd --read $ra_d/inbox --read $ra_d/outbox --write $ra_d/outbox -- sh -c '$2'"
+    run_in "$1" "nono run -s --profile nolabs-ai/pi --extends compart --extends compart-loopback --allow-cwd --read $ra_d/inbox --read $ra_d/outbox --write $ra_d/outbox -- sh -c '$2'"
   fi
 }
 echo hi > "$ad/inbox/given"
@@ -315,8 +307,11 @@ cp "$repo/tests/net-probe.py" "$a/,net-probe.py"
 cp "$repo/tests/net-probe.py" "$b/,net-probe.py"
 r=$(run_agent "$a" "python3 ,net-probe.py connect22")
 check "an agent can't reach the VM's loopback services" "$r" refused
+# Random loopback ports work (compart-loopback, which compart adds to
+# every launch, so the kernel's own port choice does); the VM's own
+# loopback services stay hidden, which the connect22 check above tests.
 r=$(run_agent "$a" "python3 ,net-probe.py loopback")
-check "an agent can't use loopback ports not in local-ports" "$r" refused
+check "an agent can use random loopback ports (compart-loopback)" "$r" ok
 
 # The compartment's own network namespace (pasta).
 r=$(run_in "$a" "id -u")
@@ -440,7 +435,8 @@ r=$(cat "$scratch/abs")
 check "an agent can't bind an abstract socket" "$r" refused
 rm -f "$scratch/abs"
 
-# Socket mediation, as each harness's merged profile really has it.
+# Socket mediation, as each harness's launch really has it (compart's
+# profiles and the workspace's inbox/outbox, as run_agent adds them).
 # Python's multiprocessing makes its sockets in TMPDIR, which nono
 # allows, so it still works.
 r=$(run_agent "$a" "python3 -I -c \"import multiprocessing as m; print(m.Pool(2).map(abs, [-1, -2]))\" 2>&1 | tail -n 1")
@@ -493,7 +489,9 @@ check "a compartment can't see another's processes" "$r" 0
 wait "$sleeper" || :
 # The sweeps: everything a compartment can reach or write, checked
 # against what it should, with each compartment started as compart
-# starts it for that profile (--nono-profile). Each has a positive control, so a sweep that
+# starts it for that profile: the profile (--nono-profile, which
+# compart-enter shows the view of), plus the profiles compart adds to
+# every launch. Each has a positive control, so a sweep that
 # found nothing (e.g., a broken pattern) can't pass.
 echo "Sweeping the VM's sockets and each profile's grants (this takes a moment)..."
 for d in "$a" "$b"; do
@@ -511,7 +509,7 @@ check "the sweep listed the VM's sockets" "$r" some
 # Shared on purpose, as compartment-paths says.
 shared=$(awk -v home="$HOME" '$1 == "shared" { sub("^~", home, $2); print $2 }' "$repo/lib/compartment-paths" | tr '\n' ' ')
 for prof in $profiles; do
-  r=$(run_in "$a" "nono run -s --profile $prof --allow-cwd -- python3 ,compartment-sweep.py sockets ,sockets.list $spd" --nono-profile "$prof")
+  r=$(run_in "$a" "nono run -s --profile $prof --extends compart --extends compart-loopback --allow-cwd -- python3 ,compartment-sweep.py sockets ,sockets.list $spd" --nono-profile "$prof")
   check "$prof: no socket on the VM is reachable, but those allowed" "$(printf '%s\n' "$r" | grep '^CONNECTS' || :)" ""
   if [ -S "$spd" ]; then
     check "$prof: the socket sweep reaches speech-dispatcher (so it works)" "$(printf '%s\n' "$r" | grep -c '^allowed' || :)" 1
@@ -521,7 +519,7 @@ for prof in $profiles; do
   # VM nor another compartment may see one, but its outbox's.
   mark=",compartment-sweep-$$"
   grants="--allow-cwd --read $ad/inbox --read $ad/outbox --write $ad/outbox"
-  r=$(run_in "$a" "nono run -s --profile $prof $grants -- python3 ,compartment-sweep.py plant $mark $a $shared" --nono-profile "$prof")
+  r=$(run_in "$a" "nono run -s --profile $prof --extends compart --extends compart-loopback $grants -- python3 ,compartment-sweep.py plant $mark $a $shared" --nono-profile "$prof")
     # The list stays outside every compartment, where we read it to
   # remove the markers; B gets a copy to check against.
   printf '%s\n' "$r" | sed -n 's/^planted //p' > "$scratch/planted.list"
@@ -538,7 +536,7 @@ for prof in $profiles; do
   done < "$scratch/planted.list"
   check "$prof: nothing else it wrote shows outside its compartment" "$leaked" ""
   b_grants="--allow-cwd --read $bd/inbox --read $bd/outbox --write $bd/outbox"
-  r=$(run_in "$b" "nono run -s --profile $prof $b_grants -- python3 ,compartment-sweep.py seen ,planted.list" --nono-profile "$prof")
+  r=$(run_in "$b" "nono run -s --profile $prof --extends compart --extends compart-loopback $b_grants -- python3 ,compartment-sweep.py seen ,planted.list" --nono-profile "$prof")
   check "$prof: another compartment sees nothing it wrote" "$r" ""
   # The markers outside are only the outbox's (and any leaks).
   while IFS= read -r f; do rm -f "$f"; done < "$scratch/planted.list"

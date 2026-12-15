@@ -1,7 +1,7 @@
 # Compart
 
 Compart runs an AI agent harness (e.g., Claude Code, pi, and goose),
-or any command, as a *compartment* (set of processes) that is constrained
+or any other command, as a *compartment* (set of processes) that is constrained
 within its *workspace* (the directory you start it in and its descendents).
 This lets you securely run agents or other commands on a project.
 
@@ -14,6 +14,8 @@ compartments aren't containers; they *share* the readable public files
 such as installed programs, and specially constrain their network access.
 This makes compartments less heavyweight than containers; once you install
 or update a program in a shared location, all the compartments can use it.
+You *can* use Compart to constrain a general AI personal assistant,
+but it's not currently focused on that use.
 
 For example:
 
@@ -26,19 +28,22 @@ compart sh make test  # Run `make test` (or any code an agent wrote)
 compart check         # before you run git after a session you didn't watch
 ```
 
+It builds on a variety of tools, including `nono`.
+
 ## What an agent can and can't do
 
-An agent in a compartment can read and write its workspace, read
+An agent in a compartment can read and write its workspace, read/run
 public programs and public data (e.g., your installed tools and their
 documentation), and reach the web as the network policy allows. By
 default, the network policy allows GET and HEAD requests to nearly any site
 (it refuses a set of known exfiltration sinks), plus access to its
 model provider. It *cannot* read or write another compartment's
-files or state, providing isolation between compartments.
-A compartment cannot reach the machine's local services, see your other
-processes or terminals, or get your SSH agent or tokens. File
-`compartments.md` says exactly what it can and can't do. File
-`ASSURANCE_CASE.md` argues why it holds, against what threats.
+files or state; this provides isolation between compartments.
+A compartment *cannot* reach the machine's local services, see your other
+processes or terminals, or get your SSH agent or tokens, unless you
+specially allow that. File `compartments.md` says exactly what it can
+and can't do. File `ASSURANCE_CASE.md` argues why it holds, against
+what threats.
 
 Compart includes mechanisms to try to make programs "just work". For
 example, each compartment has its own isolated `/tmp` directory. When GUI
@@ -50,7 +55,7 @@ into a clipboard is *never* directly shared to the compartment;
 a human action is required in that case.
 
 Unlike typical agent setups, Compart copies AI logs out of the
-workspace, where no agent can change them; once written, they're
+workspace, where no agent can change them. Once written, logs are
 *immutable*, compressed, and kept for a period of time (by default
 30 days). The logs are per workspace, so you don't mix up different
 workspaces' activities.
@@ -60,10 +65,12 @@ its workspace to create *proposed* results, and that you'd then gate
 the *release* of those results to the outside world. Compart backs
 this up at the network layer: agents can read the web (GET and HEAD)
 but not publish to it, and git can't push. They can still send data
-in a URL's query string, so the gate stays yours.
+in a URL's query string, so the gate stays yours. You would then run
+commands *outside* the compartment to release materials outside the
+workspace (e.g., by running `git push`) when you're ready.
 
-We recommend that you run this within a virtual machine (VM), which
-provides an additional security boundary.
+We strongly recommend that you run Compart within a virtual machine (VM),
+which provides an additional security boundary.
 
 ## How it works
 
@@ -176,12 +183,12 @@ changes:
   would run), so `tests/compartment-test.sh` is the only test of that;
   `tests/agent-network-test.sh` checks the network policy.
 
-## Naming
+## Naming conventions
 
-We write the project's name Compart, capitalized, in prose, and the
-command `compart`, in code font, as with Docker the product and
-`docker` the command. Names you literally type keep their lowercase
+We write the project's name Compart (capitalized in prose) and the
+command `compart` (in code font), as with Docker the product and
+`docker` the command. Names you *type* keep their lowercase
 code font: compound commands like `compart-enter` and
 `compart-workspace`, and nono profiles like `compart` and
-`compart-sh`. The sandbox each agent runs in is a *compartment*, a
-common noun, always lowercase.
+`compart-sh`. The sandbox each agent runs in is a *compartment*,
+a common noun, always lowercase.

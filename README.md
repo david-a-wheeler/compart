@@ -49,7 +49,7 @@ may go in or out, depending on that compartment's policy. Data marked "secret"
 into a clipboard is *never* directly shared to the compartment;
 a human action is required in that case.
 
-Unlike typical agent setups, compart copies AI logs out of the
+Unlike typical agent setups, Compart copies AI logs out of the
 workspace, where no agent can change them; once written, they're
 *immutable*, compressed, and kept for a period of time (by default
 30 days). The logs are per workspace, so you don't mix up different
@@ -85,7 +85,7 @@ doing them itself:
   did, said, and thought), the harness's private state, snapshots of
   its files, and an inbox and outbox for passing files to and from the
   agent.
-- Since an agent can write its workspace's local `.git`, compart makes
+- Since an agent can write its workspace's local `.git`, Compart makes
   git ignore the riskiest settings a repository can plant, and asks
   you about any risky change before and after each session.
 
@@ -134,7 +134,7 @@ f=~/.config/environment.d/50-compart-git-safety.conf
 [ ! -r "$f" ] || { set -a; . "$f"; set +a; }
 ```
 
-Install changes more than compart's own files, because compart protects
+Install changes more than Compart's own files, because Compart protects
 you only if some settings apply everywhere, not just in compartments.
 Read `compartments.md`, "What install changes", before you install.
 
@@ -144,11 +144,11 @@ dossiers) and says where it is.
 ## Your own additions
 
 Put your site's own files in `/usr/local/etc/compart`
-(`COMPART_SITE_DIR`, owned by root), and none of compart's code
+(`COMPART_SITE_DIR`, owned by root), and none of Compart's code
 changes:
 
 - `harnesses/NAME`: a harness of your own, or one that replaces
-  compart's (e.g., pi against your own model server). See
+  Compart's (e.g., pi against your own model server). See
   `harnesses/README.md`.
 - `env.sh`: run before every session, to set or remove environment
   variables (e.g., remove your own secrets' variables).
@@ -161,14 +161,14 @@ changes:
   how it's built, what's in the repository, and what install changes.
 - `design.md`: the design decisions, and why (read it before you
   change one).
-- `ASSURANCE_CASE.md`: why compart meets its security requirements,
+- `ASSURANCE_CASE.md`: why Compart meets its security requirements,
   including its threat model and trust boundaries.
 - `git-check-rationale.md`: why the git check asks about some changes
   and not others.
 - `other-sandboxes.md`: other AI agent sandboxes, compared.
 - `history/`: the design notes these came from, as written.
 - `SECURITY.md`: how to report a vulnerability, privately.
-- `AGENTS.md`: notes for AI coding agents working on compart.
+- `AGENTS.md`: notes for AI coding agents working on Compart.
 - `ci.sh` and `tests/`: the checks to run after every change. GitHub's
   CI runs `ci.sh` too (`.github/workflows/ci.yml`), but its runners
   lack nono, so there it skips the checks of your installed profiles.

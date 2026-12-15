@@ -64,13 +64,15 @@ for f in $SCRIPTS; do
 done
 
 step "python"
-for f in lib/new-session-keyring bin/compart-display-watch lib/clipboard/clipboard.py lib/snapshot-feed.py lib/transcript-copy.py lib/log-read.py tests/compartment-sweep.py tests/net-probe.py; do
+for f in lib/new-session-keyring bin/compart-display-watch lib/clipboard/clipboard.py lib/snapshot-feed.py lib/transcript-copy.py lib/log-read.py tests/compartment-sweep.py tests/net-probe.py tests/display-watch-test.py; do
   python3 -m py_compile "$f" || failed "$f (py_compile)"
 done
 # new-session-keyring runs its command, and passes on its exit status.
 status=0
 lib/new-session-keyring sh -c 'exit 5' || status=$?
 [ "$status" = 5 ] || failed "new-session-keyring's exit status ($status)"
+# compart-display-watch notices each change to a clipboard.
+python3 -I tests/display-watch-test.py || failed "tests/display-watch-test.py"
 
 step "nono's shared profile (profiles/default.json)"
 # Every network entry is a host, or a host with endpoint rules that each
@@ -975,12 +977,15 @@ step "clipboard (lib/clipboard and compart-display-clipboard)"
 # compart-display does, but with no sandbox, the policy in $cpol, and a
 # stand-in xclip: it saves what it's given, or prints "from desktop",
 # and its types, which mark it as a password manager's secret while
-# $wst/secret exists.
+# $wst/secret exists. While $wst/hang exists, it never answers.
 cdir="$dr/clip"
 cpol="$wst/clip-policy"
 mkdir -p "$cdir" "$cpol" "$wst/clip-bin"
 cat > "$wst/clip-bin/xclip" << EOF
 #!/bin/sh
+case " \$* " in
+  *" -o "*) [ ! -e "$wst/hang" ] || exec sleep 30 ;;
+esac
 case " \$* " in
   *" TARGETS "*) [ ! -e "$wst/secret" ] || echo x-kde-passwordManagerHint; echo UTF8_STRING ;;
   *" -o "*) printf "from desktop" ;;
@@ -1000,13 +1005,21 @@ env PATH="$wst/clip-bin:$PATH" TMPDIR="$wst" DESKTOP_DISPLAY=:0 WESTON_DISPLAY=:
   sh "$SCRIPT_DIR/bin/compart-display-copy" paste-in &&
   [ "$(cat "$wst/copied")" = "from desktop" ] || failed "compart-display-copy paste-in, a secret"
 rm -f "$wst/secret"
+# A clipboard that never answers: we give up, saying so.
+: > "$wst/hang"
+rm -f "$wst/copied"
+out="$(env PATH="$wst/clip-bin:$PATH" TMPDIR="$wst" DESKTOP_DISPLAY=:0 WESTON_DISPLAY=:1 CLIPBOARD_WAIT=1 \
+  sh "$SCRIPT_DIR/bin/compart-display-copy" paste-in 2>&1)" && failed "compart-display-copy paste-in, no answer"
+case "$out" in *"didn't answer"*) ;; *) failed "compart-display-copy paste-in, no answer, said: $out" ;; esac
+[ ! -e "$wst/copied" ] || failed "compart-display-copy paste-in, no answer, copied"
+rm -f "$wst/hang"
 if ! command -v systemd-socket-activate > /dev/null || [ "${#cdir}" -gt 90 ]; then
   echo "SKIPPED: the clipboard (no systemd-socket-activate, or $cdir is too long for a socket)."
 else
   cpids=""
   for p in out in; do
     systemd-socket-activate --accept --inetd --listen="$cdir/clipboard-$p" \
-      env PATH="$wst/clip-bin:$PATH" CLIPBOARD_POLICY="$cpol" DESKTOP_DISPLAY=:0 \
+      env PATH="$wst/clip-bin:$PATH" CLIPBOARD_POLICY="$cpol" DESKTOP_DISPLAY=:0 TMPDIR="$wst" CLIPBOARD_WAIT=1 \
       sh "$SCRIPT_DIR/bin/compart-display-clipboard" "$p" 2> /dev/null &
     cpids="$cpids $!"
   done
@@ -1032,6 +1045,13 @@ else
   : > "$wst/secret"
   out="$(paste 2> /dev/null)" && [ -z "$out" ] || failed "wl-paste: a password manager's secret, but not quietly empty ($out)"
   rm -f "$wst/secret"
+  # A clipboard that never answers: the handler gives up after
+  # CLIPBOARD_WAIT, well before wl-paste's own 10 seconds.
+  : > "$wst/hang"
+  start="$(date +%s)"
+  out="$(paste 2> /dev/null)" && [ -z "$out" ] || failed "wl-paste: no answer, but not quietly empty ($out)"
+  [ "$(($(date +%s) - start))" -lt 5 ] || failed "wl-paste: no answer, and the handler didn't give up"
+  rm -f "$wst/hang"
   # Refused: wl-copy fails, saying why; wl-paste succeeds with nothing.
   # Each request reads the policy, so a change applies at once.
   echo no > "$cpol/clipboard-out"

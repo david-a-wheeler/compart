@@ -24,6 +24,9 @@
 # $max bytes, which we skip rather than cut).
 set -u
 max=1048576
+# How many seconds to wait for a clipboard's owner to answer.
+# CLIPBOARD_WAIT is for tests; compart-display clears the environment.
+wait="${CLIPBOARD_WAIT:-5}"
 # weston's X server has no cookies (compart-display turns off its
 # access control), and your desktop's cookies are none of its business,
 # so each side gets its own: none for weston's, your file for yours.
@@ -34,6 +37,25 @@ desktop() {
   XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}" xclip -display "$DESKTOP_DISPLAY" \
     -selection clipboard -t UTF8_STRING "$@"
 }
+# grab weston|desktop TYPE FILE: put that clipboard's TYPE (e.g.,
+# UTF8_STRING, its text), up to $max + 1 bytes, in FILE. xclip -o waits
+# for the clipboard's owner to answer, which a stuck program never does,
+# so we give up after $wait seconds. Returns xclip's status (124 if it
+# gave up), so it fails if it couldn't read it all, including when
+# there's more than $max bytes.
+grab() {
+  if [ "$1" = weston ]; then
+    set -- "$WESTON_DISPLAY" /dev/null "$2" "$3"
+  else
+    set -- "$DESKTOP_DISPLAY" "${DESKTOP_XAUTHORITY:-/dev/null}" "$2" "$3"
+  fi
+  # The pipe's status is head's, so xclip's goes in a file.
+  {
+    XAUTHORITY="$2" timeout "$wait" xclip -display "$1" -selection clipboard -t "$3" -o 2> /dev/null
+    echo "$?" > "$4.status"
+  } | head -c "$((max + 1))" > "$4"
+  return "$(cat "$4.status")"
+}
 # allowed FILE: the policy's FILE's one line that counts is "yes".
 allowed() {
   [ "$(grep -v -e '^#' -e '^$' "/run/policy/$1" 2> /dev/null)" = yes ]
@@ -41,16 +63,24 @@ allowed() {
 # secret: whether your clipboard's text is a password manager's secret,
 # which it marks (as KeePassXC does) with this type.
 secret() {
-  XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}" xclip -display "$DESKTOP_DISPLAY" \
-    -selection clipboard -t TARGETS -o 2> /dev/null | grep -qx x-kde-passwordManagerHint
+  grab desktop TARGETS "$f.types" && grep -qx x-kde-passwordManagerHint "$f.types"
 }
 # fetch FILE: put your clipboard's text in FILE. Fails, saying why, if
-# there's none, or too much.
+# there's none, too much, or its owner doesn't answer.
 fetch() {
-  desktop -o 2> /dev/null | head -c "$((max + 1))" > "$1"
+  fe_status=0
+  grab desktop UTF8_STRING "$1" || fe_status=$?
   fe_size="$(wc -c < "$1")"
-  [ "$fe_size" -gt 0 ] || { echo "your clipboard has no text to paste." >&2; return 1; }
-  [ "$fe_size" -le "$max" ] || { echo "your clipboard has more than $max bytes, so it wasn't pasted." >&2; return 1; }
+  if [ "$fe_size" -gt "$max" ]; then
+    echo "your clipboard has more than $max bytes, so it wasn't pasted." >&2
+  elif [ "$fe_status" -eq 124 ]; then
+    echo "the program with your clipboard didn't answer within $wait seconds, so nothing was pasted." >&2
+  elif [ "$fe_status" -ne 0 ] || [ "$fe_size" -eq 0 ]; then
+    echo "your clipboard has no text to paste." >&2
+  else
+    return 0
+  fi
+  return 1
 }
 # put FILE: put FILE's text on weston's clipboard, and hold it until the
 # copying takes it over (below), which it does within a second or so.
@@ -114,16 +144,13 @@ while :; do
   else
     sleep 1
   fi
-  weston -o 2> /dev/null | head -c "$((max + 1))" > "$f.new"
-  size="$(wc -c < "$f.new")"
-  if [ "$size" -gt 0 ] && [ "$size" -le "$max" ]; then
+  if grab weston UTF8_STRING "$f.new" && [ -s "$f.new" ]; then
     mv -f "$f.new" "$f"
     # xclip stays in the background, serving the text, until something
     # else takes your desktop's clipboard. We skip text your clipboard
     # already has (e.g., what you just pasted in), so its own copy, which
     # may have formatting, stays.
-    if allowed clipboard-out &&
-      ! desktop -o 2> /dev/null | head -c "$((max + 1))" | cmp -s - "$f"; then
+    if allowed clipboard-out && ! { grab desktop UTF8_STRING "$f.now" && cmp -s "$f.now" "$f"; }; then
       desktop -i < "$f" > /dev/null 2>&1 || :
     fi
   else

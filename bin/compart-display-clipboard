@@ -15,9 +15,21 @@ max=1048576
 allowed() {
   [ "$(grep -v -e '^#' -e '^$' "${CLIPBOARD_POLICY:-/run/policy}/$1" 2> /dev/null)" = yes ]
 }
-desktop() {
-  XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}" xclip -display "$DESKTOP_DISPLAY" \
-    -selection clipboard -t UTF8_STRING "$@"
+# grab TYPE FILE: put your clipboard's TYPE (e.g., UTF8_STRING, its
+# text), up to $max + 1 bytes, in FILE. xclip -o waits for the
+# clipboard's owner to answer, which a stuck program never does, so we
+# give up after $wait seconds. Fails if it couldn't read it all,
+# including when there's more than $max bytes. (compart-display-copy
+# has the same.)
+wait="${CLIPBOARD_WAIT:-5}"
+grab() {
+  # The pipe's status is head's, so xclip's goes in a file.
+  {
+    XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}" timeout "$wait" xclip -display "$DESKTOP_DISPLAY" \
+      -selection clipboard -t "$1" -o 2> /dev/null
+    echo "$?" > "$2.status"
+  } | head -c "$((max + 1))" > "$2"
+  return "$(cat "$2.status")"
 }
 case "${1:-}" in
   out)
@@ -25,7 +37,7 @@ case "${1:-}" in
       echo "this workspace's policy (clipboard-out) doesn't let programs in this compartment set your clipboard."
       exit 0
     fi
-    f=/tmp/clipboard
+    f="${TMPDIR:-/tmp}/clipboard-out"
     if ! timeout 10 head -c "$((max + 1))" > "$f"; then
       echo "it took too long to send, so it wasn't copied."
       exit 0
@@ -46,13 +58,19 @@ case "${1:-}" in
     ;;
   in)
     if ! allowed clipboard-in ||
-      XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}" xclip -display "$DESKTOP_DISPLAY" \
-        -selection clipboard -t TARGETS -o 2> /dev/null | grep -qx x-kde-passwordManagerHint; then
+      { grab TARGETS "${TMPDIR:-/tmp}/types" && grep -qx x-kde-passwordManagerHint "${TMPDIR:-/tmp}/types"; }; then
       printf n
       exit 0
     fi
+    # Read it all before replying, so a clipboard that doesn't answer in
+    # time pastes nothing, not part of its text. We cut text over $max
+    # bytes to $max.
+    f="${TMPDIR:-/tmp}/clipboard-in"
+    if ! grab UTF8_STRING "$f" && [ "$(wc -c < "$f")" -le "$max" ]; then
+      : > "$f"
+    fi
     printf y
-    desktop -o 2> /dev/null | head -c "$max"
+    head -c "$max" "$f"
     ;;
   *)
     echo "Usage: compart-display-clipboard out|in" >&2

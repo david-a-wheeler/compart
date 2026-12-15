@@ -41,7 +41,7 @@ harness, e.g., Claude Code, and everything it runs):
   services, except the ports you or its harness forward to it, and
   reaches other machines only through nono's proxy, as the network
   policy allows: with `compart-read-most-sites` in the workspace's
-  `extends` policy, GET and HEAD to any site; without it, a narrow
+  `extends` policy, GET and HEAD to nearly any site; without it, a narrow
   allowlist; plus whatever other profiles `extends` lists; and either
   way, its model provider and the few writes the policy names
   (`profiles/README.md`).

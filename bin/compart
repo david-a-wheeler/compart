@@ -443,7 +443,8 @@ and clipboard-in, which apply at once.
                   agents get what any local client of it gets)
   env             NAME=VALUE, a variable in agents' environment
   extends         a nono profile agents get besides their harness's
-                  (e.g., compart-read-most-sites, GET and HEAD to any site)
+                  (e.g., compart-read-most-sites, GET and HEAD to nearly
+                  any site)
 
 Edit nono-profile.json (a nono profile adding to the harness's) in
 "$(compart dossier)/policy" yourself. Examples:

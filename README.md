@@ -1,12 +1,11 @@
-# compart
+# Compart
 
-compart runs an AI agent harness (e.g., Claude Code, pi, and goose),
-or any command, so that it is constrained within its *workspace*: the
-directory you start it in, and below. The point is that you can run
-agents on a project without giving them a wider reach than the
-project: an agent works inside its compartment, and what its policy
-doesn't allow stays out of reach (see Limits for the assumptions). It
-runs on Linux. For example:
+Compart runs an AI agent harness (e.g., Claude Code, pi, and goose),
+or any command, as a *compartment* (set of processes) that is constrained
+within its *workspace* (the directory you start it in and its descendents).
+This lets you securely run agents or other commands on a project.
+
+For example:
 
 ```
 cd ~/projects/myproj
@@ -22,8 +21,9 @@ compart check         # before you run git after a session you didn't watch
 An agent in a compartment can read and write its workspace, read
 public programs and public data (e.g., your installed tools and their
 documentation), and reach the web as the network policy allows. By
-default, the network policy allows GET and HEAD to any site, plus
-access to its model provider. It can't read another compartment's
+default, the network policy allows GET and HEAD to nearly any site
+(it refuses a set of known exfiltration sinks), plus access to its
+model provider. It can't read another compartment's
 files or state, reach the machine's local services, see your other
 processes or terminals, or get your SSH agent or tokens. File
 `compartments.md` says exactly what it can and can't do. File

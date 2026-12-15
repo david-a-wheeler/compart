@@ -64,8 +64,9 @@ An agent in a compartment **can**:
   applies everywhere.
 - Reach the web through nono's proxy, as the network policy allows: with
   `compart-read-most-sites` in the workspace's `extends` policy, GET and
-  HEAD to any site plus the harness's own hosts (e.g., Claude's API);
-  narrow, only the narrow allowlist.
+  HEAD to nearly any site (the shared profile refuses a set of known
+  exfiltration sinks; see `profiles/README.md`) plus the harness's own
+  hosts (e.g., Claude's API); narrow, only the narrow allowlist.
 - Reach sites by name: nono's proxy looks them up, through the VM's
   resolver.
 - Run its own servers and tests on its own loopback: on any port the
@@ -562,7 +563,7 @@ exception: they apply at once (see "The clipboard").
 | `clipboard-out` | `yes` or `no` | set your desktop's clipboard, with `yes` (the default; see "The clipboard") |
 | `clipboard-in` | `yes` or `no` | read your desktop's clipboard, with `yes` (the default is `no`; see "The clipboard") |
 | `transcript-days` | a number of days | nothing: it says how long to keep copies of their transcripts (see "Transcripts and logs") |
-| `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to any site) |
+| `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to nearly any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
 In each file but `nono-profile.json`, blank lines and lines starting
@@ -1178,7 +1179,7 @@ harness's `nono run` command, adding:
   what the agent may touch"), and `--extends compart-loopback` always
   (port 0 and the ephemeral range; see "Ports").
 - `--extends NAME` for each profile the policy's `extends` lists
-  (e.g., `compart-read-most-sites`, GET and HEAD to any site), which
+  (e.g., `compart-read-most-sites`, GET and HEAD to nearly any site), which
   `compart-enter` gets too, as `--nono-extends`, to show the
   compartment what it grants.
 - `--log-file` in the dossier's `logs/`, outside every sandbox grant.

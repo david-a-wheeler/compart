@@ -451,7 +451,7 @@ inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" SHELL=/bin/myshell "$cbin/compart" sh 2> /dev/null) |
   grep -q -- '|--|/bin/myshell|$' || failed "compart sh: \$SHELL"
 # policy/extends: a new workspace's lists compart-read-most-sites (GET and HEAD to
-# any site), but not under ~/sensitive; either way, it's the policy's
+# nearly any site), but not under ~/sensitive; either way, it's the policy's
 # to change, and a missing one is made, saying so.
 case "$(cargs "$fh/projects/p1")" in *"|--extends|compart-read-most-sites|"*) ;; *) failed "compart didn't use compart-read-most-sites" ;; esac
 case "$(cargs "$fh/sensitive/s1")" in

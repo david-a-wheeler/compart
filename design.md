@@ -116,7 +116,7 @@ forwards. nono's proxy then limits which hosts it may reach and how.
 
 Each workspace's policy lists, in `extends`, the nono profiles its
 agents get besides their harness's. That's how a workspace gets broad
-web access: `compart-read-most-sites` (GET and HEAD to any site);
+web access: `compart-read-most-sites` (GET and HEAD to nearly any site);
 without it, its agents reach only a narrow allowlist. A new workspace
 lists `compart-read-most-sites`, since most work isn't sensitive and a
 narrow list breaks too much, but under `~/sensitive` it lists nothing.

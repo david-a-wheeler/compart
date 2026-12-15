@@ -175,3 +175,13 @@ changes:
   It never builds a real compartment (it checks what `compart-enter`
   would run), so `tests/compartment-test.sh` is the only test of that;
   `tests/agent-network-test.sh` checks the network policy.
+
+## Naming
+
+We write the project's name Compart, capitalized, in prose, and the
+command `compart`, in code font, as with Docker the product and
+`docker` the command. Names you literally type keep their lowercase
+code font: compound commands like `compart-enter` and
+`compart-workspace`, and nono profiles like `compart` and
+`compart-sh`. The sandbox each agent runs in is a *compartment*, a
+common noun, always lowercase.

@@ -55,23 +55,6 @@ for f in "$src"/profiles/*.json; do
   cp "$f" "$to"
 done
 
-# ===== ONE-TIME MIGRATION: delete once every machine has run this
-# install.sh with profiles/compart.json. Search for "ONE-TIME
-# MIGRATION" to find and remove all of it (the matching block in
-# uninstall.sh goes too). Older compart installed its shared policy as
-# nono's "default" profile, in your slot. If that file is still exactly
-# compart's (the installed copy, not yet replaced, holds it), remove
-# it: the policy is the compart profile now, which compart adds to
-# every launch, so your "default" (if you have one) is yours alone, and
-# nono's built-in one applies where you have none.
-od="$HOME/.config/nono/profiles/default.json"
-if [ -f "$od" ] && [ -f "$dest/profiles/default.json" ] &&
-  cmp -s "$od" "$dest/profiles/default.json"; then
-  rm -f "$od"
-  echo "install.sh: removed $od, compart's old shared policy (it's the compart profile now)." >&2
-fi
-# ===== END ONE-TIME MIGRATION
-
 # compart's files, replaced as a whole, so nothing old lingers.
 new="$dest.new"
 sudo rm -rf "$new"

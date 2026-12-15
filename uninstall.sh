@@ -37,25 +37,6 @@ for f in "$src"/profiles/*.json; do
   fi
 done
 
-# ===== ONE-TIME MIGRATION: delete once every machine has run install.sh
-# with profiles/compart.json. Search for "ONE-TIME MIGRATION" to find
-# and remove all of it (the matching block in install.sh goes too).
-# Older compart installed its shared policy as nono's "default"
-# profile. Remove it here too, if it's still exactly compart's (for an
-# uninstall without an upgrade), and put back your own if install.sh
-# replaced it before that.
-od="$HOME/.config/nono/profiles/default.json"
-if [ -f "$od" ] && [ -f "$dest/profiles/default.json" ] &&
-  cmp -s "$od" "$dest/profiles/default.json"; then
-  rm -f "$od"
-  echo "uninstall.sh: removed $od, compart's old shared policy." >&2
-fi
-if [ ! -e "$od" ] && [ -f "$od.before-compart" ]; then
-  mv "$od.before-compart" "$od"
-  echo "uninstall.sh: put back your $od." >&2
-fi
-# ===== END ONE-TIME MIGRATION
-
 hooks="$(git config --global --get core.hooksPath || :)"
 [ "$hooks" != "$dest/git-hooks" ] || git config --global --unset core.hooksPath
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/50-compart-git-safety.conf"

@@ -522,7 +522,7 @@ policy_cmd() {
   mv "$pc_file" "$pc_dir/$2"
   case "$1 $2 $3" in
     "set approvals none") say "approvals is now none: from the next launch, agents here act without asking you." ;;
-    "set clipboard-in yes") say "clipboard-in is now yes: programs here can now read what you copy, including passwords." ;;
+    "set clipboard-in yes") say "clipboard-in is now yes: programs here now get everything you copy anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
     "set clipboard-"*) say "$2 is now $3, for running sessions too." ;;
     "set transcript-days 0") say "transcript-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;

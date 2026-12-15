@@ -181,7 +181,8 @@ By default, programs in a compartment may set your clipboard
 (`clipboard-out`) but not read it (`clipboard-in`). Setting it lets an
 agent replace what you copied, but without it you can't copy anything
 out, and you'd likely notice a paste that isn't what you copied.
-Reading would show an agent everything you copy, including passwords.
+Reading would show an agent everything you copy, including passwords,
+except what a password manager marks as secret.
 See `compartments.md`, "The clipboard", including why compartments
 never get your desktop's display for it.
 

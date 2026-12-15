@@ -12,7 +12,7 @@
 # (where Claude kept its login before). compartments.md, "Claude's
 # login", says why. The directory must exist before nono starts, or
 # nono drops the grant.
-# shellcheck shell=sh disable=SC2034 # compart uses profile.
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode and yolo before sourcing this file.
 profile=compart-claude
 [ "$harness_mode" = run ] || return 0
 

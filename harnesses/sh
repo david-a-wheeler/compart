@@ -8,7 +8,7 @@
 # so your shell works as usual; no sandbox can write them. So never put
 # secrets in them. nono denies writing ~/.bash_history, so we keep
 # history in memory only.
-# shellcheck shell=sh disable=SC2034 # compart uses profile.
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode before sourcing this file.
 profile=compart-sh
 [ "$harness_mode" = run ] || return 0
 HISTFILE=""

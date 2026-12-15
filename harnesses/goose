@@ -5,7 +5,7 @@
 # GOOSE_MODE) are yours to set; they add to the compartment, but don't
 # replace it. A compartment has no keyring service, so goose keeps any
 # key you give it in its (private) config directory.
-# shellcheck shell=sh disable=SC2034 # compart uses profile.
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode and yolo before sourcing this file.
 profile=nolabs-ai/goose
 [ "$harness_mode" = run ] || return 0
 goose_bin="$(command -v goose)" || die "goose isn't installed."

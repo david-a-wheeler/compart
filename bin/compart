@@ -595,8 +595,11 @@ launch_checks false || exit 1
 "$bin/compart-snapshot" take ||
   die "not starting without a snapshot of the workspace (see above)."
 # Whether policy/approvals says "none": then the harness turns off its
-# own approval prompts, if it has any.
+# own approval prompts, if it has any. The harness files, which
+# bin/compart sources, use yolo; shellcheck can't see across that
+# source (SC1090).
 yolo=false
+# shellcheck disable=SC2034
 [ "$approvals" = ask ] || yolo=true
 # Transcripts (see compartments.md, "Transcripts and logs"): copy
 # what's new since the last session, and delete copies older than
@@ -658,6 +661,9 @@ fi
 # $forward, VM ports to forward into the compartment (see compart-enter).
 forward=""
 profile=""
+# The harness files, sourced below, use harness_mode; shellcheck can't
+# see across that source (SC1090).
+# shellcheck disable=SC2034
 harness_mode=run
 # shellcheck disable=SC1090 # The harness's file, found above.
 . "$hfile"

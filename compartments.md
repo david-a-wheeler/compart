@@ -5,10 +5,43 @@ Every agent you start with `compart` (e.g., `compart claude` or
 project's agent from reading, changing, or reaching what belongs to
 another project's agent, or to the machine itself. This file explains
 what a compartment gives you, how to use it (including each workspace's
-*dossier*), and how it's built. We say "the VM" for the machine
+*dossier*), how it's built, what's in the repository, and what install
+changes on your machine. We say "the VM" for the machine
 compart runs on, since we run it in a virtual machine, which is the
 next boundary (see "What a compartment does not protect against"); see
 `README.md` for how to install it.
+
+## What install changes
+
+compart protects you only if some settings apply everywhere, not just
+in compartments, so install changes more than compart's own files.
+Read this before you install:
+
+- **compart's files**, in `/usr/local/lib/compart`, owned by root,
+  since no agent may change the code that confines it, with its
+  commands linked from `/usr/local/bin`. This part is for every user.
+- **compart's nono profiles**, in `~/.config/nono/profiles`, beside
+  yours. compart's shared profile is named `compart`, not nono's
+  `default`, and compart adds it to every launch it runs, so your own
+  `default` (if you have one) and your direct nono use are untouched
+  (see `profiles/README.md`).
+- **git's global `core.hooksPath`**, pointing at compart's hooks, so a
+  hook an agent plants in a repository's `.git/hooks` can't run when
+  you commit. That also stops every repository's own hooks (e.g.,
+  pre-commit's, husky's, or git-lfs's) until you approve each, by its
+  hash; git tells you how when it skips one. If you already set
+  `core.hooksPath`, install leaves it and warns you, and you don't get
+  this protection.
+- **git's safety settings**, in
+  `~/.config/environment.d/50-compart-git-safety.conf`, for every
+  login: they keep a repository's `.git/config` from naming commands
+  git runs for you (e.g., `core.fsmonitor`). They hold your own
+  settings for those keys as they were when you installed, so re-run
+  install after you change them (e.g., your editor or credential
+  helper).
+
+See "Git runs commands from local files", below, for why git needs
+this.
 
 ## What a compartment can and can't do
 
@@ -1141,8 +1174,9 @@ harness's file (your site's, else compart's own; see
 gives its nono profile, options, and command. `compart` then builds the
 harness's `nono run` command, adding:
 
-- `--extends compart-loopback` always (port 0 and the ephemeral range;
-  see "Ports").
+- `--extends compart` always (compart's shared profile; see "nono:
+  what the agent may touch"), and `--extends compart-loopback` always
+  (port 0 and the ephemeral range; see "Ports").
 - `--extends NAME` for each profile the policy's `extends` lists
   (e.g., `compart-read-most-sites`, GET and HEAD to any site), which
   `compart-enter` gets too, as `--nono-extends`, to show the
@@ -1448,6 +1482,25 @@ Network:
   can't connect to one made outside it. (pasta's network namespace
   separates them too, since abstract sockets belong to a network
   namespace.)
+
+### The files
+
+- `bin/`: the commands. `compart` runs a harness (or a command) in the
+  workspace's compartment; `compart-enter` builds the compartment
+  (pasta and bwrap) and runs nono in it; `compart-workspace` finds the
+  workspace and prepares its dossier; `compart-git-check`,
+  `compart-snapshot`, and `compart-grant-check` are the checks around
+  each session; `compart-transcripts` copies transcripts and logs
+  out, and `compart-logs` shows them; `compart-display` and
+  `compart-display-copy` give a compartment its own display.
+- `lib/`: data and helpers they read: `compart.sh` (what the commands
+  share), `compartment-paths` (what's private to each compartment),
+  `workspace-forbidden` (where no agent may start), `policy/` (each
+  workspace's policy files, as they start), git's risky settings and
+  hooks, and more.
+- `harnesses/`: one file per harness (see `harnesses/README.md`).
+- `profiles/`: compart's nono profiles (see `profiles/README.md`).
+- `install.sh` and `uninstall.sh`: see the README's "Install".
 
 ## Why nono doesn't make the namespace
 

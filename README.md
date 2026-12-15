@@ -1,9 +1,12 @@
 # compart
 
 compart runs an AI agent harness (e.g., Claude Code, pi, and goose),
-or any command, so that it is constrained within its *workspace*
-(the directory you start it in, and below). It disables credentials as well.
-It runs in Linux. For example:
+or any command, so that it is constrained within its *workspace*: the
+directory you start it in, and below. The point is that you can run
+agents on a project without giving them a wider reach than the
+project: an agent works inside its compartment, and what its policy
+doesn't allow stays out of reach (see Limits for the assumptions). It
+runs on Linux. For example:
 
 ```
 cd ~/projects/myproj
@@ -14,29 +17,31 @@ compart sh make test  # Run `make test` (or any code an agent wrote)
 compart check         # before you run git after a session you didn't watch
 ```
 
+## What an agent can and can't do
+
 An agent in a compartment can read and write its workspace, read
 public programs and public data (e.g., your installed tools and their
-documentation), and reach the web as the network policy allows.
-By default, the network policy allows GET and HEAD to any site, plus access
-to its model provider. It can't read another compartment's files or state, reach the
-machine's local services, see your other processes or terminals, or
-get your SSH agent or tokens. File `compartments.md` says exactly what it
-can and can't do. File `ASSURANCE_CASE.md` argues why it holds, against
-what threats.
+documentation), and reach the web as the network policy allows. By
+default, the network policy allows GET and HEAD to any site, plus
+access to its model provider. It can't read another compartment's
+files or state, reach the machine's local services, see your other
+processes or terminals, or get your SSH agent or tokens. File
+`compartments.md` says exactly what it can and can't do. File
+`ASSURANCE_CASE.md` argues why it holds, against what threats.
 
-`compart` includes mechanisms to try to make programs "just work".
-For example, each compartment has its own `/tmp` directory.
-When GUI programs are invoked, a special weston window is created that shows
-the compartment the GUI programs are constrained in.
-Clipboard data may go in or out, depending on that compartment's policy.
+compart includes mechanisms to try to make programs "just work". For
+example, each compartment has its own `/tmp` directory. When GUI
+programs are invoked, a special weston window is created that shows
+the compartment the GUI programs are constrained in. Clipboard data
+may go in or out, depending on that compartment's policy.
 
 We recommend that you run this within a virtual machine (VM), which
 provides an additional boundary.
 
 ## How it works
 
-compart combines tools that already do much of this job, rather than doing
-them itself:
+compart combines tools that already do much of this job, rather than
+doing them itself:
 
 - [nono](https://github.com/always-further/nono) limits what the agent
   may touch: files (Land&#108;ock), system calls (seccomp), and the
@@ -48,13 +53,14 @@ them itself:
 - pasta (from passt) gives each run its own network namespace, so an
   agent can't see or reach the machine's local services.
 - Each workspace has a *dossier*, outside the workspace, that its agent
-  can't change. That includes its policy (e.g., ports it may use), logs (including
-  copies of its harnesses' transcripts: what the agent did, said, and
-  thought), the harness's private state, snapshots of its files, and
-  an inbox and outbox for passing files to and from the agent.
-- Since an agent can write its workspace's local `.git`, compart makes git
-  ignore the riskiest settings a repository can plant, and asks you
-  about any risky change before and after each session.
+  can't change. That includes its policy (e.g., ports it may use),
+  logs (including copies of its harnesses' transcripts: what the agent
+  did, said, and thought), the harness's private state, snapshots of
+  its files, and an inbox and outbox for passing files to and from the
+  agent.
+- Since an agent can write its workspace's local `.git`, compart makes
+  git ignore the riskiest settings a repository can plant, and asks
+  you about any risky change before and after each session.
 
 ## Limits
 
@@ -78,9 +84,8 @@ Linux with nono (0.83 or later), bwrap, pasta, jq, git, python3, and
 flock; weston, xclip, Xwayland, and python3-xlib for GUI programs
 (each compartment gets its own window). On Debian or Ubuntu: `apt
 install bubblewrap passt jq git python3 util-linux weston xwayland xclip
-python3-xlib`, and nono from
-its releases. Ubuntu's AppArmor rules for bwrap and pasta need nothing
-changed.
+python3-xlib`, and nono from its releases. Ubuntu's AppArmor rules for
+bwrap and pasta need nothing changed.
 
 compart relies on details of nono that may change between versions
 (e.g., the output of `nono profile show --format manifest`, and how its
@@ -102,89 +107,44 @@ f=~/.config/environment.d/50-compart-git-safety.conf
 [ ! -r "$f" ] || { set -a; . "$f"; set +a; }
 ```
 
+Install changes more than compart's own files, because compart protects
+you only if some settings apply everywhere, not just in compartments.
+Read `compartments.md`, "What install changes", before you install.
+
 `./uninstall.sh` undoes what install did, but leaves your data (e.g.,
 dossiers) and says where it is.
-
-## What install changes
-
-compart protects you only if some settings apply everywhere, not just
-in compartments, so install changes more than compart's own files.
-Read this before you install:
-
-- **compart's files**, in `/usr/local/lib/compart`, owned by root,
-  since no agent may change the code that confines it, with its
-  commands linked from `/usr/local/bin`. This part is for every user.
-- **compart's nono profiles**, in `~/.config/nono/profiles`, beside
-  yours. compart's shared profile is named `compart`, not nono's
-  `default`, and compart adds it to every launch it runs, so your own
-  `default` (if you have one) and your direct nono use are untouched
-  (see `profiles/README.md`).
-- **git's global `core.hooksPath`**, pointing at compart's hooks, so a
-  hook an agent plants in a repository's `.git/hooks` can't run when
-  you commit. That also stops every repository's own hooks (e.g.,
-  pre-commit's, husky's, or git-lfs's) until you approve each, by its
-  hash; git tells you how when it skips one. If you already set
-  `core.hooksPath`, install leaves it and warns you, and you don't get
-  this protection.
-- **git's safety settings**, in
-  `~/.config/environment.d/50-compart-git-safety.conf`, for every
-  login: they keep a repository's `.git/config` from naming commands
-  git runs for you (e.g., `core.fsmonitor`). They hold your own
-  settings for those keys as they were when you installed, so re-run
-  install after you change them (e.g., your editor or credential
-  helper).
-
-See `compartments.md`, "Git runs commands from local files", for why
-git needs this.
 
 ## Your own additions
 
 Put your site's own files in `/usr/local/etc/compart`
-(`COMPART_SITE_DIR`), owned by root:
+(`COMPART_SITE_DIR`, owned by root), and none of compart's code
+changes:
 
 - `harnesses/NAME`: a harness of your own, or one that replaces
   compart's (e.g., pi against your own model server). See
-  `harnesses/README`.
+  `harnesses/README.md`.
 - `env.sh`: run before every session, to set or remove environment
   variables (e.g., remove your own secrets' variables).
 - `git-hooks/NAME`: a git hook that runs for every repository (e.g., a
   commit message check).
 
-## Files
+## Learn more
 
-- `bin/`: the commands. `compart` runs a harness (or a command) in the
-  workspace's compartment; `compart-enter` builds the compartment
-  (pasta and bwrap) and runs nono in it; `compart-workspace` finds the
-  workspace and prepares its dossier; `compart-git-check`,
-  `compart-snapshot`, and `compart-grant-check` are the checks around
-  each session; `compart-transcripts` copies transcripts and logs
-  out, and `compart-logs` shows them; `compart-display` and `compart-display-copy` give a
-  compartment its own display.
-- `lib/`: data and helpers they read: `compart.sh` (what the commands
-  share), `compartment-paths` (what's private to each compartment),
-  `workspace-forbidden` (where no agent may start), `policy/` (each
-  workspace's policy files, as they start), git's risky settings and
-  hooks, and more.
-- `harnesses/`: one file per harness.
-- `profiles/`: compart's nono profiles. `compart.json` is what every
-  harness shares; `compart-read-most-sites.json` (GET and HEAD to the
-  whole web) is regenerated by `update-read-most-sites-profile.sh`.
-- `install.sh` and `uninstall.sh`: see "Install" above.
+- `compartments.md` (long): what a compartment does, how to use it,
+  how it's built, what's in the repository, and what install changes.
+- `design.md`: the design decisions, and why (read it before you
+  change one).
 - `ASSURANCE_CASE.md`: why compart meets its security requirements,
   including its threat model and trust boundaries.
+- `git-check-rationale.md`: why the git check asks about some changes
+  and not others.
+- `other-sandboxes.md`: other AI agent sandboxes, compared.
+- `history/`: the design notes these came from, as written.
 - `SECURITY.md`: how to report a vulnerability, privately.
 - `AGENTS.md`: notes for AI coding agents working on compart.
-- `ci.sh`: the checks to run after every change. GitHub's CI runs it
-  too (`.github/workflows/ci.yml`), but its runners lack nono, so there
-  it skips the checks of your installed profiles. It never builds a
-  real compartment (it checks what `compart-enter` would run), so
-  `tests/compartment-test.sh` is the only test of that. `tests/` holds the
-  tests you run by hand: `compartment-test.sh` builds real compartments
-  (outside any sandbox), and `agent-network-test.sh` checks the network
-  policy.
-- `compartments.md`: what a compartment does, how to use it, and how
-  it's built. `design.md`: the design decisions, and why (read it
-  before you change one). `git-check-rationale.md`: why the git check
-  asks about some changes and not others. `other-sandboxes.md`: other
-  AI agent sandboxes, compared. `history/`: the design notes these
-  came from, as written.
+- `ci.sh` and `tests/`: the checks to run after every change. GitHub's
+  CI runs `ci.sh` too (`.github/workflows/ci.yml`), but its runners
+  lack nono, so there it skips the checks of your installed profiles.
+  It never builds a real compartment (it checks what `compart-enter`
+  would run), so `tests/compartment-test.sh` is the only test of that;
+  `tests/agent-network-test.sh` checks the network policy.

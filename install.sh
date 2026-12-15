@@ -13,7 +13,7 @@
 # writes git's safety settings
 # (~/.config/environment.d/50-compart-git-safety.conf; see
 # lib/make-git-safety-env), which take effect at your next login.
-# README.md, "What install changes", says why; uninstall.sh undoes it.
+# compartments.md, "What install changes", says why; uninstall.sh undoes it.
 #
 # It needs nono, bwrap (bubblewrap), pasta (passt), jq, git, python3,
 # and flock; and weston and python3-xlib, for GUI programs. It warns

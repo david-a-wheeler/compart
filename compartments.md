@@ -1393,8 +1393,9 @@ specially, and check the grants that result.
 
 nono's job is to limit what the agent can touch, from policy written as
 data. It runs inside bwrap and sandboxes the harness with Land&#108;ock and
-seccomp, using its shared `default` profile (`compart/profiles/default.json`)
-plus the harness's pack and small profile (e.g., `compart-claude`).
+seccomp, using its shared `compart` profile (`compart/profiles/compart.json`),
+which compart adds to every launch, plus the harness's pack and small
+profile (e.g., `compart-claude`).
 
 The shared profile lets agents read what's installed and where it comes
 from (dpkg's and apt's state and settings), so, e.g., `apt-cache policy`

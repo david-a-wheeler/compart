@@ -10,10 +10,11 @@ only public content. On Linux, nono can't deny a file inside a granted
 directory, so a too-broad grant can't be patched later with a deny
 rule. Record here any known exposure we can't avoid.
 
-- `default.json`: what every nono-sandboxed harness should have beyond
-  what its own pack grants. It's nono's own reserved "default" profile
-  name, and every nono pack declares `"extends": "default"`, so this
-  one file covers them all. Its files: `~/.rbenv`, `~/.gitconfig`,
+- `compart.json`: what every compart launch should have beyond what
+  the harness's own profile grants. compart adds it to every launch
+  (`--extends compart`), so this one file covers every harness, and
+  your own nono `default` profile (if you have one) is yours alone.
+  Its files: `~/.rbenv`, `~/.gitconfig`,
   `~/.agents` (e.g., skills), program and header directories nono lacks
   (e.g., `/usr/libexec` and `/usr/include`, so gcc works), the dpkg
   database, small read-only `/etc` files that programs read at startup,

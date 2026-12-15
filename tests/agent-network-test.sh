@@ -1,6 +1,6 @@
 #!/bin/sh
 # agent-network-test.sh: check the shared network policy (the "network"
-# section of profiles/default.json; see history/agent-network-plan.md)
+# section of profiles/compart.json; see history/agent-network-plan.md)
 # from inside a harness's nono sandbox. Run it by hand in a VM, not in CI: it
 # needs nono and the network. It only reads public data; the writes it
 # tries carry no credentials, and nono should refuse them before they
@@ -10,7 +10,7 @@
 #
 # PACK is the harness's nono pack (default nolabs-ai/pi). By default the
 # test uses the installed policy (the pack extends nono's "default"
-# profile). With PROFILE-FILE (e.g., compart's profiles/default.json,
+# profile). With PROFILE-FILE (e.g., compart's profiles/compart.json,
 # before install.sh installs it), it uses that file's "network" section
 # instead, through a throwaway profile ,agent-network-test.json in the
 # current directory that extends PACK.

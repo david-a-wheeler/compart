@@ -74,7 +74,11 @@ lib/new-session-keyring sh -c 'exit 5' || status=$?
 # compart-display-watch notices each change to a clipboard.
 python3 -I tests/display-watch-test.py || failed "tests/display-watch-test.py"
 
-step "nono's shared profile (profiles/default.json)"
+step "compart's shared profile (profiles/compart.json)"
+# The profile's name must match its file, since compart passes it by
+# name (--extends compart) on every launch.
+jq -e '.meta.name == "compart"' profiles/compart.json > /dev/null ||
+  failed "profiles/compart.json meta.name"
 # Every network entry is a host, or a host with endpoint rules that each
 # name a method and a path (nono default-denies anything else on it).
 jq -e '.network.allow_domain | length > 0 and all(
@@ -82,9 +86,9 @@ jq -e '.network.allow_domain | length > 0 and all(
     (type == "object" and (.domain | type == "string") and
       (.endpoints | length > 0) and
       all(.endpoints[]; (.method | type == "string") and (.path | startswith("/")))))' \
-  profiles/default.json > /dev/null || failed profiles/default.json
+  profiles/compart.json > /dev/null || failed profiles/compart.json
 jq -e '.network.deny_domain | length > 0 and all(type == "string")' \
-  profiles/default.json > /dev/null || failed "profiles/default.json deny_domain"
+  profiles/compart.json > /dev/null || failed "profiles/compart.json deny_domain"
 # The broad profile is many GET- and HEAD-only "*.<tld>" entries.
 jq -e '.meta.name == "compart-read-most-sites" and (.network.allow_domain | length > 1000 and all(
     (.domain | test("^[*][.][a-z0-9-]+$")) and
@@ -128,7 +132,7 @@ for p in $(jq -r '.filesystem // {} | to_entries[] | select(.key != "deny" and .
 done
 # nono doesn't mediate connecting to a Unix socket by path on Linux
 # unless a profile says so, and every profile compart uses must.
-for f in profiles/default.json profiles/compart-sh.json; do
+for f in profiles/compart.json profiles/compart-sh.json; do
   jq -e '.linux.af_unix_mediation == "pathname"' "$f" > /dev/null ||
     failed "$f doesn't turn on nono's socket mediation"
 done
@@ -435,13 +439,13 @@ cargs() {
   shift
   (cd "$d" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude "$@" 2> /dev/null)
 }
-nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart-loopback"
+nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart|--extends|compart-loopback"
 inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox|--read|$d1/policy|--read|${cbin%/bin}/lib/shims"
-[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|x|" ] ||
+[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|x|" ] ||
   failed "compart: nono options: $(cargs "$fh/projects/p1" x)"
 # compart sh runs a command, or your $SHELL, under compart-sh.
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" sh ls -l 2> /dev/null) |
-  grep -qF -- "nono|run|--profile|compart-sh|--allow-cwd|--extends|compart-loopback|" || failed "compart sh: profile"
+  grep -qF -- "nono|run|--profile|compart-sh|--allow-cwd|--extends|compart|--extends|compart-loopback|" || failed "compart sh: profile"
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" sh ls -l 2> /dev/null) |
   grep -q -- '|--|ls|-l|$' || failed "compart sh: command"
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" SHELL=/bin/myshell "$cbin/compart" sh 2> /dev/null) |
@@ -468,7 +472,7 @@ cp "$d1/policy/local-ports" "$wst/local-ports"
 cp "$d1/policy/expose-ports" "$wst/expose-ports"
 printf '8089\n\n# a dev server\n3000' >> "$d1/policy/local-ports"
 echo 4000 >> "$d1/policy/expose-ports"
-[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|--expose-port|4000|$nono_head|--extends|compart-read-most-sites|$inout|--open-port|8089|--open-port|3000|--open-port|4000|--|claude|" ] ||
+[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|--expose-port|4000|$nono_head|--extends|compart-read-most-sites|$inout|--open-port|8089|--open-port|3000|--open-port|4000|--|claude|" ] ||
   failed "compart: ports: $(cargs "$fh/projects/p1")"
 cp "$wst/expose-ports" "$d1/policy/expose-ports"
 for bad in 80x 0 010 65536 3000-3002 ' 8089' '8089 # web'; do
@@ -488,7 +492,7 @@ for f in forward-ports env approvals transcript-days; do
   cp "$d1/policy/$f" "$wst/$f"
 done
 echo 5432 >> "$d1/policy/forward-ports"
-[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|--forward-port|5432|$nono_head|--extends|compart-read-most-sites|$inout|--open-port|5432|--|claude|" ] ||
+[ "$(cargs "$fh/projects/p1")" = "--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|--forward-port|5432|$nono_head|--extends|compart-read-most-sites|$inout|--open-port|5432|--|claude|" ] ||
   failed "compart: forward-ports: $(cargs "$fh/projects/p1")"
 for bad in 80x 40000; do
   cp "$wst/forward-ports" "$d1/policy/forward-ports"
@@ -547,9 +551,9 @@ done
 [ "$(grep -v '^#' "$d1/policy/approvals")" = ask ] || failed "prepare made approvals ask"
 sed 's/^ask$/none/' "$wst/approvals" > "$d1/policy/approvals"
 skip_prompt='{"skipDangerousMode''PermissionPrompt":true}'
-[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
+[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
   failed "compart: approvals none: $(cargs "$fh/projects/p1" x)"
-[ "$(cargs "$fh/projects/p1" --continue)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|--continue|" ] ||
+[ "$(cargs "$fh/projects/p1" --continue)" = "--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|--continue|" ] ||
   failed "compart: approvals none with --continue: $(cargs "$fh/projects/p1" --continue)"
 for bad in yes 'none
 ask'; do
@@ -579,7 +583,7 @@ chmod 755 "$wst/nbin/nono"
 echo '{}' > "$d1/policy/nono-profile.json"
 nx="$d1/policy/nono-profile.json"
 out="$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$cbin/compart" claude 2> /dev/null)"
-[ "$out" = "--nono-extra|$nx|--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|nono|run|--profile|$nx|--extends|compart-claude|--allow-cwd|--extends|compart-loopback|--extends|compart-read-most-sites|$inout|--|claude|" ] ||
+[ "$out" = "--nono-extra|$nx|--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|nono|run|--profile|$nx|--extends|compart-claude|--allow-cwd|--extends|compart|--extends|compart-loopback|--extends|compart-read-most-sites|$inout|--|claude|" ] ||
   failed "compart: nono-profile.json: $out"
 printf '#!/bin/sh\nexit 1\n' > "$wst/nbin/nono"
 [ -z "$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$cbin/compart" claude 2> /dev/null)" ] ||

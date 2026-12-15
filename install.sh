@@ -8,8 +8,8 @@
 # linked from /usr/local/bin. Your site's own harnesses and env.sh go in
 # /usr/local/etc/compart (see harnesses/README.md); this doesn't touch
 # them. Then, as you, it installs compart's nono profiles (in
-# ~/.config/nono/profiles; "default" is the one every nono pack
-# extends), points git's global core.hooksPath at compart's hooks, and
+# ~/.config/nono/profiles), points git's global core.hooksPath at
+# compart's hooks, and
 # writes git's safety settings
 # (~/.config/environment.d/50-compart-git-safety.conf; see
 # lib/make-git-safety-env), which take effect at your next login.
@@ -37,8 +37,8 @@ nono_version="$(nono --version 2> /dev/null | awk '{ print $2 }')" || :
 
 # nono's profiles. A profile you've changed since (it's newer, and
 # differs) stays, with a warning. The first time we replace one of
-# yours (e.g., your own nono "default"), we keep it as
-# NAME.json.before-compart, which uninstall.sh puts back.
+# yours, we keep it as NAME.json.before-compart, which uninstall.sh
+# puts back.
 mkdir -p "$HOME/.config/nono/profiles"
 for f in "$src"/profiles/*.json; do
   to="$HOME/.config/nono/profiles/${f##*/}"
@@ -54,6 +54,23 @@ for f in "$src"/profiles/*.json; do
   fi
   cp "$f" "$to"
 done
+
+# ===== ONE-TIME MIGRATION: delete once every machine has run this
+# install.sh with profiles/compart.json. Search for "ONE-TIME
+# MIGRATION" to find and remove all of it (the matching block in
+# uninstall.sh goes too). Older compart installed its shared policy as
+# nono's "default" profile, in your slot. If that file is still exactly
+# compart's (the installed copy, not yet replaced, holds it), remove
+# it: the policy is the compart profile now, which compart adds to
+# every launch, so your "default" (if you have one) is yours alone, and
+# nono's built-in one applies where you have none.
+od="$HOME/.config/nono/profiles/default.json"
+if [ -f "$od" ] && [ -f "$dest/profiles/default.json" ] &&
+  cmp -s "$od" "$dest/profiles/default.json"; then
+  rm -f "$od"
+  echo "install.sh: removed $od, compart's old shared policy (it's the compart profile now)." >&2
+fi
+# ===== END ONE-TIME MIGRATION
 
 # compart's files, replaced as a whole, so nothing old lingers.
 new="$dest.new"

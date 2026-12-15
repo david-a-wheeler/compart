@@ -26,11 +26,12 @@ The profile is a nono profile: a JSON file nono reads from
 ~/.config/nono/profiles, which this repository's install.sh installs
 there from profiles/ (see ../profiles/README.md for what each grants).
 A harness of your own usually needs a profile of its own too: start
-from the closest file there (every nono pack extends the shared
-"default" profile, and a profile adds only what that harness alone
-needs), and install it into ~/.config/nono/profiles yourself. compart
-doesn't check that a profile exists; nono fails at launch if it's
-missing.
+from the closest file there (a profile extends a nono pack, and adds
+only what that harness alone needs), and install it into
+~/.config/nono/profiles yourself. compart doesn't check that a profile
+exists; nono fails at launch if it's missing. compart's shared profile
+(compart.json) is separate: compart adds it to every launch, so you
+don't name it.
 
 It can use compart's die MESSAGE (stop with MESSAGE), state_path PATH
 (where the compartment's private copy of PATH is; see

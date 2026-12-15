@@ -1126,9 +1126,12 @@ out="$(grantcheck p missing)" && failed "compart-grant-check passed uncovered pa
 printf 'ro ~/.pi\nro ~/.private-parent\n' >> "$gc/c/lib/compartment-paths"
 out="$(grantcheck p)" || failed "compart-grant-check warned about covered paths: $out"
 # Each harness's file sets its profile, and in "profile" mode does
-# nothing else (compart check reads them all that way).
+# nothing else (compart check reads them all that way). Test only
+# what compart would run as a harness: a name of lowercase letters,
+# digits, and "-" (see harness_file in bin/compart), which excludes
+# README.md and anything else here that isn't a harness.
 for h in harnesses/*; do
-  [ "${h##*/}" != README.md ] || continue
+  case "${h##*/}" in *[!a-z0-9-]*) continue ;; esac
   out="$(harness_mode=profile; profile=""; . "$h" < /dev/null; printf '%s' "$profile")"
   case "$out" in '' | *[!a-z0-9/-]*) failed "$h: profile mode gave '$out'" ;; esac
 done

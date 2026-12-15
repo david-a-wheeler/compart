@@ -17,8 +17,9 @@ fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 profiles="compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${COMPART_TEST_EXTRA_PROFILES:-}"
 # Every profile it tests must be installed, or a check far in fails
-# with a message that doesn't say why.
-for prof in $profiles; do
+# with a message that doesn't say why. The checks below also use
+# compart's own profile, which compart adds to every launch.
+for prof in compart $profiles; do
   nono profile show "$prof" --format manifest > /dev/null 2>&1 || {
     echo "compartment-test.sh: nono has no profile $prof; run compart's install.sh (for compart-*) or nono pull $prof (for a pack) first." >&2
     exit 2
@@ -210,8 +211,16 @@ for prof in $profiles; do
     check "$prof: $p (granted) is there (so the check works)" "$r" there
   done
 done
-r=$(run_in "$a" "[ -d $ad/inbox ] && [ ! -e $ad/policy ] && echo ok")
-check "a compartment sees only its dossier's inbox, outbox, and logs" "$r" ok
+# The dossier's inbox, outbox, logs, and policy are visible (the policy
+# read-only, so agents can see what they may do), and its state, git,
+# and snapshots are not. Each part echoes, so a failure reports instead
+# of ending the script (sh -c's status is the last command's).
+r=$(run_in "$a" "[ -d $ad/inbox ] && [ -d $ad/outbox ] && [ -d $ad/logs ] && [ -d $ad/policy ] && echo visible || echo hidden;
+  [ ! -e $ad/state ] && [ ! -e $ad/git ] && [ ! -e $ad/snapshots ] && echo private || echo exposed; true")
+check "a compartment sees its dossier's inbox, outbox, logs, and policy, but not state, git, or snapshots" "$r" "visible private"
+r=$(run_in "$a" "[ -r $ad/policy/approvals ] && echo readable || echo unreadable;
+  { touch $ad/policy/.probe 2>/dev/null && rm -f $ad/policy/.probe && echo wrote || echo refused; } 2>/dev/null; true")
+check "a compartment reads its policy but can't change it" "$r" "readable refused"
 # nono, run as compart runs it, logs to the dossier (not to stderr,
 # over a harness's display).
 rm -f "$ad/logs/nono.log"
@@ -229,6 +238,20 @@ conn="python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).connect(s
 r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$conn $sock 2>/dev/null && echo connected || echo refused\"")
 kill "$listener" 2> /dev/null; rm -f "$sock"
 check "nono refuses a socket outside the compartment" "$r" refused
+# compart adds its own profile to every launch (--extends compart),
+# which brings Unix-socket mediation to a pack's profile, which sets
+# none of its own. This socket is in the workspace, so it's reachable:
+# with mediation nono refuses the connect, and without it the connect
+# succeeds, so the refusal proves mediation and not a missing path.
+msock="$a/,compartment-test-$$-mediated.sock"
+python3 -I -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(60)' "$msock" > /dev/null 2>&1 &
+mlistener=$!
+sleep 1
+r_med=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --extends compart --allow-cwd -- sh -c \"$conn $msock 2>/dev/null && echo connected || echo refused\"")
+r_plain=$(run_in "$a" "nono run -s --profile nolabs-ai/pi --allow-cwd -- sh -c \"$conn $msock 2>/dev/null && echo connected || echo refused\"")
+kill "$mlistener" 2> /dev/null; rm -f "$msock"
+check "compart's --extends brings socket mediation to a pack's profile" "$r_med" refused
+check "without it, the same connect succeeds (so the check works)" "$r_plain" connected
 bind="python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])'"
 r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$bind $a/,s && echo bound\""; rm -f "$a/,s")
 check "nono lets an agent make a socket in its workspace" "$r" bound

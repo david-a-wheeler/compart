@@ -1144,10 +1144,16 @@ if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-pr
   grep -q 'nolabs-ai/goose' "$tmp/nono-profiles" && grep -q 'compart-sh' "$tmp/nono-profiles"; then
   bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ||
     failed "compartment-paths doesn't cover the profiles' grants"
+  # Every launch adds compart's profile (--extends compart), which must
+  # mediate sockets; and no layer after it may set the value to "off",
+  # since the selected profile's layers override the bases'.
+  shown="$(nono profile show compart --json 2> /dev/null || :)"
+  printf '%s' "$shown" | jq -e '.linux.af_unix_mediation == "pathname"' > /dev/null ||
+    failed "the installed compart profile doesn't mediate Unix sockets (run install.sh?)"
   for prof in compart-sh compart-claude nolabs-ai/pi; do
     shown="$(nono profile show "$prof" --json 2> /dev/null || :)"
-    printf '%s' "$shown" | jq -e '.linux.af_unix_mediation == "pathname"' > /dev/null ||
-      failed "nono profile $prof doesn't mediate Unix sockets (run install.sh?)"
+    printf '%s' "$shown" | jq -e '.linux.af_unix_mediation != "off"' > /dev/null ||
+      failed "nono profile $prof sets af_unix_mediation to \"off\", which would override compart's at launch"
   done
 fi
 

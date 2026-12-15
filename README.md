@@ -12,9 +12,8 @@ We presume that the user will have *many* workspaces, one for each task
 We use container technology, but compartments aren't containers;
 compartments *share* the readable public files such as installed programs,
 and specially constrain their network access.
-This makes compartments less heavyweight that containers; once you install
+This makes compartments less heavyweight than containers; once you install
 or update a program in a shared location, all the compartments can use it.
-
 
 For example:
 
@@ -50,10 +49,10 @@ may go in or out, depending on that compartment's policy. Data marked "secret"
 into a clipboard is *never* directly shared to the compartment;
 a human action is required in that case.
 
-Unlike typical AI agents, compart ensures that AI logs are *immutable* 
+Unlike typical AI agents, compart ensures that AI logs are *immutable*
 once written, compressed, and kept for a period of time (by default
-30 days). The logs are per-container, so you don't mix up different
-container's activities.
+30 days). The logs are per workspace, so you don't mix up different
+workspaces' activities.
 
 The expectation is that you'd let the agent do a lot of work within
 its workspace to create *proposed* results. The human will then gate

@@ -766,11 +766,24 @@ it (`clipboard-in`, `no` by default):
 
 Your terminal's own selection and paste never go through either: your
 terminal runs outside the compartment, so pasting there works even
-with `clipboard-in` set to `no`, since it's just you typing. A GUI
-program's window is inside the compartment, so you can't paste into
-it from outside, even with `clipboard-in` set to `yes`. Other
-systems split clipboard sharing by direction too (e.g., VirtualBox and
-VMware); Qubes OS also has you start each transfer with a keystroke.
+with `clipboard-in` set to `no`, since it's just you typing.
+
+A GUI program in the compartment uses its `weston` window's own
+clipboard, so pasting your desktop's clipboard there takes one more
+step, whatever `clipboard-in` says. In a terminal outside the
+compartment, in the workspace's directory, run:
+
+```sh
+compart paste-in
+```
+
+That puts your clipboard's text on the window's clipboard, once; then
+paste in the GUI program as usual. Like pasting into your terminal, you
+start each one, so it gives the compartment only what you choose. It
+doesn't work inside a compartment, so an agent can't run it to read
+your clipboard. Other systems split clipboard sharing by direction too
+(e.g., VirtualBox and VMware); Qubes OS also has you start each
+transfer with a keystroke.
 
 How it works:
 
@@ -787,11 +800,30 @@ How it works:
   nothing). `wl-paste` succeeds with no output when there's nothing to
   paste or it's refused, so programs don't then try `weston`.
 - GUI programs use `weston`'s clipboard, which `compart-display-copy`
-  copies out if `clipboard-out` allows (see "GUI programs"). You can't
-  paste into `weston`'s window from outside.
+  copies out if `clipboard-out` allows (see "GUI programs"). It skips
+  text your clipboard already has, e.g., what you just pasted in, so
+  your clipboard's own copy (which may have formatting) stays.
+- `compart paste-in` runs `compart-display-copy paste-in`, in the same
+  sandbox as the copying but without the policy. It puts your
+  clipboard's text on `weston`'s X server's clipboard, which `weston`
+  gives its programs, and holds it until the copying takes it over.
 - Changes apply at once, even to running sessions, since each request
   reads the policy; so you can, e.g., turn on `clipboard-in` just while
   you need it.
+
+#### Pasting into the window directly
+
+A smoother way would let you paste into the window as you would
+anywhere, but only while you're working in it. GNOME gives a program
+your clipboard only while one of its windows has your keyboard focus,
+and `weston` drops its own keyboard focus when its window loses yours
+(`notify_keyboard_focus_out`). So a `weston` plugin (`--modules`) could
+fetch your clipboard when a program there pastes, but only while
+`clipboard-in` is `yes` and the window has your focus, and so leave
+nothing for an agent to poll. We haven't done that: it's a few hundred
+lines of C, built against libweston, whose API changes with each major
+version. Forwarding your clipboard in `weston`'s own Wayland backend
+would be simpler still, but that needs a change to `weston` itself.
 
 #### Why not give the compartment your clipboard itself
 
@@ -1499,9 +1531,8 @@ Use these only to work around a breakage.
 
 - An agent's own sockets must be in its workspace or `/tmp`; one
   elsewhere needs a `unix_socket` entry in a profile.
-- A compartment can't use your desktop's clipboard (e.g., Claude's
-  `/copy`), and you can't paste into its `weston` window from the rest
-  of your desktop (copying out works).
+- To paste into a GUI program in a compartment, you first run
+  `compart paste-in` outside it (see "The clipboard").
 - GUI programs must speak Wayland; there's no X11 (Xwayland).
 - nono still refuses loopback ports that aren't opened, even though
   the namespace is private, because it doesn't know that.

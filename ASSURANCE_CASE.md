@@ -50,7 +50,8 @@ harness, e.g., Claude Code, and everything it runs):
   other terminals, the machine's other processes, or kernel keys
   another compartment holds. As the workspace's policy allows, it can
   replace your clipboard's text (`clipboard-out`, on by default) and
-  read it (`clipboard-in`, off by default), only as text.
+  read it (`clipboard-in`, off by default), only as text. It also gets
+  the text you choose to paste in (`compart paste-in`).
 - **R6. No quiet escape through git.** An agent can't make git run a
   command, or send your push somewhere new, the next time you run git
   in its workspace, without your approving it first.
@@ -361,7 +362,8 @@ we could find two, so one mistake doesn't break it.
 - GUI programs see only the compartment's own nested weston, in its own
   sandbox.
 - The clipboard goes only through handlers outside the compartment
-  that check its policy, never your desktop's display
+  that check its policy, never your desktop's display, except for
+  `compart paste-in`, which only you can run, outside every compartment
   (`compartments.md`, "The clipboard").
 
 **R6 (git).**

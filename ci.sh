@@ -975,6 +975,11 @@ cpol="$wst/clip-policy"
 mkdir -p "$cdir" "$cpol" "$wst/clip-bin"
 printf '#!/bin/sh\ncase " $* " in *" -o "*) printf "from desktop" ;; *) cat > "%s" ;; esac\n' "$wst/copied" > "$wst/clip-bin/xclip"
 chmod 755 "$wst/clip-bin/xclip"
+# compart paste-in's part: your clipboard's text goes to weston's.
+rm -f "$wst/copied"
+env PATH="$wst/clip-bin:$PATH" TMPDIR="$wst" DESKTOP_DISPLAY=:0 WESTON_DISPLAY=:1 \
+  sh "$SCRIPT_DIR/bin/compart-display-copy" paste-in &&
+  [ "$(cat "$wst/copied")" = "from desktop" ] || failed "compart-display-copy paste-in"
 if ! command -v systemd-socket-activate > /dev/null || [ "${#cdir}" -gt 90 ]; then
   echo "SKIPPED: the clipboard (no systemd-socket-activate, or $cdir is too long for a socket)."
 else

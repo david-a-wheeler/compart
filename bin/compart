@@ -38,6 +38,12 @@
 # Inside a compartment, it only shows the policy, which agents may read
 # but not change.
 #
+# "compart paste-in" puts your desktop clipboard's text on the clipboard
+# of the workspace's compartment's window (see compart-display), once, so
+# you can paste it into a GUI program there. You start each one, so it
+# works whatever the policy's clipboard-in says, as pasting into your
+# terminal does.
+#
 # "compart logs" lists and shows what's recorded in the dossier's logs/
 # (see compart-logs), e.g., copies of harnesses' transcripts.
 #
@@ -64,6 +70,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart dossier | check | help
        compart logs [list [PATTERN] | show NAME... | extract DIR]
        compart move|mv OLD NEW
+       compart paste-in
        compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
@@ -82,6 +89,9 @@ Run an AI harness, or a command, in this workspace's compartment.
   move, mv        move workspace OLD to NEW, with its dossier (and those
                   of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
+  paste-in        put your clipboard's text on the clipboard of the
+                  compartment's window, once, to paste into a GUI
+                  program there
   policy          show or change what the workspace's agents may do;
                   FILE is local-ports, expose-ports, forward-ports,
                   env (VALUE is NAME=VALUE to add, NAME to remove), or
@@ -564,6 +574,10 @@ case "$harness" in
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" move "$@"
+    ;;
+  paste-in)
+    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    exec "$bin/compart-display" paste-in
     ;;
   policy)
     policy_cmd "$@"

@@ -26,6 +26,9 @@
 #   dir, it needs your desktop's WAYLAND_DISPLAY, and its DISPLAY (and
 #   XAUTHORITY) for the clipboard.
 # - compart-display stop: stop all of that, and weston.
+# - compart-display paste-in: put your desktop clipboard's text on
+#   weston's clipboard, once (compart paste-in). It needs DISPLAY, and
+#   weston running.
 # - compart-display title: print the window's title.
 #
 # Set COMPART_NO_DISPLAY=1 for no display, and COMPART_DISPLAY_SIZE
@@ -35,7 +38,7 @@ set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
-usage="Usage: compart-display dir|start|stop|title"
+usage="Usage: compart-display dir|start|stop|paste-in|title"
 [ "$#" -eq 1 ] || { echo "$usage" >&2; exit 2; }
 ws="$bin/compart-workspace"
 key="$("$ws" key)"
@@ -72,8 +75,9 @@ sock="$d/socket"
 
 # Your desktop's socket. We give a display only in a Wayland session's
 # own terminals (where WAYLAND_DISPLAY is set), not, e.g., over SSH.
-# Stopping needs none of this, e.g., after your desktop is gone.
-if [ "$1" != stop ]; then
+# Stopping and pasting need none of this, e.g., after your desktop is
+# gone.
+if [ "$1" != stop ] && [ "$1" != paste-in ]; then
   [ -z "${COMPART_NO_DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ] || exit 0
   case "$WAYLAND_DISPLAY" in
     /*) parent="$WAYLAND_DISPLAY" ;;
@@ -90,6 +94,28 @@ if [ "$1" != stop ]; then
     *[[:space:]]*) say "$sock has a space, so this compartment has no display."; exit 0 ;;
   esac
 fi
+
+# Your desktop's X server, for the clipboard: XNUM, from a local X
+# server's DISPLAY, :XNUM or :XNUM.0, and its cookies.
+xnum=""
+case "${DISPLAY:-}" in
+  :*)
+    xnum="${DISPLAY#:}"
+    xnum="${xnum%.0}"
+    ;;
+esac
+case "$xnum" in '' | *[!0-9]*) xnum="" ;; esac
+xsock="/tmp/.X11-unix/X$xnum"
+xauth=""
+[ -z "${XAUTHORITY:-}" ] || [ ! -f "$XAUTHORITY" ] ||
+  xauth="--ro-bind $XAUTHORITY /run/xauthority --setenv DESKTOP_XAUTHORITY /run/xauthority"
+case "${XAUTHORITY:-}" in *[[:space:]]*) xauth="" ;; esac
+
+# The sandboxes' symlinks to /usr (e.g., /bin), as on this machine.
+links=""
+for l in bin sbin lib lib64 lib32; do
+  [ ! -L "/$l" ] || links="$links --symlink $(readlink "/$l") /$l"
+done
 
 # supervise LOCK PIDFILE LABEL COMMAND...: in the background, run
 # COMMAND, and again whenever it ends, logging LABEL each time. It holds
@@ -189,16 +215,6 @@ case "$1" in
     # whose socket weston makes in $d/x11.
     clip=""
     copy=""
-    # XNUM, from a local X server's DISPLAY, :XNUM or :XNUM.0.
-    xnum=""
-    case "${DISPLAY:-}" in
-      :*)
-        xnum="${DISPLAY#:}"
-        xnum="${xnum%.0}"
-        ;;
-    esac
-    case "$xnum" in '' | *[!0-9]*) xnum="" ;; esac
-    xsock="/tmp/.X11-unix/X$xnum"
     if [ -z "$xnum" ] || [ ! -S "$xsock" ]; then
       say "no X display (DISPLAY), so this compartment can't use your clipboard."
     elif ! command -v xclip > /dev/null; then
@@ -223,10 +239,6 @@ case "$1" in
       fi
     fi
     rotate_log "$log"
-    links=""
-    for l in bin sbin lib lib64 lib32; do
-      [ ! -L "/$l" ] || links="$links --symlink $(readlink "/$l") /$l"
-    done
     fonts=""
     for f in /etc/fonts /var/cache/fontconfig; do
       [ ! -d "$f" ] || fonts="$fonts --ro-bind $f $f"
@@ -261,11 +273,6 @@ case "$1" in
       -- sh -c 'rm -f /tmp/.X11-unix/X0; LISTEN_PID=$$ exec "$0" "$@"' \
       weston --config=/run/weston.ini --renderer=pixman ${copy:+--xwayland} \
       --width="$width" --height="$height" --modules=systemd-notify.so
-    # Your desktop's X cookies, for the clipboard's sandboxes.
-    xauth=""
-    [ -z "${XAUTHORITY:-}" ] || [ ! -f "$XAUTHORITY" ] ||
-      xauth="--ro-bind $XAUTHORITY /run/xauthority --setenv DESKTOP_XAUTHORITY /run/xauthority"
-    case "${XAUTHORITY:-}" in *[[:space:]]*) xauth="" ;; esac
     # The copying, in its own sandbox, with only the two X servers: yours
     # as :XNUM, and weston's (through $d/x11, since weston makes a new
     # socket each time it starts) as the next number, and the policy. It
@@ -311,6 +318,26 @@ case "$1" in
       i=$((i + 1))
     done
     [ -S "$sock/wayland-0" ] || die "the display's launcher didn't start; see $log."
+    ;;
+  paste-in)
+    # It needs weston's X server, and the copying (which holds
+    # copy.lock), which takes over what we put there. The sandbox is the
+    # copying's (below), without the policy, since you asked.
+    [ -n "$xnum" ] && [ -S "$xsock" ] || die "no X display (DISPLAY), so compart can't read your clipboard."
+    if [ ! -S "$d/x11/X0" ] || [ ! -e "$d/copy.lock" ] || flock -n "$d/copy.lock" true; then
+      die "this compartment's window isn't open; start a GUI program in it first."
+    fi
+    wnum=$((xnum + 1))
+    # shellcheck disable=SC2086 # $links and $xauth split on purpose.
+    exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
+      --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+      --ro-bind "$bin/compart-display-copy" /run/compart-display-copy \
+      --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
+      --bind "$xsock" "/tmp/.X11-unix/X$xnum" \
+      --bind "$d/x11" /run/weston-x11 --symlink /run/weston-x11/X0 "/tmp/.X11-unix/X$wnum" \
+      $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
+      --setenv DESKTOP_DISPLAY ":$xnum" --setenv WESTON_DISPLAY ":$wnum" \
+      -- sh /run/compart-display-copy paste-in
     ;;
   stop)
     [ -d "$d" ] || exit 0

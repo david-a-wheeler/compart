@@ -1,4 +1,4 @@
-# compart claude [ARGUMENT...]: Claude Code (see harnesses/README).
+# compart claude [ARGUMENT...]: Claude Code (see harnesses/README.md).
 #
 # compart-claude (profiles/compart-claude.json) extends
 # nolabs-ai/claude, nono's own profile for Claude Code, with Claude

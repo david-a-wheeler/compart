@@ -89,7 +89,7 @@ An agent in a compartment **can't**:
 - Use your credentials, as far as `compart` knows them: it removes the
   usual ones from the environment (e.g., `SSH_AUTH_SOCK` and
   `GH_TOKEN`), and your site's `env.sh` can remove more (see
-  `harnesses/README`). Better yet, keep long-lived secrets off the
+  `harnesses/README.md`). Better yet, keep long-lived secrets off the
   machine.
 
 What a compartment does **not** protect against:
@@ -1137,7 +1137,7 @@ at or above `~`, or one that holds another workspace's dossier.
 Then it checks the workspace's git settings (see "Git runs commands
 from local files"), takes a snapshot (see "Snapshots"), and runs the
 harness's file (your site's, else compart's own; see
-`harnesses/README`), which sets up what that harness alone needs and
+`harnesses/README.md`), which sets up what that harness alone needs and
 gives its nono profile, options, and command. `compart` then builds the
 harness's `nono run` command, adding:
 

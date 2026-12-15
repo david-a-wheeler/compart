@@ -6,7 +6,7 @@
 # compart's own files go in /usr/local/lib/compart, owned by root, since
 # no agent may change the code that confines it, with its commands
 # linked from /usr/local/bin. Your site's own harnesses and env.sh go in
-# /usr/local/etc/compart (see harnesses/README); this doesn't touch
+# /usr/local/etc/compart (see harnesses/README.md); this doesn't touch
 # them. Then, as you, it installs compart's nono profiles (in
 # ~/.config/nono/profiles; "default" is the one every nono pack
 # extends), points git's global core.hooksPath at compart's hooks, and

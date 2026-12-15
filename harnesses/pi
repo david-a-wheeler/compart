@@ -1,5 +1,5 @@
 # compart pi [ARGUMENT...]: the pi coding agent, with the model
-# providers nono's nolabs-ai/pi pack allows (see harnesses/README).
+# providers nono's nolabs-ai/pi pack allows (see harnesses/README.md).
 # shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode before sourcing this file.
 profile=nolabs-ai/pi
 [ "$harness_mode" = run ] || return 0

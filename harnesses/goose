@@ -1,5 +1,5 @@
 # compart goose [ARGUMENT...]: goose, with the model providers nono's
-# nolabs-ai/goose pack allows (see harnesses/README). Each compartment
+# nolabs-ai/goose pack allows (see harnesses/README.md). Each compartment
 # has its own ~/.config/goose (see compartment-paths), so goose asks
 # its first-run questions in each. goose's own checks (e.g.,
 # GOOSE_MODE) are yours to set; they add to the compartment, but don't

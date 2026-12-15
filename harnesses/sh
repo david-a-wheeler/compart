@@ -1,5 +1,5 @@
 # compart sh [COMMAND [ARGUMENT...]]: run COMMAND, or your $SHELL, in
-# the compartment (see harnesses/README).
+# the compartment (see harnesses/README.md).
 #
 # compart-sh (profiles/compart-sh.json) is nono's own
 # linux-host-compat plus what the harness packs add for the tools

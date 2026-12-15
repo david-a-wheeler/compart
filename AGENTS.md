@@ -14,7 +14,7 @@ anything you'd change); `compartments.md` (long) says how it works.
   simpler design first. Prefer data (e.g., `lib/compartment-paths`, or
   a profile entry) over code.
 - Nothing here may depend on one site's setup; a site adds its own
-  through its site directory (see `harnesses/README`). `ci.sh` checks
+  through its site directory (see `harnesses/README.md`). `ci.sh` checks
   for the obvious cases.
 - Record a decision a later reader might undo by mistake in
   `design.md`.

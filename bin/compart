@@ -4,7 +4,7 @@
 # "compart pi --print 'Say hello'". Each harness is a file, in your
 # site's harnesses/ directory (COMPART_SITE_DIR, by default
 # /usr/local/etc/compart) or else compart's own harnesses/ directory,
-# that adds only what that harness alone needs (see harnesses/README).
+# that adds only what that harness alone needs (see harnesses/README.md).
 # So adding a harness means adding one file. For every harness, we
 # check the workspace, take a snapshot of its tracked files (see
 # compart-snapshot), so you can undo an agent's damage, add the
@@ -123,7 +123,7 @@ harness_names() {
 
 # harness_profiles: print every harness's nono profile, one per line.
 # A harness file sets $profile first, then returns if $harness_mode
-# isn't "run" (see harnesses/README).
+# isn't "run" (see harnesses/README.md).
 harness_profiles() {
   for hn in $(harness_names); do
     (
@@ -766,7 +766,7 @@ unset SSH_AUTH_SOCK GPG_AGENT_INFO XAUTHORITY \
   DBUS_SESSION_BUS_ADDRESS DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE \
   GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 # Your site's env.sh may set more for every session, and remove more
-# (see harnesses/README). We source it in a function, so it can't
+# (see harnesses/README.md). We source it in a function, so it can't
 # change the command line ("$@").
 site_env() {
   # shellcheck disable=SC1091 # Your site's.

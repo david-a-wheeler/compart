@@ -538,7 +538,7 @@ esac
 (cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude goose pi sh $' ||
   failed "compart --help lists the harnesses"
 rm -r "$wst/site/harnesses"
-for bad in ../bin/compart-workspace README .hidden ''; do
+for bad in ../bin/compart-workspace README.md .hidden ''; do
   (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" "$bad" > /dev/null 2>&1) &&
     failed "compart ran the harness '$bad'"
 done
@@ -1128,7 +1128,7 @@ out="$(grantcheck p)" || failed "compart-grant-check warned about covered paths:
 # Each harness's file sets its profile, and in "profile" mode does
 # nothing else (compart check reads them all that way).
 for h in harnesses/*; do
-  [ "${h##*/}" != README ] || continue
+  [ "${h##*/}" != README.md ] || continue
   out="$(harness_mode=profile; profile=""; . "$h" < /dev/null; printf '%s' "$profile")"
   case "$out" in '' | *[!a-z0-9/-]*) failed "$h: profile mode gave '$out'" ;; esac
 done
@@ -1550,7 +1550,7 @@ tests/test_git_safety_env.sh || failed "$step_name"
 step "compart stands on its own"
 # compart is for anyone, so nothing here may depend on (or mention) the
 # project it came from, or one site's setup; that goes in a site's
-# files (see harnesses/README). history/ is exempt: it's the design
+# files (see harnesses/README.md). history/ is exempt: it's the design
 # notes from when compart was part of that project, as written.
 # .tmp/ holds this script's test files, whose paths may name the
 # site. The pattern is split, so it doesn't match itself.

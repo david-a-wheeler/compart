@@ -64,7 +64,7 @@ for f in $SCRIPTS; do
 done
 
 step "python"
-for f in lib/new-session-keyring lib/clipboard/clipboard.py lib/snapshot-feed.py lib/transcript-copy.py lib/log-read.py tests/compartment-sweep.py tests/net-probe.py; do
+for f in lib/new-session-keyring bin/compart-display-watch lib/clipboard/clipboard.py lib/snapshot-feed.py lib/transcript-copy.py lib/log-read.py tests/compartment-sweep.py tests/net-probe.py; do
   python3 -m py_compile "$f" || failed "$f (py_compile)"
 done
 # new-session-keyring runs its command, and passes on its exit status.
@@ -969,17 +969,33 @@ mv "$fh/sensitive/s1b" "$fh/sensitive/s1"
 step "clipboard (lib/clipboard and compart-display-clipboard)"
 # The shims, through the handler, each run per connection as
 # compart-display does, but with no sandbox, the policy in $cpol, and a
-# stand-in xclip: it saves what it's given, or prints "from desktop".
+# stand-in xclip: it saves what it's given, or prints "from desktop",
+# and its types, which mark it as a password manager's secret while
+# $wst/secret exists.
 cdir="$dr/clip"
 cpol="$wst/clip-policy"
 mkdir -p "$cdir" "$cpol" "$wst/clip-bin"
-printf '#!/bin/sh\ncase " $* " in *" -o "*) printf "from desktop" ;; *) cat > "%s" ;; esac\n' "$wst/copied" > "$wst/clip-bin/xclip"
+cat > "$wst/clip-bin/xclip" << EOF
+#!/bin/sh
+case " \$* " in
+  *" TARGETS "*) [ ! -e "$wst/secret" ] || echo x-kde-passwordManagerHint; echo UTF8_STRING ;;
+  *" -o "*) printf "from desktop" ;;
+  *) cat > "$wst/copied" ;;
+esac
+EOF
 chmod 755 "$wst/clip-bin/xclip"
 # compart paste-in's part: your clipboard's text goes to weston's.
 rm -f "$wst/copied"
 env PATH="$wst/clip-bin:$PATH" TMPDIR="$wst" DESKTOP_DISPLAY=:0 WESTON_DISPLAY=:1 \
   sh "$SCRIPT_DIR/bin/compart-display-copy" paste-in &&
   [ "$(cat "$wst/copied")" = "from desktop" ] || failed "compart-display-copy paste-in"
+# You choose what to paste in, so a password manager's secret goes too.
+: > "$wst/secret"
+rm -f "$wst/copied"
+env PATH="$wst/clip-bin:$PATH" TMPDIR="$wst" DESKTOP_DISPLAY=:0 WESTON_DISPLAY=:1 \
+  sh "$SCRIPT_DIR/bin/compart-display-copy" paste-in &&
+  [ "$(cat "$wst/copied")" = "from desktop" ] || failed "compart-display-copy paste-in, a secret"
+rm -f "$wst/secret"
 if ! command -v systemd-socket-activate > /dev/null || [ "${#cdir}" -gt 90 ]; then
   echo "SKIPPED: the clipboard (no systemd-socket-activate, or $cdir is too long for a socket)."
 else
@@ -1009,6 +1025,9 @@ else
   paste -l | grep -qx UTF8_STRING || failed "wl-paste --list-types"
   [ -z "$(paste --primary)" ] || failed "wl-paste --primary pasted"
   paste -t image/png > /dev/null 2>&1 && failed "wl-paste pasted an image"
+  : > "$wst/secret"
+  out="$(paste 2> /dev/null)" && [ -z "$out" ] || failed "wl-paste: a password manager's secret, but not quietly empty ($out)"
+  rm -f "$wst/secret"
   # Refused: wl-copy fails, saying why; wl-paste succeeds with nothing.
   # Each request reads the policy, so a change applies at once.
   echo no > "$cpol/clipboard-out"

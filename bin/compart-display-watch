@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+"""compart-display-watch LABEL: print "LABEL set" each time a program
+sets the clipboard (X's CLIPBOARD) of the X server on DISPLAY, and
+"LABEL start" once it's watching, as clipnotify does. It reads nothing
+on the clipboard itself.
+
+compart-display-copy runs this, in its sandbox, to learn when to copy
+your clipboard into a compartment's weston, and to learn when that
+weston starts (see compartments.md, "The clipboard"). It waits on X's
+XFixes extension, so it doesn't poll. X programs set the clipboard's
+owner on each copy, even when they already own it, so a second copy
+from the same program counts too.
+
+It needs python3-xlib. It exits, saying why, if it can't start or
+loses the X server.
+"""
+
+import sys
+
+try:
+    from Xlib import display, error
+    from Xlib.ext import xfixes
+except ImportError:
+    sys.exit("compart-display-watch: no python3-xlib (Xlib); install it (see README.md).")
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("Usage: compart-display-watch LABEL")
+    label = sys.argv[1]
+    try:
+        d = display.Display()
+        if not d.has_extension("XFIXES"):
+            sys.exit("compart-display-watch: the X server has no XFIXES extension.")
+        d.xfixes_query_version()
+        d.xfixes_select_selection_input(
+            d.screen().root,
+            d.intern_atom("CLIPBOARD"),
+            xfixes.XFixesSetSelectionOwnerNotifyMask,
+        )
+        print(label, "start", flush=True)
+        while True:
+            if isinstance(d.next_event(), xfixes.SetSelectionOwnerNotify):
+                print(label, "set", flush=True)
+    except (error.DisplayError, error.ConnectionClosedError) as e:
+        sys.exit(f"compart-display-watch: {e}")
+    except BrokenPipeError:
+        pass
+
+
+if __name__ == "__main__":
+    main()

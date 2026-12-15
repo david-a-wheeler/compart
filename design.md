@@ -185,6 +185,33 @@ Reading would show an agent everything you copy, including passwords.
 See `compartments.md`, "The clipboard", including why compartments
 never get your desktop's display for it.
 
+## Copy your clipboard in by mirroring it
+
+With `clipboard-in` set to `yes`, a helper outside the compartment
+copies each new copy of yours into the compartment's `weston`, so GUI
+programs there can paste as usual. That shows the compartment nothing
+`yes` doesn't already: `wl-paste` there can read your clipboard any
+time. We considered, and rejected:
+
+- Fetching your clipboard only when a program pastes, and only while
+  `weston`'s window has your focus. It's the best design, but nothing
+  outside `weston` can tell which Wayland window has your focus, so
+  it'd be a `weston` plugin in C against libweston, whose API changes
+  with each major version (see `compartments.md`, "Pasting into the
+  window directly").
+- Fetching only when a program pastes, without the focus check. An
+  agent could just paste in a loop, so it gains little over mirroring.
+- Reading your clipboard on a timer. It makes the program you copied
+  from send it again, every time, forever. Instead, X's XFixes
+  extension tells us when anything sets your clipboard
+  (`compart-display-watch`, with python3-xlib, since Ubuntu doesn't
+  package `clipnotify`).
+
+xclip still moves the text, since owning and serving X's clipboard
+correctly (e.g., large transfers) is more than we'd want to review.
+Text a password manager marks as secret never goes in on its own; you
+can still send it with `compart paste-in`.
+
 ## Discard the terminal's replies when a session ends
 
 A terminal answers some escape sequences (queries) by typing a reply

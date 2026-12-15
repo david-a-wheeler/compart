@@ -16,7 +16,8 @@
 # README.md, "What install changes", says why; uninstall.sh undoes it.
 #
 # It needs nono, bwrap (bubblewrap), pasta (passt), jq, git, python3,
-# and flock; and weston, for GUI programs. It warns about any missing.
+# and flock; and weston and python3-xlib, for GUI programs. It warns
+# about any missing.
 #
 # Usage: ./install.sh
 set -eu
@@ -27,6 +28,8 @@ dest=/usr/local/lib/compart
 for c in nono bwrap pasta jq git python3 flock weston; do
   command -v "$c" > /dev/null || echo "install.sh: WARNING: no $c; compart needs it (see README.md)." >&2
 done
+python3 -I -c 'import Xlib.ext.xfixes' 2> /dev/null ||
+  echo "install.sh: WARNING: no python3-xlib; compart needs it to copy your clipboard into GUI programs (see README.md)." >&2
 # compart relies on details of nono that change (see README.md).
 nono_version="$(nono --version 2> /dev/null | awk '{ print $2 }')" || :
 [ -z "$nono_version" ] || [ "$(printf '0.83\n%s\n' "$nono_version" | sort -V | head -n 1)" = 0.83 ] ||

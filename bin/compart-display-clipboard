@@ -6,7 +6,8 @@
 # in a sandbox with only your desktop's X server and the policy. See
 # compartments.md, "The clipboard".
 # - out: copy the text sent to your clipboard; reply "ok", or why not.
-# - in: reply "y" and your clipboard's text, or "n" if refused.
+# - in: reply "y" and your clipboard's text, or "n" if refused, as for
+#   a password manager's secret (see compart-display-copy).
 set -u
 max=1048576
 # allowed FILE: FILE's one line that counts (as for compart) is "yes".
@@ -44,7 +45,9 @@ case "${1:-}" in
     exec xclip -display "$DESKTOP_DISPLAY" -selection clipboard -t UTF8_STRING -i -quiet
     ;;
   in)
-    if ! allowed clipboard-in; then
+    if ! allowed clipboard-in ||
+      XAUTHORITY="${DESKTOP_XAUTHORITY:-/dev/null}" xclip -display "$DESKTOP_DISPLAY" \
+        -selection clipboard -t TARGETS -o 2> /dev/null | grep -qx x-kde-passwordManagerHint; then
       printf n
       exit 0
     fi

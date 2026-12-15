@@ -65,9 +65,10 @@ them itself:
 ## Requirements
 
 Linux with nono (0.83 or later), bwrap, pasta, jq, git, python3, and
-flock; weston, xclip, and Xwayland for GUI programs (each compartment
-gets its own window). On Debian or Ubuntu: `apt install bubblewrap
-passt jq git python3 util-linux weston xwayland xclip`, and nono from
+flock; weston, xclip, Xwayland, and python3-xlib for GUI programs
+(each compartment gets its own window). On Debian or Ubuntu: `apt
+install bubblewrap passt jq git python3 util-linux weston xwayland xclip
+python3-xlib`, and nono from
 its releases. Ubuntu's AppArmor rules for bwrap and pasta need nothing
 changed.
 

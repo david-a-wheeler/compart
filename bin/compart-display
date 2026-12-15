@@ -225,6 +225,10 @@ case "$1" in
         say "no Xwayland, so what you copy in this compartment's window stays there; install it (see README.md)."
       else
         copy=yes
+        if [ "$(grep -v -e '^#' -e '^$' "$policy/clipboard-in" 2> /dev/null)" = yes ] &&
+          ! python3 -I -c 'import Xlib.ext.xfixes' 2> /dev/null; then
+          say "no python3-xlib, so what you copy doesn't reach this compartment's window; use compart paste-in, or install it (see README.md)."
+        fi
         [ -d "$d/x11" ] || mkdir -m 700 "$d/x11"
         # weston starts Xwayland without -auth, so it falls back to
         # letting in local programs only if this machine has a network
@@ -280,10 +284,11 @@ case "$1" in
     if [ -n "$copy" ] && flock -n "$d/copy.lock" true; then
       wnum=$((xnum + 1))
       # shellcheck disable=SC2086 # $links and $xauth split on purpose.
-      supervise "$d/copy.lock" "$d/copy.pid" "copying this window's clipboard to DISPLAY :$xnum" \
+      supervise "$d/copy.lock" "$d/copy.pid" "copying between this window's clipboard and DISPLAY :$xnum" \
         bwrap --unshare-all --die-with-parent --new-session --clearenv \
         --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
         --ro-bind "$bin/compart-display-copy" /run/compart-display-copy \
+        --ro-bind "$bin/compart-display-watch" /run/compart-display-watch \
         --ro-bind "$policy" /run/policy \
         --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
         --bind "$xsock" "/tmp/.X11-unix/X$xnum" \

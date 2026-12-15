@@ -1,0 +1,79 @@
+#!/bin/sh
+# systemd-run, for a compartment. A compartment can't reach your user's
+# systemd, on purpose: through it, "systemd-run --user" could start any
+# program outside the compartment. But some programs start each command
+# with it; e.g., Ptyxis runs every terminal's shell with
+# "systemd-run --user --scope ... bash", so its windows had no shell.
+# So compart-enter puts this first in PATH. It runs the command here, in
+# the compartment, honoring what it can (foreground or background, the
+# directory, the environment, and niceness), and ignoring what only
+# tells systemd how to manage it (e.g., its unit's name and
+# properties). It refuses what it can't do here: system units, another
+# host, user, or root directory, and timers or other triggers.
+# See compartments.md, "systemd-run".
+set -eu
+me="systemd-run (compart's)"
+die() {
+  echo "$me: $1, which needs systemd, and a compartment can't reach it." >&2
+  exit 1
+}
+# The real one, for --version and --help (Ptyxis checks --version).
+real() {
+  here=$(dirname "$0")
+  IFS=:
+  for d in $PATH; do
+    [ "$d" = "$here" ] || [ ! -x "$d/systemd-run" ] || exec "$d/systemd-run" "$1"
+  done
+  echo "$me: no other systemd-run in PATH" >&2
+  exit 1
+}
+
+user=false scope=false fg=false shell=false dir="" nice=""
+# Options end at the command (systemd-run's getopt stops there too).
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -H* | --host* | -M* | --machine* | --uid* | --gid* | --root-directory* | -R | --same-root-dir | \
+      --on-* | --path-property* | --socket-property* | --timer-property*)
+      die "$1 asks for what only systemd can do" ;;
+  esac
+  # Split the option and its value, in any of getopt's forms.
+  case "$1" in
+    --*=*) opt=${1%%=*} val=${1#*=} ;;
+    -[upE] | --unit | --property | --description | --slice | --expand-environment | \
+      --service-type | --nice | --working-directory | --setenv | --json | --job-mode | --background)
+      [ $# -ge 2 ] || die "$1 needs a value"
+      opt=$1 val=$2
+      shift ;;
+    -[upE]?*) opt=${1%"${1#??}"} val=${1#??} ;;
+    *) opt=$1 val="" ;;
+  esac
+  case "$opt" in
+    --) shift; break ;;
+    -h | --help | --version) real "$opt" ;;
+    --user) user=true ;;
+    --scope) scope=true fg=true ;;
+    -t | --pty | -T | --pty-late | -P | --pipe | --wait) fg=true ;;
+    -S | --shell) shell=true fg=true dir=. ;;
+    -d | --same-dir) dir=. ;;
+    --working-directory) dir=$val ;;
+    --nice) nice=$val ;;
+    # NAME alone passes on the caller's NAME, which we have already.
+    -E | --setenv) case "$val" in *=*) export "${val?}" ;; esac ;;
+    -*) ;;
+    *) break ;;
+  esac
+  shift
+done
+"$user" || die "only --user units can work here, and this is a system unit"
+if [ $# -eq 0 ]; then
+  "$shell" || die "there's no command"
+  set -- "${SHELL:-/bin/sh}"
+fi
+# A scope runs where you are; a user service, in your home directory.
+[ -n "$dir" ] || "$scope" || dir=$HOME
+cd "${dir:-.}"
+[ -z "$nice" ] || set -- nice -n "$nice" "$@"
+"$fg" && exec "$@"
+# A service runs in the background, with its output in the journal;
+# here, nowhere.
+"$@" < /dev/null > /dev/null 2>&1 &

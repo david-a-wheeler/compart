@@ -152,6 +152,15 @@ We rejected passing only known-safe variables, since harnesses need
 much of your environment. This is defense in depth: the main defense
 is to keep long-lived secrets off the machine.
 
+## Stand in for systemd-run, don't reach systemd
+
+Some programs (e.g., Ptyxis) start each command with
+`systemd-run --user`, which needs your user's systemd. We don't let a
+compartment reach it, since through it a program could start anything
+outside the compartment. Instead, compart's own `systemd-run` runs the
+command in the compartment, so those programs work. See
+compartments.md, "systemd-run".
+
 ## Protect git outside the sandbox, not inside
 
 An agent can write its workspace's `.git`, and git then runs what it

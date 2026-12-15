@@ -851,6 +851,33 @@ and GNOME's compositor has no per-program clipboard rules that we know
 of. So every combination of the two settings uses the same narrow
 path.
 
+### systemd-run
+
+A compartment can't reach your user's systemd (its D-Bus socket in
+`/run/user/UID/bus`), on purpose: `systemd-run --user` there could
+start any program outside the compartment. But some programs run their
+commands with it. E.g., Ptyxis (Ubuntu's terminal) starts each
+terminal's shell with `systemd-run --user --scope ... bash`, after
+checking that `systemd-run --version` works; without help, every new
+window had no shell.
+
+So `compart-enter` puts compart's own `systemd-run` (`lib/shims/`)
+first in every compartment's `PATH` (after `lib/clipboard`, with a
+display). It runs the command in the compartment:
+
+- `--scope`, `--pty`, `--pipe`, `--wait`, and `--shell` run it in the
+  foreground; otherwise it runs in the background, as a service would,
+  with its output discarded (systemd's would go to the journal).
+- It honors `--same-dir`, `--working-directory`, `--setenv`, and
+  `--nice`, and, like systemd, starts a service in your home
+  directory.
+- It ignores what only tells systemd how to manage the unit (e.g.,
+  `--unit`, `--property`, and `--slice`), so there are no resource
+  limits.
+- It refuses system units, another host, user, or root directory, and
+  timers and other triggers.
+- `--version` and `--help` run the real `systemd-run`.
+
 ### Snapshots
 
 An agent can damage its workspace, by mistake or on purpose, and its

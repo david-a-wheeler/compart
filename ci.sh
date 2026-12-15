@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -406,8 +406,12 @@ done
 # The display's socket directory is bound read-only; only absolute.
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --display-dir /run/user/9/d/socket cmd) | tr '\n' '|' |
-  grep -qF -- "|--ro-bind|/run/user/9/d/socket|/run/user/9/d/socket|--setenv|COMPART_DISPLAY_DIR|/run/user/9/d/socket|--ro-bind|$SCRIPT_DIR/lib/clipboard|$SCRIPT_DIR/lib/clipboard|--setenv|PATH|$SCRIPT_DIR/lib/clipboard:" ||
-  failed "compartment binds the display directory read-only, and lib/clipboard first in PATH"
+  grep -qF -- "|--ro-bind|/run/user/9/d/socket|/run/user/9/d/socket|--setenv|COMPART_DISPLAY_DIR|/run/user/9/d/socket|--ro-bind|$SCRIPT_DIR/lib/clipboard|$SCRIPT_DIR/lib/clipboard|--ro-bind|$SCRIPT_DIR/lib/shims|$SCRIPT_DIR/lib/shims|--setenv|PATH|$SCRIPT_DIR/lib/clipboard:$SCRIPT_DIR/lib/shims:" ||
+  failed "compartment binds the display directory read-only, and lib/clipboard and lib/shims first in PATH"
+# Without a display, lib/shims is first in PATH.
+(cd "$fh/projects/p1" && enter --dry-run --nono-profile plain cmd) | tr '\n' '|' |
+  grep -qF -- "|--ro-bind|$SCRIPT_DIR/lib/shims|$SCRIPT_DIR/lib/shims|--setenv|PATH|$SCRIPT_DIR/lib/shims:" ||
+  failed "compartment puts lib/shims first in PATH"
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --display-dir d/socket cmd) > /dev/null 2>&1 && failed "compartment took a relative display directory"
 
@@ -430,7 +434,7 @@ cargs() {
   (cd "$d" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude "$@" 2> /dev/null)
 }
 nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart-loopback"
-inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox|--read|$d1/policy"
+inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox|--read|$d1/policy|--read|${cbin%/bin}/lib/shims"
 [ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|x|" ] ||
   failed "compart: nono options: $(cargs "$fh/projects/p1" x)"
 # compart sh runs a command, or your $SHELL, under compart-sh.
@@ -1043,6 +1047,31 @@ else
   # shellcheck disable=SC2086 # PIDs.
   kill $cpids 2> /dev/null || :
 fi
+
+step "systemd-run (lib/shims)"
+# A stand-in for the real one, after ours in PATH, for --version.
+mkdir -p "$tmp/sr-bin" "$tmp/sr-dir"
+printf '#!/bin/sh\necho "real $*"\n' > "$tmp/sr-bin/systemd-run"
+chmod 755 "$tmp/sr-bin/systemd-run"
+sr() { PATH="$SCRIPT_DIR/lib/shims:$tmp/sr-bin:$PATH" HOME="$tmp/sr-dir" systemd-run "$@"; }
+[ "$(sr --version)" = "real --version" ] || failed "systemd-run --version runs the real one"
+# Ptyxis's command line, but with a command that shows what it got.
+out="$(cd "$tmp" && sr --user --scope --collect --quiet --same-dir --unit=ptyxis-spawn-1 \
+  -E A=1 -EB=2 --setenv=C=3 -p X=y sh -c 'echo "$(pwd -P) $A$B$C $*"' x --user -q)"
+[ "$out" = "$(cd "$tmp" && pwd -P) 123 --user -q" ] || failed "systemd-run --user --scope runs the command here ($out)"
+(sr --user --scope sh -c 'exit 3') && failed "systemd-run lost the exit status"
+[ $? -eq 3 ] || failed "systemd-run changed the exit status"
+[ "$(sr --user --wait pwd -P)" = "$(cd "$tmp/sr-dir" && pwd -P)" ] || failed "systemd-run: a service starts in HOME"
+[ "$(sr --user --pipe --working-directory=/ pwd)" = / ] || failed "systemd-run --working-directory"
+[ "$(sr --user --scope --nice 5 nice)" = 5 ] || failed "systemd-run --nice"
+rm -f "$tmp/sr-dir/bg"
+sr --user touch bg || failed "systemd-run: a service in the background"
+for _ in 1 2 3 4 5; do [ -e "$tmp/sr-dir/bg" ] || sleep 1; done
+[ -e "$tmp/sr-dir/bg" ] || failed "systemd-run: the background service didn't run"
+for bad in "--scope true" "--user --on-active=5 true" "--user -H h true" "--user --uid=root true" "--user --scope"; do
+  # shellcheck disable=SC2086 # Split on purpose.
+  sr $bad 2> /dev/null && failed "systemd-run accepted $bad"
+done
 
 step "compart-grant-check (files every compartment would share)"
 # A stand-in nono shows one profile, "p", that grants paths to write. A

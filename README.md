@@ -5,11 +5,22 @@ or any command, as a *compartment* (set of processes) that is constrained
 within its *workspace* (the directory you start it in and its descendents).
 This lets you securely run agents or other commands on a project.
 
+Compart is intended for people using agentic AI to write or modify software,
+perform a research task, write a document, or something similar.
+We presume that the user will have *many* workspaces, one for each task
+(e.g., a workspace might have one or two software repositories).
+We use container technology, but compartments aren't containers;
+compartments *share* the readable public files such as installed programs,
+and specially constrain their network access.
+This makes compartments less heavyweight that containers; once you install
+or update a program in a shared location, all the compartments can use it.
+
+
 For example:
 
 ```
 cd ~/projects/myproj
-compart claude        # Claude Code, in myproj's compartment
+compart claude        # Run Claude Code, in myproj's compartment
 compart pi            # pi, in myproj's compartment
 compart goose         # goose (CLI), in myproj's compartment
 compart sh make test  # Run `make test` (or any code an agent wrote)
@@ -21,26 +32,39 @@ compart check         # before you run git after a session you didn't watch
 An agent in a compartment can read and write its workspace, read
 public programs and public data (e.g., your installed tools and their
 documentation), and reach the web as the network policy allows. By
-default, the network policy allows GET and HEAD to nearly any site
+default, the network policy allows GET and HEAD requests to nearly any site
 (it refuses a set of known exfiltration sinks), plus access to its
-model provider. It can't read another compartment's
-files or state, reach the machine's local services, see your other
+model provider. It *cannot* read or write another compartment's
+files or state, providing isolation between compartments.
+A compartment cannot reach the machine's local services, see your other
 processes or terminals, or get your SSH agent or tokens. File
 `compartments.md` says exactly what it can and can't do. File
 `ASSURANCE_CASE.md` argues why it holds, against what threats.
 
-compart includes mechanisms to try to make programs "just work". For
-example, each compartment has its own `/tmp` directory. When GUI
+Compart includes mechanisms to try to make programs "just work". For
+example, each compartment has its own isolated `/tmp` directory. When GUI
 programs are invoked, a special weston window is created that shows
 the compartment the GUI programs are constrained in. Clipboard data
-may go in or out, depending on that compartment's policy.
+may go in or out, depending on that compartment's policy. Data marked "secret"
+(such as password manager copies) copied from outside a compartment
+into a clipboard is *never* directly shared to the compartment;
+a human action is required in that case.
+
+Unlike typical AI agents, compart ensures that AI logs are *immutable* 
+once written, compressed, and kept for a period of time (by default
+30 days). The logs are per-container, so you don't mix up different
+container's activities.
+
+The expectation is that you'd let the agent do a lot of work within
+its workspace to create *proposed* results. The human will then gate
+the *release* of those results to the outside world.
 
 We recommend that you run this within a virtual machine (VM), which
-provides an additional boundary.
+provides an additional security boundary.
 
 ## How it works
 
-compart combines tools that already do much of this job, rather than
+Compart combines tools that already do much of this job, rather than
 doing them itself:
 
 - [nono](https://github.com/always-further/nono) limits what the agent
@@ -69,7 +93,7 @@ doing them itself:
   Debian's package database, and other systems' AppArmor or SELinux
   rules may stop bwrap or pasta).
 - It assumes the machine holds no long-lived secrets an agent could
-  use. compart removes the environment variables known to hold
+  use. Compart removes the environment variables known to hold
   credentials (e.g., `SSH_AUTH_SOCK` and `GH_TOKEN`), not every
   variable but known-safe ones, so any other secret in your environment
   reaches the agent unless your site's `env.sh` removes it. An agent
@@ -87,7 +111,7 @@ install bubblewrap passt jq git python3 util-linux weston xwayland xclip
 python3-xlib`, and nono from its releases. Ubuntu's AppArmor rules for
 bwrap and pasta need nothing changed.
 
-compart relies on details of nono that may change between versions
+Compart relies on details of nono that may change between versions
 (e.g., the output of `nono profile show --format manifest`, and how its
 proxy picks a credential route), so a newer nono may break something;
 run `tests/compartment-test.sh` after you update nono. `install.sh`

@@ -1,31 +1,42 @@
 # compart
 
-compart runs AI coding agents (e.g., Claude Code, pi, and goose), or
-any command, so that each is mostly stuck in its *workspace* (the
-directory you start it in, and below) and can't use your
-credentials. It's for Linux; we run it in a virtual machine (VM), which
-is the next boundary. For example:
+compart runs an AI agent harness (e.g., Claude Code, pi, and goose),
+or any command, so that it is constrained within its *workspace*
+(the directory you start it in, and below). It disables credentials as well.
+It runs in Linux. For example:
 
 ```
 cd ~/projects/myproj
-compart claude          # Claude Code, in myproj's compartment
-compart sh make test    # code an agent wrote, under the same rules
-compart check           # before you run git after a session you didn't watch
+compart claude        # Claude Code, in myproj's compartment
+compart pi            # pi, in myproj's compartment
+compart goose         # goose (CLI), in myproj's compartment
+compart goose-desktop # goose (GUI), in myproj's compartment
+compart sh make test  # Run `make test` (or any code an agent wrote)
+compart check         # before you run git after a session you didn't watch
 ```
 
 An agent in a compartment can read and write its workspace, read
-public programs and data (e.g., your installed tools and their
-documentation), and reach the web as the network policy allows
-(unless its policy says otherwise, GET and HEAD to any site, plus its model
-provider). It can't read another project's files or state, reach the
+public programs and public data (e.g., your installed tools and their
+documentation), and reach the web as the network policy allows.
+By default, the network policy allows GET and HEAD to any site, plus access
+to its model provider. It can't read another compartment's files or state, reach the
 machine's local services, see your other processes or terminals, or
-get your SSH agent or tokens. `compartments.md` says exactly what it
-can and can't do, and `ASSURANCE_CASE.md` argues why it holds, against
+get your SSH agent or tokens. File `compartments.md` says exactly what it
+can and can't do. File `ASSURANCE_CASE.md` argues why it holds, against
 what threats.
+
+`compart` includes mechanisms to try to make programs "just work".
+For example, each compartment has its own `/tmp` directory.
+When GUI programs are invoked, a special weston window is created that shows
+the compartment the GUI programs are constrained in.
+Clipboard data may go in or out, depending on that compartment's policy.
+
+We recommend that you run this within a virtual machine (VM), which
+provides an additional boundary.
 
 ## How it works
 
-compart combines tools that already do each job, rather than doing
+compart combines tools that already do much of this job, rather than doing
 them itself:
 
 - [nono](https://github.com/always-further/nono) limits what the agent
@@ -33,16 +44,16 @@ them itself:
   network (through its filtering proxy). nono's maintained profile for
   each harness (e.g., `nolabs-ai/claude`) says what that harness needs.
 - bwrap (bubblewrap) gives each workspace's compartment its own view of
-  the filesystem: e.g., its own `/tmp`, `~/.claude`, and caches, so one
-  project's agent can't leave anything for another's to read or run.
+  the filesystem: e.g., its own `/tmp`, `~/.claude`, and caches.
+  This isolates different compartments from each other.
 - pasta (from passt) gives each run its own network namespace, so an
   agent can't see or reach the machine's local services.
 - Each workspace has a *dossier*, outside the workspace, that its agent
-  can't change: its policy (e.g., ports it may use), logs (including
+  can't change. That includes its policy (e.g., ports it may use), logs (including
   copies of its harnesses' transcripts: what the agent did, said, and
   thought), the harness's private state, snapshots of its files, and
   an inbox and outbox for passing files to and from the agent.
-- Since an agent can write its workspace's `.git`, compart makes git
+- Since an agent can write its workspace's local `.git`, compart makes git
   ignore the riskiest settings a repository can plant, and asks you
   about any risky change before and after each session.
 

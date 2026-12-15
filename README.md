@@ -96,6 +96,13 @@ doing them itself:
   git ignore the riskiest settings a repository can plant, and asks
   you about any risky change before and after each session.
 
+Compart also keeps a safety copy outside the sandbox: each time you
+enter a compartment, it copies the files your repository tracks into
+the workspace's dossier. Because that copy is external rather than
+nono's rollback (which the sandbox can write), the agent can't tamper
+with it or destroy it; even if it erases the workspace's git data, you
+can restore those files.
+
 ## Limits
 
 - We've tested it only on Ubuntu 26.04 (arm64), in a VM. Other

@@ -258,7 +258,7 @@ agent can. Decisions a later change might undo:
 - Not a log at the inference engine or a provider's proxy: that would
   see every workspace at once (too much in one place), and can't
   separate them for analysis.
-- Each copier lives as long as the compart that started it (a pidfd),
+- Each copier lives as long as the compartment that started it (a pidfd),
   not as long as the dossier's sessions lock, which it would otherwise
   have to take exclusively now and then, making `compart move` or the
   display's stop fail.

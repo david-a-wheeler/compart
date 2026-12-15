@@ -38,9 +38,15 @@ def main():
             d.intern_atom("CLIPBOARD"),
             xfixes.XFixesSetSelectionOwnerNotifyMask,
         )
+        # python-xlib makes a new class for each extension event, not a
+        # subclass of xfixes.SetSelectionOwnerNotify, so isinstance
+        # never matches; compare the event's code and subcode instead.
+        # (The type's top bit says whether SendEvent sent it.)
+        want = tuple(d.extension_event.SetSelectionOwnerNotify)
         print(label, "start", flush=True)
         while True:
-            if isinstance(d.next_event(), xfixes.SetSelectionOwnerNotify):
+            e = d.next_event()
+            if (e.type & 0x7F, getattr(e, "sub_code", None)) == want:
                 print(label, "set", flush=True)
     except (error.DisplayError, error.ConnectionClosedError) as e:
         sys.exit(f"compart-display-watch: {e}")

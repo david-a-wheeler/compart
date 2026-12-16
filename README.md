@@ -171,24 +171,24 @@ changes:
 
 ## Learn more
 
-- `compartments.md` (long): what a compartment does, how to use it,
+- [compartments.md](compartments.md) (long): what a compartment does, how to use it,
   how it's built, what's in the repository, and what install changes.
-- `design.md`: the design decisions, and why (read it before you
+- [design.md](design.md): the design decisions, and why (read it before you
   change one).
-- `ASSURANCE_CASE.md`: why Compart meets its security requirements,
+- [ASSURANCE_CASE.md](ASSURANCE_CASE.md): why Compart meets its security requirements,
   including its threat model and trust boundaries.
-- `git-check-rationale.md`: why the git check asks about some changes
+- [git-check-rationale.md](git-check-rationale.md): why the git check asks about some changes
   and not others.
-- `other-sandboxes.md`: other AI agent sandboxes, compared.
-- `history/`: the design notes these came from, as written.
-- `SECURITY.md`: how to report a vulnerability, privately.
-- `AGENTS.md`: notes for AI coding agents working on Compart.
-- `ci.sh` and `tests/`: the checks to run after every change. GitHub's
-  CI runs `ci.sh` too (`.github/workflows/ci.yml`), but its runners
+- [other-sandboxes.md](other-sandboxes.md): other AI agent sandboxes, compared.
+- [history/](history/): the design notes these came from, as written.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability, privately.
+- [AGENTS.md](AGENTS.md): notes for AI coding agents working on Compart.
+- [ci.sh](ci.sh) and [tests/](tests/): the checks to run after every change. GitHub's
+  CI runs `ci.sh` too ([.github/workflows/ci.yml](.github/workflows/ci.yml)), but its runners
   lack nono, so there it skips the checks of your installed profiles.
   It never builds a real compartment (it checks what `compart-enter`
-  would run), so `tests/compartment-test.sh` is the only test of that;
-  `tests/agent-network-test.sh` checks the network policy.
+  would run), so [tests/compartment-test.sh](tests/compartment-test.sh) is the only test of that;
+  [tests/agent-network-test.sh](tests/agent-network-test.sh) checks the network policy.
 
 ## Naming conventions
 

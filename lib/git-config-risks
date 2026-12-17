@@ -16,7 +16,7 @@ repo:* note a repository you hadn't seen: we judge its settings one by one.
 error:* ask git couldn't read this, so the check can't see what's there; look at it by hand.
 git-dir:* note where git keeps this repository: a planted .git file can point elsewhere, but we judge the settings there.
 common-dir:* note where git reads this repository's config and hooks: a planted .git/commondir redirects them, but we judge what it points to.
-push-to:* ask where a plain git push sends a branch, in a repository that pushed elsewhere before: check you meant to push there. (In one that never had a push destination, we show it without asking.)
+push-to:* ask where a plain git push sends a branch, in a repository that pushed elsewhere before: check you meant to push there. (In one that never had a push destination, we show it without asking, as we do a removed one.)
 hook:* note a hook: git-hook-passthrough runs it only once you approve its hash, so that's where you judge it.
 config:filter.* ask a filter driver: runs a command when git checks out or adds a file that .gitattributes assigns to it.
 config:diff.external ask runs a command on every git diff.

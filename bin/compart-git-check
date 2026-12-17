@@ -35,9 +35,10 @@
 # A new push destination asks only in a repository that already pushed
 # elsewhere: quietly redirecting your pushes is rare and dangerous,
 # while a new clone (or a first "git remote add") is routine, so we
-# just show it. The dossier's git/pushed lists each repository that's
-# ever had a push destination you approved, so removing a remote in one
-# session and adding another in the next still asks.
+# just show it, as we do a removed one. The dossier's git/pushed lists
+# each repository that's ever had a push destination you approved, so
+# removing a remote in one session and adding another in the next
+# still asks.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
@@ -177,7 +178,7 @@ risk() {
   [ "$kind" != config ] || what="${what%%=*}"
   [ "$kind" != hook ] || what="${what%% *}"
   if [ "$kind" = push-to ] && ! grep -Fxq -e "$repo" "$work/pushed"; then
-    echo "new its first push destination (e.g., a new clone): check it before you push from there."
+    echo new
     return
   fi
   while read -r pattern level text; do
@@ -191,10 +192,13 @@ risk() {
   echo ask
 }
 
-# Only an added risky line needs your approval, so we show that, and a
-# new repository's push destination, which doesn't; we record the rest
-# without a word (git-check-rationale.md says why).
-: > "$work/new"
+# Only an added risky line needs your approval, so we show that; we
+# also show, without asking, a new repository's push destination and a
+# removed one, so you see a redirect made in two steps (removing a
+# remote in one session and adding another in the next). We record the
+# rest without a word (git-check-rationale.md says why).
+: > "$work/risky"
+: > "$work/notes"
 diff "$approved" "$work/current" | while IFS= read -r line; do
   case "$line" in
     '> '*)
@@ -202,36 +206,31 @@ diff "$approved" "$work/current" | while IFS= read -r line; do
       r="$(risk "$line")"
       case "${r%% *}" in
         ask) out="$work/risky" label='RISKY:    ' ;;
-        new) out="$work/new" label='new:      ' ;;
+        new) out="$work/notes" label='new:      ' ;;
         *) continue ;;
       esac
-      printf '  %s %s\n' "$label" "$(printf '%s' "$line" | tr '\t' ' ')" >> "$out"
-      [ "${r#* }" = "$r" ] || printf '             %s\n' "${r#* }" >> "$out"
-      # Say where a redirected push used to go.
-      case "$line" in
-        *"${tab}push-to${tab}"*)
-          [ "$out" = "$work/new" ] && continue
-          repo="${line%%"$tab"*}" awk -F "$tab" \
-            '$1 == ENVIRON["repo"] && $2 == "push-to" { print "             before: " $3; n++ }
-            END { if (!n) print "             before: nowhere since you last approved, but it had a push destination earlier" }' \
-            "$approved" >> "$out"
-          ;;
-      esac
       ;;
+    '< '*"${tab}push-to${tab}"*)
+      line="${line#'< '}"
+      r=removed
+      out="$work/notes" label='removed:  '
+      ;;
+    *) continue ;;
   esac
+  printf '  %s %s\n' "$label" "$(printf '%s' "$line" | tr '\t' ' ')" >> "$out"
+  [ "${r#* }" = "$r" ] || printf '             %s\n' "${r#* }" >> "$out"
 done
-touch "$work/risky"
 
 if [ ! -s "$work/risky" ]; then
-  if [ -s "$work/new" ]; then
-    say "new push destinations in $root (recorded; nothing to approve):"
-    cat "$work/new" >&2
+  if [ -s "$work/notes" ]; then
+    say "changed push destinations in $root (recorded; nothing to approve):"
+    cat "$work/notes" >&2
   fi
   approve
   exit 0
 fi
 say "risky changes to the git settings in $root since you approved them:"
-cat "$work/risky" "$work/new" >&2
+cat "$work/risky" "$work/notes" >&2
 if "$yes" || ask "did you expect the RISKY changes (approve them all)?"; then
   approve
   say "approved; recorded them in $approved."

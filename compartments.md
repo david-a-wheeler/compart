@@ -208,8 +208,8 @@ is cheap insurance against surprise commands, not a boundary:
   out, or change where a plain `git push` goes), it shows that line
   and what it can do (e.g., "a filter driver: runs a command
   when..."), and asks you to approve. A push destination asks only in
-  a repository that had one before (it shows where that was); a new
-  clone's is just shown. It records any other change
+  a repository that had one before; a new clone's, and a removed one,
+  are just shown. It records any other change
   without a word, since you can't act on it. `git-check-rationale.md` says why each kind is in or out. If
   you don't approve, `compart` won't start a session, and after one it
   warns you not to run git there. So a risky change can't go unnoticed

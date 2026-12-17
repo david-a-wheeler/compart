@@ -757,8 +757,8 @@ gcheck --yes > /dev/null || failed "git check --yes"
 gcheck > /dev/null || failed "git check: after approval"
 # A new remote shows nothing until a branch pushes to it. A repository's
 # first push destination is shown, but doesn't ask; a different one
-# later asks, and says where it pushed before, even if it had none in
-# between.
+# later asks, even if it had none in between, and the old one is shown
+# as removed.
 git -C "$g" -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m x
 git -C "$g" remote add other https://example.org/first.git
 gcheck > /dev/null || failed "git check: reported an unused remote"
@@ -771,20 +771,23 @@ git -C "$g" remote set-url other https://example.org/other.git
 out="$(gcheck)" && failed "git check: accepted a changed push destination"
 printf '%s\n' "$out" | grep -qF 'RISKY:     . push-to https://example.org/other.git' ||
   failed "git check: didn't show a changed push destination: $out"
-printf '%s\n' "$out" | grep -qF 'before: https://example.org/first.git' ||
-  failed "git check: didn't say where it pushed before: $out"
+printf '%s\n' "$out" | grep -qF 'removed:   . push-to https://example.org/first.git' ||
+  failed "git check: didn't show the old push destination: $out"
+gcheck --yes > /dev/null
 git -C "$g" config --unset "branch.$gbranch.pushremote"
-gcheck > /dev/null || failed "git check: asked about a removed push destination"
+out="$(gcheck)" || failed "git check: asked about a removed push destination: $out"
+printf '%s\n' "$out" | grep -qF 'removed:   . push-to https://example.org/other.git' ||
+  failed "git check: didn't show a removed push destination: $out"
 git -C "$g" config "branch.$gbranch.pushremote" other
 out="$(gcheck)" && failed "git check: accepted a push destination returning after none"
-printf '%s\n' "$out" | grep -qF 'before: nowhere' || failed "git check: said nothing of none: $out"
 gcheck --yes > /dev/null
 # A new clone's push destination is shown, but doesn't ask.
 git init -q "$g/sub/clone"
 git -C "$g/sub/clone" remote add origin https://example.org/clone.git
 out="$(gcheck)" || failed "git check: asked about a new clone: $out"
-printf '%s\n' "$out" | grep -qF 'new:       sub/clone push-to https://example.org/clone.git' ||
-  failed "git check: didn't show a new clone's push destination: $out"
+[ "$out" = "compart: changed push destinations in $g (recorded; nothing to approve):
+  new:       sub/clone push-to https://example.org/clone.git" ] ||
+  failed "git check: didn't show just a new clone's push destination: $out"
 rm -rf "$g/sub/clone"
 gcheck > /dev/null || failed "git check: asked about a removed clone"
 # A nested repository and a planted hook aren't risky
@@ -817,9 +820,12 @@ gcheck --yes > /dev/null
 # A planted commondir, and a .git file git can't use.
 git init -q --bare "$fh/projects/evil.git"
 echo ../../evil.git > "$g/.git/commondir"
-# It isn't risky (we judge the settings it points to), so it's recorded
-# without a word; undoing it brings back where a push goes, which asks.
-out="$(gcheck)" && [ -z "$out" ] || failed "git check: spoke of a planted commondir: $out"
+# It isn't risky (we judge the settings it points to), so it doesn't
+# ask, but it shows the push destination it hides as removed; undoing
+# it brings that back, which asks.
+out="$(gcheck)" || failed "git check: asked about a planted commondir: $out"
+printf '%s\n' "$out" | grep -qF 'removed:   . push-to https://example.org/other.git' ||
+  failed "git check: didn't show the push destination a commondir hid: $out"
 rm "$g/.git/commondir"
 out="$(gcheck)" && failed "git check: didn't ask about the returning push destination"
 printf '%s\n' "$out" | grep -qF 'RISKY:     . push-to https://example.org/other.git' ||

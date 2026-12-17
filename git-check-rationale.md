@@ -42,13 +42,12 @@ your full access.
   (`branch.*`, `remote.pushdefault`, and `remote.NAME.url`), so adding
   a remote you never push to by default doesn't ask, but pointing a
   branch (or `origin`) somewhere new does. It asks only in a
-  repository that's had a push destination you approved, and shows
-  where it pushed before. Quietly redirecting an existing repository's
+  repository that's had a push destination you approved. Quietly redirecting an existing repository's
   pushes is rare in normal work, and it's what an agent would do to
   send your next push somewhere else. The dossier's `git/pushed`
   remembers every repository that's had one, so an agent can't remove
-  a remote in one session (which is silent) and add a different one in
-  the next to make it look new.
+  a remote in one session and add a different one in the next to make
+  it look new.
 - **`remote.*.push` and `remote.*.mirror`:** `push-to` records only the
   URL, but a refspec can land your `main` on a different branch (e.g.,
   one that triggers a deploy), and a mirror push deletes the remote's
@@ -69,7 +68,11 @@ your full access.
   `git remote add` in a repository that had none. That's routine (an
   agent clones a dependency to read it), and you'd rarely push from
   there, so asking would train you to say yes. But the agent picked
-  that URL, so we show it once; check it before you push from there.
+  that URL, so we show it once.
+- **A removed push destination:** removing one can't send your push
+  anywhere new, but showing it makes a redirect in two steps (remove
+  in one session, add in the next) easy to see, and next to a RISKY
+  new destination it shows where the repository used to push.
 
 ## What's recorded without a word
 

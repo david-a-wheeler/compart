@@ -378,8 +378,8 @@ we could find two, so one mistake doesn't break it.
   push destinations before and after each session, and shows you any
   risky change (`git-check-rationale.md` says which), refusing to start
   until you approve it. A new push destination counts as risky in a
-  repository that's had one before; a new clone's is shown without
-  asking.
+  repository that's had one before; a new clone's, and a removed one,
+  are shown without asking.
 - The agent can't push: the network policy allows only git's fetch.
 
 **R7 (recovery and accountability).**

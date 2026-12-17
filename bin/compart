@@ -69,6 +69,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart sh [COMMAND [ARGUMENT...]]
        compart dossier | check | help
        compart logs [list [PATTERN] | show NAME... | extract DIR]
+       compart log-review
        compart move|mv OLD NEW
        compart paste-in
        compart policy [show]
@@ -76,6 +77,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart policy set approvals ask|none
        compart policy set clipboard-out|clipboard-in yes|no
        compart policy set transcript-days DAYS
+       compart policy set log-review manual|after-session
 
 Run an AI harness, or a command, in this workspace's compartment.
 
@@ -86,6 +88,8 @@ Run an AI harness, or a command, in this workspace's compartment.
   dossier         print the workspace's dossier
   logs            list, show, or extract what's recorded about the
                   workspace's sessions (e.g., agents' transcripts)
+  log-review      have an AI agent review those, and report anything
+                  you should know, plus suggestions for better results
   move, mv        move workspace OLD to NEW, with its dossier (and those
                   of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
@@ -273,8 +277,8 @@ check_forward() {
 # read_policy DIR: read and check the policy in DIR (the dossier's
 # policy/, or a changed copy of it), setting $local_ports,
 # $expose_ports, $forward_ports, $env_lines, $approvals,
-# $clipboard_out, $clipboard_in, $extends, $transcript_days, and
-# $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
+# $clipboard_out, $clipboard_in, $extends, $transcript_days,
+# $log_review, and $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
 # why) if any of that fails, but still runs every check it can.
 read_policy() {
   rp_ok=true
@@ -293,6 +297,7 @@ read_policy() {
   extends="$(profile_lines "$1/extends")" || rp_ok=false
   # Missing, it's lib/policy's default.
   transcript_days="$(days "$1/transcript-days" 30)" || rp_ok=false
+  log_review="$(choice "$1/log-review" manual manual after-session)" || rp_ok=false
   nono_extra=""
   if [ -e "$1/nono-profile.json" ]; then
     if nono profile show "$1/nono-profile.json" --format manifest > /dev/null 2>&1; then
@@ -322,7 +327,23 @@ launch_checks() {
   else
     "$bin/compart-git-check" || lc_ok=false
   fi
+  review_notice
   "$lc_ok"
+}
+
+# review_notice: if the newest log review (see compart-log-review) found
+# something, and you haven't been told, say where it is, once.
+review_notice() {
+  rn_dir="$dossier/logs/reviews"
+  rn_new=""
+  for rn_f in "$rn_dir"/*.md; do
+    [ ! -f "$rn_f" ] || rn_new="${rn_f##*/}"
+  done
+  [ -n "$rn_new" ] || return 0
+  [ "$(cat "$rn_dir/.seen" 2> /dev/null)" != "$rn_new" ] || return 0
+  printf '%s\n' "$rn_new" > "$rn_dir/.seen"
+  [ "$(review_verdict "$rn_dir/$rn_new")" != NOTHING ] || return 0
+  say "the log review of ${rn_new%.md} found something to look at: run compart logs show reviews/$rn_new"
 }
 
 # check_workspace AFTER: what "compart check" checks (launch_checks, plus
@@ -387,7 +408,7 @@ policy_show() {
   echo "Policy for $ps_root, in $ps_dir:"
   ps_list="$(printf '%s' "$extends" | tr '\n' ' ')"
   printf '  %-18s %s\n' approvals "$approvals" clipboard-out "$clipboard_out" clipboard-in "$clipboard_in" \
-    extends "${ps_list:-(none)}" transcript-days "$transcript_days"
+    extends "${ps_list:-(none)}" transcript-days "$transcript_days" log-review "$log_review"
   for ps_f in local-ports expose-ports forward-ports; do
     ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
     ps_list="${ps_list% }"
@@ -414,6 +435,7 @@ Usage: compart policy [show]
        compart policy set approvals ask|none
        compart policy set clipboard-out|clipboard-in yes|no
        compart policy set transcript-days DAYS
+       compart policy set log-review manual|after-session
        compart policy help
 
 Show or change this workspace's policy: what its agents may do beyond
@@ -435,6 +457,10 @@ and clipboard-in, which apply at once.
   set transcript-days DAYS
                   keep copies of agents' transcripts DAYS days after
                   they last grew; 0 keeps none
+  set log-review manual|after-session
+                  whether an AI agent reviews the workspace's logs only
+                  when you run compart log-review, or also when each
+                  session ends
 
   FILE            VALUE
   local-ports     a port agents may serve on, on their own loopback
@@ -453,6 +479,7 @@ Edit nono-profile.json (a nono profile adding to the harness's) in
   compart policy set approvals none
   compart policy set clipboard-out no
   compart policy set transcript-days 90
+  compart policy set log-review after-session
 
 See compartments.md, "Workspace policy".
 EOF
@@ -486,9 +513,9 @@ policy_cmd() {
     return
   fi
   case "$1 $2" in
-    "set approvals" | "set clipboard-out" | "set clipboard-in") ;;
+    "set approvals" | "set clipboard-out" | "set clipboard-in" | "set log-review") ;;
     "set transcript-days") check_days "$2" "$3" ;;
-    "set "*) die "only approvals (ask or none), clipboard-out and clipboard-in (yes or no), and transcript-days can be set." ;;
+    "set "*) die "only approvals (ask or none), clipboard-out and clipboard-in (yes or no), transcript-days, and log-review (manual or after-session) can be set." ;;
     *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
     "add env") check_env "$2" "$3" ;;
     "add extends")
@@ -525,6 +552,7 @@ policy_cmd() {
     "set approvals none") say "approvals is now none: from the next launch, agents in the compartment act without asking you." ;;
     "set clipboard-in yes") say "clipboard-in is now yes: programs in the compartment now get everything you copy to the clipboard anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
     "set clipboard-"*) say "$2 is now $3, for running sessions too." ;;
+    "set log-review after-session") say "log-review is now after-session: from the next launch, an AI agent reviews this workspace's logs when each session ends, using what ~/.config/compart/log-review says." ;;
     "set transcript-days 0") say "transcript-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
     "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
@@ -552,7 +580,10 @@ if [ -n "${COMPART_KEY:-}" ]; then
     "dossier "*" 0") inside_dossier; exit 0 ;;
     "help "* | "-h "* | "--help "*) ;;
     "policy show "[01] | "policy help 1" | "policy -h 1" | "policy --help 1") ;;
-    *) die "inside a compartment, compart only shows this workspace's policy (compart policy) and dossier (compart dossier); only you can change the policy, outside every compartment." ;;
+    # A log reviewer reads the logs it was granted (see
+    # compart-log-review); the sandbox decides which it can read.
+    "logs --dir "*) ;;
+    *) die "inside a compartment, compart only shows this workspace's policy (compart policy) and dossier (compart dossier), and logs you name with --dir; only you can change the policy, outside every compartment." ;;
   esac
 fi
 case "$harness" in
@@ -571,6 +602,9 @@ case "$harness" in
     ;;
   logs)
     exec "$bin/compart-logs" "$@"
+    ;;
+  log-review)
+    exec "$bin/compart-log-review" "$@"
     ;;
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
@@ -595,6 +629,18 @@ launch_checks false || exit 1
 # After the git check, so we run git only on settings you approved.
 "$bin/compart-snapshot" take ||
   die "not starting without a snapshot of the workspace (see above)."
+# policy/log-review after-session: a reviewer that waits for this
+# session to end, started now, before we change the environment for
+# the session. Its messages go to the dossier; you hear of what it
+# finds at the next launch or compart check.
+if [ "$log_review" = after-session ]; then
+  if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/compart/log-review" ]; then
+    rotate_log "$dossier/logs/log-review.log"
+    setsid "$bin/compart-log-review" --after "$$" < /dev/null >> "$dossier/logs/log-review.log" 2>&1 &
+  else
+    say "WARNING: policy/log-review is after-session, but there's no reviewer in ${XDG_CONFIG_HOME:-$HOME/.config}/compart/log-review, so there'll be no review."
+  fi
+fi
 # Whether policy/approvals says "none": then the harness turns off its
 # own approval prompts, if it has any. The harness files, which
 # bin/compart sources, use yolo; shellcheck can't see across that

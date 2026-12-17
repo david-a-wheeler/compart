@@ -345,7 +345,7 @@ binds its grants at start, so a directory made later stays denied.
 | --- | --- | --- |
 | `workspace` | none | `DIR`'s real path when last launched |
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
-| `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs") |
+| `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs"); `reviews/` and `log-review.log` (see "Log review") |
 | `policy/` | read-only (nono `--read`) | what you let its agents do beyond the defaults (see "Workspace policy") |
 | `git/` | none | `approved`: the repositories' git settings you've approved; `pushed`: the repositories that have ever had a push destination you approved (see `compart-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
@@ -566,6 +566,7 @@ exception: they apply at once (see "The clipboard").
 | `clipboard-out` | `yes` or `no` | set your desktop's clipboard, with `yes` (the default; see "The clipboard") |
 | `clipboard-in` | `yes` or `no` | read your desktop's clipboard, with `yes` (the default is `no`; see "The clipboard") |
 | `transcript-days` | a number of days | nothing: it says how long to keep copies of their transcripts (see "Transcripts and logs") |
+| `log-review` | `manual` or `after-session` | nothing: it says whether an AI agent reviews their logs only when you ask, or also when each session ends (see "Log review") |
 | `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to nearly any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
@@ -1098,6 +1099,80 @@ agent, so think before you put them anywhere shared. Without Compart,
 the copies are still readable: `gzip -dc` for `.gz`, and for goose's
 chains, `zstd -d --patch-from=PREVIOUS FILE` from a keyframe on.
 
+### Log review
+
+`compart log-review`, run in a workspace, has an AI agent review what
+its agents did: every log in the dossier's `logs/` (all the transcripts
+`transcript-days` keeps, not just the latest session's), checked
+against the workspace and its snapshots. It reports anything you
+should know (malicious or problematic activity, or signs of problems
+such as repeated errors or work claimed but not done), plus
+suggestions that would significantly improve the efficiency or
+quality of the agents' results. So it's meant to be useful even when
+nothing's wrong.
+
+To set it up, put the command to run in `~/.config/compart/log-review`:
+a harness and its arguments, to which `compart log-review` adds the
+prompt as the last argument, e.g.:
+
+```
+pi -p
+```
+
+The prompt is `lib/log-review-prompt`, unless you put your own in
+`~/.config/compart/log-review-prompt`; `@@LOGS@@`, `@@WORKSPACE@@`, and
+`@@SNAPSHOTS@@` in it become those paths. Its final answer is the
+report; its first line is `NOTHING` if there's nothing worth your
+attention, else `FINDINGS`.
+
+To have it run on its own whenever a session in a workspace ends,
+`compart policy set log-review after-session` there; it's `manual` by
+default, since each review costs model time. The review then runs in
+the background, its messages go to `logs/log-review.log`, and if it
+finds something, `compart` tells you at the next launch or `compart
+check` (once). One review waits at a time per workspace: it reads
+every log, so that's enough.
+
+`compart logs` lists the reports, as `reviews/DATE.md`; we keep the
+newest 20. Read one with `compart logs show reviews/DATE.md`: the
+reviewer read text an agent chose, so its report is untrusted too,
+and `show` makes control characters visible.
+
+How it's built: the reviewer is an ordinary `compart` session, in its
+own workspace, `~/log-review` (or `COMPART_LOG_REVIEW_DIR`), so it
+gets every protection a session does, and its own transcripts are
+kept too. Before each review, `compart-log-review` empties that
+workspace's `state/`, `inbox/`, and `outbox/`, so nothing carries over
+from an earlier review (of this workspace or another), and writes its
+policy: `approvals none` (nobody's there to answer), no `extends` (so
+it reaches only its model), and a `nono-profile.json` that lets it
+read the reviewed workspace, its dossier's `logs/`, and its
+`snapshots/`, and nothing else of that dossier. Its current directory
+is `~/log-review`, so it doesn't load the reviewed workspace's project
+settings (e.g., its `AGENTS.md` or `.claude/`). Inside a compartment,
+`compart logs --dir` works (and only that form of `compart logs`), so
+the reviewer can read compressed logs; the sandbox decides which it
+can reach. We keep what it prints, not a file it writes, so it can't
+point us at another file (e.g., with a symlink).
+
+What to know:
+
+- **Who sees what:** the reviewer's model provider gets the workspace's
+  logs and files, including any secrets in them. With a local model
+  (e.g., pi with a local engine), nothing leaves the machine.
+- **It can be fooled:** text an agent left in the logs or workspace can
+  steer the report (e.g., "nothing to see here"), and a planted
+  `.git/config` can run a command if the reviewer runs git in the
+  workspace (it's told to use the snapshots instead). Either way, the
+  damage is a wrong report: the reviewer can't change the workspace or
+  its logs. So this is detection that may miss things, not a
+  guarantee; the deterministic checks (`compart-git-check`, the
+  transcript copier's warnings, and `nono.log`) remain the firmer
+  ground.
+- **One at a time:** reviews share `~/log-review`, so they take turns.
+  Its transcripts hold what every review read, from every workspace
+  reviewed; only you can read them.
+
 ## How it's built
 
 `compart` starts every agent like this:
@@ -1499,7 +1574,8 @@ Network:
   workspace and prepares its dossier; `compart-git-check`,
   `compart-snapshot`, and `compart-grant-check` are the checks around
   each session; `compart-transcripts` copies transcripts and logs
-  out, and `compart-logs` shows them; `compart-display` and
+  out, and `compart-logs` shows them; `compart-log-review` has an
+  agent review them; `compart-display` and
   `compart-display-copy` give a compartment its own display.
 - `lib/`: data and helpers they read: `compart.sh` (what the commands
   share), `compartment-paths` (what's private to each compartment),

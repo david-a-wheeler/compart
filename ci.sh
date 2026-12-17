@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -874,6 +874,77 @@ out="$(cd "$g" && wsenv PATH="$wst/plant-bin:$PATH" setsid -w "$cbin/compart" sh
 # g1's settings are risky on purpose, so if a later step fails, a kept
 # g1 would just set off your own git checks; keep it only if it failed.
 [ "$fail" -ne "$gfail" ] || rm -rf "$(dos "$g")" "$g"
+
+# compart log-review: runs the reviewer as a session in ~/log-review,
+# fresh each time, granted the reviewed workspace, its logs, and its
+# snapshots, and keeps what it prints in the reviewed dossier's
+# logs/reviews/. A stand-in session prints a verdict, then what it got.
+r="$fh/projects/r1"
+mkdir -p "$r" "$wst/rbin"
+prep "$r"
+rd="$(dos "$r")"
+{
+  printf '#!/bin/sh\necho "${VERDICT:-FINDINGS}"\n'
+  printf 'while [ $# -gt 0 ]; do\n  [ "$1" != --nono-extra ] || cat "$2"\n  last="$1"\n  shift\ndone\n'
+  printf 'printf "PROMPT:%%s\\n" "$last"\nprintf "DISPLAY:%%s\\n" "${WAYLAND_DISPLAY-unset}"\n'
+} > "$wst/rbin/stub-enter"
+chmod 755 "$wst/rbin/stub-enter"
+review() { (cd "$r" && wsenv PATH="$wst/rbin:$PATH" WAYLAND_DISPLAY=w setsid -w "$@" 2>&1); }
+out="$(review "$cbin/compart" log-review)" && failed "log-review ran with no reviewer set"
+printf '%s\n' "$out" | grep -q "no reviewer set" || failed "log-review: said there's no reviewer: $out"
+mkdir -p "$fh/.config/compart"
+echo 'sh -c "exit 0"' > "$fh/.config/compart/log-review"
+out="$(review "$cbin/compart" log-review)" || failed "log-review: $out"
+printf '%s\n' "$out" | grep -q "found something to look at: run compart logs show reviews/" ||
+  failed "log-review: said it found something: $out"
+rr="$(ls "$rd/logs/reviews/"*.md)"
+[ "$(sed -n 1p "$rr")" = FINDINGS ] || failed "log-review: kept what the reviewer printed"
+grep -qF "\"$(cd "$r" && pwd -P)/\"" "$rr" && failed "log-review: oops, granted a path with a slash"
+for want in "\"$(cd "$r" && pwd -P)\"" "\"$rd/logs\"" "PROMPT:" "compart logs --dir $rd/logs list" "DISPLAY:unset"; do
+  grep -qF -- "$want" "$rr" || failed "log-review: the reviewer got $want"
+done
+grep -qF "\"$rd/policy" "$rr" && failed "log-review: granted the reviewed dossier's policy"
+rv="$(dos "$fh/log-review")"
+[ "$(grep -v '^#' "$rv/policy/approvals")" = none ] || failed "log-review: the reviewer has no approval prompts"
+[ -z "$(grep -v '^#' "$rv/policy/extends")" ] || failed "log-review: the reviewer extends nothing"
+[ "$(grep -v '^#' "$rv/policy/log-review")" = manual ] || failed "log-review: the reviewer isn't reviewed itself"
+# Each review starts fresh, and you've been told of this one.
+: > "$rv/state/planted"
+: > "$rv/outbox/planted"
+sleep 1
+out="$(review "$cbin/compart" log-review)" || failed "log-review again: $out"
+[ ! -e "$rv/state/planted" ] && [ ! -e "$rv/outbox/planted" ] || failed "log-review: started fresh"
+out="$(review "$cbin/compart" check)" || :
+printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of a review you'd seen: $out"
+# One that ran on its own (after a session) is told of once, at the
+# next check, unless it found nothing.
+sleep 1
+review "$cbin/compart-log-review" --after 999999999 > /dev/null
+out="$(review "$cbin/compart" check)" || :
+printf '%s\n' "$out" | grep -q "the log review of .* found something to look at" ||
+  failed "compart check: told you of a new review: $out"
+out="$(review "$cbin/compart" check)" || :
+printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of a review twice: $out"
+sleep 1
+VERDICT=NOTHING review "$cbin/compart-log-review" --after 999999999 > /dev/null
+out="$(review "$cbin/compart" check)" || :
+printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of an empty review: $out"
+# after-session starts one when a session ends.
+review "$cbin/compart" policy set log-review after-session > /dev/null || failed "policy set log-review"
+n="$(ls "$rd/logs/reviews/"*.md | wc -l)"
+review "$cbin/compart" sh true > /dev/null || failed "log-review: a session with after-session"
+i=0
+while [ "$(ls "$rd/logs/reviews/"*.md | wc -l)" -le "$n" ] && [ "$i" -lt 30 ]; do
+  sleep 1
+  i=$((i + 1))
+done
+[ "$i" -lt 30 ] || failed "log-review: after-session reviewed after a session: $(cat "$rd/logs/log-review.log")"
+# Inside a compartment, compart logs reads only what you name.
+(cd "$r" && wsenv COMPART_KEY=x "$cbin/compart" logs --dir "$rd/logs" list > /dev/null) ||
+  failed "compart logs --dir in a compartment"
+(cd "$r" && wsenv COMPART_KEY=x "$cbin/compart" logs list > /dev/null 2>&1) &&
+  failed "compart logs without --dir in a compartment"
+rm -rf "$r" "$rd" "$fh/log-review" "$rv" "$fh/.config/compart"
 
 # compart-snapshot: saves tracked files' exact bytes (no repository
 # attributes apply), skips a snapshot when nothing changed, writes no

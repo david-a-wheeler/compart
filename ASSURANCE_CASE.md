@@ -392,6 +392,11 @@ we could find two, so one mistake doesn't break it.
   anew, keeping the old copy, and changes that would hide later
   entries (e.g., `chmod 000`) get a warning (see compartments.md,
   "Transcripts and logs").
+- `compart log-review` (on demand, or after each session if you set it)
+  has an AI agent review all of a workspace's logs against its
+  snapshots, in a fresh compartment that can only read them. That's
+  detection that an injected log can fool, so it adds to the checks
+  above rather than replacing any (see compartments.md, "Log review").
 
 ## 6. Secure design principles
 

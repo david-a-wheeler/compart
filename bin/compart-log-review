@@ -1,0 +1,143 @@
+#!/bin/sh
+# compart-log-review: have an AI agent review what agents did in a
+# workspace (its dossier's logs/), and report anything you should know,
+# plus suggestions for better results. compart log-review runs this;
+# so does compart, when a session ends, if the workspace's
+# policy/log-review says after-session. See compartments.md, "Log
+# review".
+#
+# Usage: compart-log-review [--after PID] [DIR]
+#   --after PID  wait for process PID (a compart session) to end first,
+#                and skip the review if another is already waiting
+# DIR defaults to the current directory.
+#
+# The reviewer is an ordinary compart session, in its own workspace
+# (~/log-review, or COMPART_LOG_REVIEW_DIR), so it gets every
+# protection a session does. Before each review, we empty that
+# workspace's dossier's state/, inbox/, and outbox/, so nothing carries
+# over from an earlier review, and write its policy: no approval
+# prompts, no extra network access, and a nono profile that lets it
+# read the reviewed workspace, its logs/, and its snapshots/. It can't
+# change them, or read the rest of the reviewed dossier.
+#
+# ~/.config/compart/log-review says what to run: its first line is a
+# harness and its arguments (e.g., "pi -p"), to which we add the prompt
+# (~/.config/compart/log-review-prompt, or else lib/log-review-prompt,
+# with @@LOGS@@, @@WORKSPACE@@, and @@SNAPSHOTS@@ replaced). We keep
+# what the reviewer prints, its final answer, in the reviewed dossier's
+# logs/reviews/, where no agent can reach. That's text an agent chose,
+# so read it with compart logs show, which shows control characters
+# safely. We keep the newest 20.
+set -eu
+# shellcheck source=SCRIPTDIR/../lib/compart.sh
+. "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
+me="compart log-review"
+
+usage() {
+  echo "Usage: compart log-review [DIR]" >&2
+  exit 2
+}
+after=""
+if [ "${1:-}" = --after ]; then
+  [ $# -ge 2 ] || usage
+  case "$2" in '' | *[!0-9]*) die "PID isn't a number: $2" ;; esac
+  after="$2"
+  shift 2
+fi
+case "${1:-}" in -*) usage ;; esac
+[ $# -le 1 ] || usage
+root="$("$bin/compart-workspace" root "${1:-.}")"
+dossier="$("$bin/compart-workspace" dossier "${1:-.}")"
+[ -d "$dossier/logs" ] || die "$root has no dossier yet, so nothing to review."
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/compart"
+command="$(grep -v -e '^#' -e '^[[:space:]]*$' "$config/log-review" 2> /dev/null | head -n 1)" || :
+[ -n "$command" ] ||
+  die "no reviewer set: put the command to run in $config/log-review, e.g., \"pi -p\" (see compartments.md, \"Log review\")."
+prompt_file="$config/log-review-prompt"
+[ -f "$prompt_file" ] || prompt_file="$lib/log-review-prompt"
+
+review_dir="${COMPART_LOG_REVIEW_DIR:-$HOME/log-review}"
+[ -d "$review_dir" ] || mkdir "$review_dir"
+review_root="$(cd "$review_dir" && pwd -P)"
+[ "$review_root" != "$root" ] || die "$root is where reviews run; it has nothing to review."
+
+reviews="$dossier/logs/reviews"
+[ -d "$reviews" ] || mkdir -m 700 "$reviews"
+if [ -n "$after" ]; then
+  while kill -0 "$after" 2> /dev/null; do sleep 5; done
+  # Each review reads every log, so one waiting is enough.
+  exec 8> "$reviews/queued.lock"
+  flock -n 8 || exit 0
+fi
+
+# One review at a time, since they share the review workspace.
+review_dossier="$(cd "$review_root" && "$bin/compart-workspace" prepare --yes)"
+exec 7> "$review_dossier/logs/review.lock"
+flock 7
+[ -z "$after" ] || exec 8>&-
+
+# A fresh reviewer: prepare makes these again, empty.
+rm -rf "$review_dossier/state" "$review_dossier/inbox" "$review_dossier/outbox"
+(cd "$review_root" && "$bin/compart-workspace" prepare --yes) > /dev/null
+snapshots="$dossier/snapshots"
+[ -d "$snapshots" ] || snapshots="(none: this workspace has no snapshots)"
+for p in "$root" "$dossier"; do
+  # nono expands $HOME and the like in a profile's paths.
+  case "$p" in *'$'*) die "can't grant $p to the reviewer, since it has a \$." ;; esac
+done
+pol="$review_dossier/policy"
+note="# compart log-review writes this before each review."
+printf '%s\nnone\n' "$note" > "$pol/approvals"
+printf '%s\n' "$note" > "$pol/extends"
+printf '%s\nmanual\n' "$note" > "$pol/log-review"
+set -- "$root" "$dossier/logs"
+[ ! -d "$dossier/snapshots" ] || set -- "$@" "$dossier/snapshots"
+python3 -I -c 'import json, sys; print(json.dumps({"filesystem": {"read": sys.argv[1:]}}, indent=2))' \
+  "$@" > "$pol/nono-profile.json"
+
+prompt="$(LOGS="$dossier/logs" WORKSPACE="$root" SNAPSHOTS="$snapshots" awk '
+  function rep(s, from, to,   i, out) {
+    out = ""
+    while ((i = index(s, from)) > 0) {
+      out = out substr(s, 1, i - 1) to
+      s = substr(s, i + length(from))
+    }
+    return out s
+  }
+  {
+    s = rep($0, "@@LOGS@@", ENVIRON["LOGS"])
+    s = rep(s, "@@WORKSPACE@@", ENVIRON["WORKSPACE"])
+    print rep(s, "@@SNAPSHOTS@@", ENVIRON["SNAPSHOTS"])
+  }' "$prompt_file")"
+
+# Your own file, so we let it quote arguments as the shell does.
+eval "set -- $command"
+stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
+report="$reviews/$stamp.md"
+say "reviewing $root's logs with \"$command\", in $review_root; this can take a while..."
+status=0
+# The reviewer needs no display. Its messages go to stderr, as yours.
+(cd "$review_root" && env -u WAYLAND_DISPLAY -u DISPLAY "$bin/compart" "$@" "$prompt") \
+  < /dev/null > "$reviews/.$stamp.out" || status=$?
+if [ "$status" -ne 0 ]; then
+  printf 'FINDINGS\n\ncompart log-review: the reviewer exited with status %s, so this report may be incomplete.\n\n' "$status"
+fi > "$report.new"
+cat "$reviews/.$stamp.out" >> "$report.new"
+rm -f "$reviews/.$stamp.out"
+mv "$report.new" "$report"
+
+# Keep the newest 20.
+n=0
+for f in $(cd "$reviews" && printf '%s\n' *.md | sort -r); do
+  n=$((n + 1))
+  [ "$n" -le 20 ] || rm -f "$reviews/$f"
+done
+
+if [ "$(review_verdict "$report")" = NOTHING ]; then
+  say "the review found nothing that needs your attention (compart logs show reviews/$stamp.md)."
+else
+  say "the review found something to look at: run compart logs show reviews/$stamp.md in $root."
+fi
+# You've been told, unless this ran on its own after a session.
+[ -n "$after" ] || printf '%s\n' "$stamp.md" > "$reviews/.seen"

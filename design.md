@@ -285,6 +285,36 @@ agent can. Decisions a later change might undo:
   we can change it. On a terminal, it makes control and format
   characters visible, since an agent chose these bytes.
 
+## Log review: an ordinary session, reset each time
+
+`compart log-review` has an AI agent review a workspace's logs (see
+compartments.md, "Log review"). Decisions a later change might undo:
+
+- The reviewer is an ordinary `compart` session in its own workspace
+  (`~/log-review`), not new launcher code, so it gets every protection
+  a session does, and its policy (read-only grants, no approval
+  prompts, no extra network) is just policy files we write.
+- Not in the reviewed compartment: its agent controls that harness's
+  state (hooks, extensions, instructions), so it could configure its
+  reviewer. Nor in the reviewed workspace as current directory, whose
+  project settings a harness would load.
+- One review workspace, reset each time (its `state/`, `inbox/`, and
+  `outbox/`), rather than one per workspace: nothing carries over
+  between reviews, and there are no names to work out. The cost: they
+  take turns, and its transcripts hold every review's input.
+- Every log, every time, not just what's new since the last review:
+  a problem spread over many sessions shows only when you see them
+  together, and `transcript-days` already bounds how much there is.
+- We keep what the reviewer prints, not a file it writes: copying a
+  file it controls, from outside the sandbox, could follow a symlink
+  to your other files.
+- `manual` by default, since each review costs model time;
+  `after-session` starts the waiting reviewer when the session starts,
+  before `compart` changes the environment for the session, rather
+  than when it ends.
+- It also suggests improvements, so it's worth running when nothing's
+  wrong, not only as a security check.
+
 ## Snapshots before each session
 
 Compart takes a snapshot of the files the workspace's git repository

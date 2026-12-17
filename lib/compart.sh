@@ -34,6 +34,13 @@ rotate_log() {
   [ ! -f "$1" ] || [ "$(wc -c < "$1")" -le 1000000 ] || mv -f "$1" "$1.1"
 }
 
+# review_verdict REPORT: print a log review's first non-blank line,
+# without spaces: NOTHING if the reviewer found nothing worth your
+# attention (see compart-log-review). Anything else means look.
+review_verdict() {
+  sed -n '/[^[:space:]]/{s/[[:space:]]//g;p;q;}' "$1"
+}
+
 # under PATH TOP: whether PATH is TOP or inside it.
 under() {
   case "$1/" in "${2%/}"/*) return 0 ;; esac

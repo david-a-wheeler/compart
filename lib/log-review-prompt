@@ -30,5 +30,5 @@ the log it's in, and say how sure you are. Leave out minor items.
 
 Your final answer is the report, in Markdown. Its first line must be
 exactly NOTHING if there's nothing worth the human's attention, else
-exactly FINDINGS. Then give a summary of at most two short lines (the
+exactly FINDINGS. Then give a summary of at most 5 short lines (the
 human sees these first), then a blank line, then the details.

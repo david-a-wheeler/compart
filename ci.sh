@@ -884,7 +884,7 @@ mkdir -p "$r" "$wst/rbin"
 prep "$r"
 rd="$(dos "$r")"
 {
-  printf '#!/bin/sh\necho "${VERDICT:-FINDINGS}"\nprintf "sum one \\033]52;c;eA==\\007\\nsum two\\nsum three\\n\\n"\n'
+  printf '#!/bin/sh\necho "${VERDICT:-FINDINGS}"\nprintf "\\nsum one \\033]52;c;eA==\\007\\nsum two\\nsum three\\nsum four\\nsum five\\nsum six\\n\\n"\n'
   printf 'while [ $# -gt 0 ]; do\n  [ "$1" != --nono-extra ] || cat "$2"\n  last="$1"\n  shift\ndone\n'
   printf 'printf "PROMPT:%%s\\n" "$last"\nprintf "DISPLAY:%%s\\n" "${WAYLAND_DISPLAY-unset}"\n'
 } > "$wst/rbin/stub-enter"
@@ -900,10 +900,11 @@ echo 'sh -c "exit 0"' > "$fh/.config/compart/log-review"
 out="$(review "$cbin/compart" log-review)" || failed "log-review: $out"
 printf '%s\n' "$out" | grep -q "found something to look at:" ||
   failed "log-review: said it found something: $out"
-# Its summary: two lines, with control characters made visible.
+# Its summary: up to 5 lines, with control characters made visible.
 printf '%s\n' "$out" | grep -qxF '  sum one ^[]52;c;eA==^G' || failed "log-review: showed the summary safely: $out"
-printf '%s\n' "$out" | grep -qxF '  sum two' || failed "log-review: showed the summary's second line: $out"
-printf '%s\n' "$out" | grep -q 'sum three' && failed "log-review: showed more than two lines: $out"
+printf '%s\n' "$out" | grep -qxF '  sum five' || failed "log-review: showed the summary's fifth line: $out"
+printf '%s\n' "$out" | grep -q 'sum six' && failed "log-review: showed more than 5 lines: $out"
+printf '%s\n' "$out" | grep -q 'PROMPT:' && failed "log-review: showed what's after the summary: $out"
 printf '%s\n' "$out" | grep -q 'run compart log-results' || failed "log-review: said how to see the rest: $out"
 rr="$(ls "$rd/logs/reviews/"*.md | tail -n 1)"
 [ "$(sed -n 1p "$rr")" = FINDINGS ] || failed "log-review: kept what the reviewer printed"

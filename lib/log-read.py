@@ -22,9 +22,10 @@ bytes. "extract" writes each log, as plain text, into DIR under its
 name, refusing to replace a file there; copy DIR anywhere (e.g., to
 another machine, for a record no one on this one can change).
 "summary" prints a log review's summary (see compart-log-review): the
-first two non-blank lines after its verdict, indented, each cut to 300
-characters, and always with those characters visible, since it's for
-compart's messages.
+lines after its verdict (its first non-blank line), up to the next
+blank line, at most 5, indented, each cut to 300 characters, and
+always with those characters visible, since it's for compart's
+messages.
 """
 
 import fnmatch
@@ -173,8 +174,15 @@ def main(argv):
             else:
                 sys.stdout.buffer.write(data)
     elif cmd == "summary" and len(args) == 1:
-        lines = [l for l in decode(names[matching(names, args)[0]], cache).split(b"\n") if l.strip()]
-        for line in lines[1:3]:
+        lines = decode(names[matching(names, args)[0]], cache).split(b"\n")
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        lines = lines[1:]
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        for line in lines[:5]:
+            if not line.strip():
+                break
             print("  " + visible(line[:1200]).strip()[:300], file=sys.stderr)
     elif cmd == "extract" and len(args) == 1:
         os.makedirs(args[0], mode=0o700, exist_ok=True)

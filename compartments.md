@@ -1123,7 +1123,8 @@ The prompt is `lib/log-review-prompt`, unless you put your own in
 `~/.config/compart/log-review-prompt`; `@@LOGS@@`, `@@WORKSPACE@@`, and
 `@@SNAPSHOTS@@` in it become those paths. Its final answer is the
 report: its first line is `NOTHING` if there's nothing worth your
-attention, else `FINDINGS`, then a summary of at most two lines. When
+attention, else `FINDINGS`, then a summary of at most 5 lines, ending
+at a blank line. When
 a review ends, `compart log-review` prints that verdict and summary,
 and `compart log-results` shows the newest report in full.
 

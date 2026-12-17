@@ -21,13 +21,13 @@
 # change them, or read the rest of the reviewed dossier.
 #
 # ~/.config/compart/log-review says what to run: its first line is a
-# harness and its arguments (e.g., "pi -p"), to which we add the prompt
+# harness and its arguments (by default, "pi -p"), to which we add the prompt
 # (~/.config/compart/log-review-prompt, or else lib/log-review-prompt,
 # with @@LOGS@@, @@WORKSPACE@@, and @@SNAPSHOTS@@ replaced). We keep
 # what the reviewer prints, its final answer, in the reviewed dossier's
 # logs/reviews/, where no agent can reach. That's text an agent chose,
-# so read it with compart logs show, which shows control characters
-# safely. We keep the newest 20.
+# so we show it, and its summary, with control characters made visible
+# (compart log-results). We keep the newest 20.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
@@ -52,8 +52,7 @@ dossier="$("$bin/compart-workspace" dossier "${1:-.}")"
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/compart"
 command="$(grep -v -e '^#' -e '^[[:space:]]*$' "$config/log-review" 2> /dev/null | head -n 1)" || :
-[ -n "$command" ] ||
-  die "no reviewer set: put the command to run in $config/log-review, e.g., \"pi -p\" (see compartments.md, \"Log review\")."
+[ -n "$command" ] || command="pi -p"
 prompt_file="$config/log-review-prompt"
 [ -f "$prompt_file" ] || prompt_file="$lib/log-review-prompt"
 
@@ -134,10 +133,9 @@ for f in $(cd "$reviews" && printf '%s\n' *.md | sort -r); do
   [ "$n" -le 20 ] || rm -f "$reviews/$f"
 done
 
-if [ "$(review_verdict "$report")" = NOTHING ]; then
-  say "the review found nothing that needs your attention (compart logs show reviews/$stamp.md)."
-else
-  say "the review found something to look at: run compart logs show reviews/$stamp.md in $root."
+# You're told now, unless this ran on its own after a session; then
+# compart tells you at the next launch or compart check.
+if [ -z "$after" ]; then
+  review_tell "$report"
+  printf '%s\n' "$stamp.md" > "$reviews/.seen"
 fi
-# You've been told, unless this ran on its own after a session.
-[ -n "$after" ] || printf '%s\n' "$stamp.md" > "$reviews/.seen"

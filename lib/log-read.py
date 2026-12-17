@@ -5,6 +5,7 @@ it's stored (plain, gzip, or chained zstd; see transcript-copy.py).
 Usage: log-read.py LOGS list [PATTERN]
        log-read.py LOGS show NAME...
        log-read.py LOGS extract DIR
+       log-read.py LOGS summary NAME
 
 compart-logs runs this outside every sandbox. A log's NAME is its path
 under LOGS without the storage's suffixes (".gz", ".zst", and a
@@ -20,6 +21,10 @@ overrides) visible; piped or redirected, it writes the logs' exact
 bytes. "extract" writes each log, as plain text, into DIR under its
 name, refusing to replace a file there; copy DIR anywhere (e.g., to
 another machine, for a record no one on this one can change).
+"summary" prints a log review's summary (see compart-log-review): the
+first two non-blank lines after its verdict, indented, each cut to 300
+characters, and always with those characters visible, since it's for
+compart's messages.
 """
 
 import fnmatch
@@ -167,6 +172,10 @@ def main(argv):
                 sys.stdout.flush()
             else:
                 sys.stdout.buffer.write(data)
+    elif cmd == "summary" and len(args) == 1:
+        lines = [l for l in decode(names[matching(names, args)[0]], cache).split(b"\n") if l.strip()]
+        for line in lines[1:3]:
+            print("  " + visible(line[:1200]).strip()[:300], file=sys.stderr)
     elif cmd == "extract" and len(args) == 1:
         os.makedirs(args[0], mode=0o700, exist_ok=True)
         for n in sorted(names):

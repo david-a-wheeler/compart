@@ -1,9 +1,10 @@
 # When an AI agent reviews this workspace's logs (what its agents did),
 # reporting anything you should know, plus suggestions for better
 # results: manual (only when you run compart log-review) or
-# after-session (also when each session here ends). The reviewer, set
-# in ~/.config/compart/log-review, reads this workspace, its logs, and
-# its snapshots, and sends them to its model's provider.
+# after-session (also when each session here ends). The reviewer (pi -p,
+# unless ~/.config/compart/log-review says otherwise) reads this
+# workspace, its logs, and its snapshots, and sends them to its model's
+# provider.
 # Lines starting with "#", and blank lines, don't count. See
 # compartments.md, "Log review".
 manual

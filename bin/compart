@@ -69,7 +69,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart sh [COMMAND [ARGUMENT...]]
        compart dossier | check | help
        compart logs [list [PATTERN] | show NAME... | extract DIR]
-       compart log-review
+       compart log-review | log-results
        compart move|mv OLD NEW
        compart paste-in
        compart policy [show]
@@ -90,6 +90,7 @@ Run an AI harness, or a command, in this workspace's compartment.
                   workspace's sessions (e.g., agents' transcripts)
   log-review      have an AI agent review those, and report anything
                   you should know, plus suggestions for better results
+  log-results     show the newest log review's full report
   move, mv        move workspace OLD to NEW, with its dossier (and those
                   of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
@@ -343,7 +344,20 @@ review_notice() {
   [ "$(cat "$rn_dir/.seen" 2> /dev/null)" != "$rn_new" ] || return 0
   printf '%s\n' "$rn_new" > "$rn_dir/.seen"
   [ "$(review_verdict "$rn_dir/$rn_new")" != NOTHING ] || return 0
-  say "the log review of ${rn_new%.md} found something to look at: run compart logs show reviews/$rn_new"
+  review_tell "$rn_dir/$rn_new"
+}
+
+# log_results: show the newest log review's report in full, and note
+# that you've seen it.
+log_results() {
+  lr_dir="$("$bin/compart-workspace" dossier)/logs/reviews"
+  lr_new=""
+  for lr_f in "$lr_dir"/*.md; do
+    [ ! -f "$lr_f" ] || lr_new="${lr_f##*/}"
+  done
+  [ -n "$lr_new" ] || die "there's no log review here yet; run compart log-review to make one."
+  printf '%s\n' "$lr_new" > "$lr_dir/.seen"
+  exec "$bin/compart-logs" show "reviews/$lr_new"
 }
 
 # check_workspace AFTER: what "compart check" checks (launch_checks, plus
@@ -552,7 +566,7 @@ policy_cmd() {
     "set approvals none") say "approvals is now none: from the next launch, agents in the compartment act without asking you." ;;
     "set clipboard-in yes") say "clipboard-in is now yes: programs in the compartment now get everything you copy to the clipboard anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
     "set clipboard-"*) say "$2 is now $3, for running sessions too." ;;
-    "set log-review after-session") say "log-review is now after-session: from the next launch, an AI agent reviews this workspace's logs when each session ends, using what ~/.config/compart/log-review says." ;;
+    "set log-review after-session") say "log-review is now after-session: from the next launch, an AI agent reviews this workspace's logs when each session ends, using what ~/.config/compart/log-review says (by default, pi -p)." ;;
     "set transcript-days 0") say "transcript-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
     "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
@@ -606,6 +620,10 @@ case "$harness" in
   log-review)
     exec "$bin/compart-log-review" "$@"
     ;;
+  log-results)
+    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    log_results
+    ;;
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" move "$@"
@@ -634,12 +652,8 @@ launch_checks false || exit 1
 # the session. Its messages go to the dossier; you hear of what it
 # finds at the next launch or compart check.
 if [ "$log_review" = after-session ]; then
-  if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/compart/log-review" ]; then
-    rotate_log "$dossier/logs/log-review.log"
-    setsid "$bin/compart-log-review" --after "$$" < /dev/null >> "$dossier/logs/log-review.log" 2>&1 &
-  else
-    say "WARNING: policy/log-review is after-session, but there's no reviewer in ${XDG_CONFIG_HOME:-$HOME/.config}/compart/log-review, so there'll be no review."
-  fi
+  rotate_log "$dossier/logs/log-review.log"
+  setsid "$bin/compart-log-review" --after "$$" < /dev/null >> "$dossier/logs/log-review.log" 2>&1 &
 fi
 # Whether policy/approvals says "none": then the harness turns off its
 # own approval prompts, if it has any. The harness files, which

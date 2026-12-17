@@ -884,20 +884,28 @@ mkdir -p "$r" "$wst/rbin"
 prep "$r"
 rd="$(dos "$r")"
 {
-  printf '#!/bin/sh\necho "${VERDICT:-FINDINGS}"\n'
+  printf '#!/bin/sh\necho "${VERDICT:-FINDINGS}"\nprintf "sum one \\033]52;c;eA==\\007\\nsum two\\nsum three\\n\\n"\n'
   printf 'while [ $# -gt 0 ]; do\n  [ "$1" != --nono-extra ] || cat "$2"\n  last="$1"\n  shift\ndone\n'
   printf 'printf "PROMPT:%%s\\n" "$last"\nprintf "DISPLAY:%%s\\n" "${WAYLAND_DISPLAY-unset}"\n'
 } > "$wst/rbin/stub-enter"
 chmod 755 "$wst/rbin/stub-enter"
 review() { (cd "$r" && wsenv PATH="$wst/rbin:$PATH" WAYLAND_DISPLAY=w setsid -w "$@" 2>&1); }
-out="$(review "$cbin/compart" log-review)" && failed "log-review ran with no reviewer set"
-printf '%s\n' "$out" | grep -q "no reviewer set" || failed "log-review: said there's no reviewer: $out"
+out="$(review "$cbin/compart" log-results)" && failed "log-results with no review"
+printf '%s\n' "$out" | grep -q "no log review here yet" || failed "log-results: said there's none: $out"
+# With no ~/.config/compart/log-review, the reviewer is pi -p.
+out="$(review "$cbin/compart" log-review)" || failed "log-review with no reviewer set: $out"
+printf '%s\n' "$out" | grep -qF 'with "pi -p"' || failed "log-review: ran pi -p by default: $out"
 mkdir -p "$fh/.config/compart"
 echo 'sh -c "exit 0"' > "$fh/.config/compart/log-review"
 out="$(review "$cbin/compart" log-review)" || failed "log-review: $out"
-printf '%s\n' "$out" | grep -q "found something to look at: run compart logs show reviews/" ||
+printf '%s\n' "$out" | grep -q "found something to look at:" ||
   failed "log-review: said it found something: $out"
-rr="$(ls "$rd/logs/reviews/"*.md)"
+# Its summary: two lines, with control characters made visible.
+printf '%s\n' "$out" | grep -qxF '  sum one ^[]52;c;eA==^G' || failed "log-review: showed the summary safely: $out"
+printf '%s\n' "$out" | grep -qxF '  sum two' || failed "log-review: showed the summary's second line: $out"
+printf '%s\n' "$out" | grep -q 'sum three' && failed "log-review: showed more than two lines: $out"
+printf '%s\n' "$out" | grep -q 'run compart log-results' || failed "log-review: said how to see the rest: $out"
+rr="$(ls "$rd/logs/reviews/"*.md | tail -n 1)"
 [ "$(sed -n 1p "$rr")" = FINDINGS ] || failed "log-review: kept what the reviewer printed"
 grep -qF "\"$(cd "$r" && pwd -P)/\"" "$rr" && failed "log-review: oops, granted a path with a slash"
 for want in "\"$(cd "$r" && pwd -P)\"" "\"$rd/logs\"" "PROMPT:" "compart logs --dir $rd/logs list" "DISPLAY:unset"; do
@@ -944,6 +952,14 @@ done
   failed "compart logs --dir in a compartment"
 (cd "$r" && wsenv COMPART_KEY=x "$cbin/compart" logs list > /dev/null 2>&1) &&
   failed "compart logs without --dir in a compartment"
+# log-results shows the newest report in full (with control characters
+# made visible on a terminal; here, its exact bytes), and marks it seen.
+sleep 1
+review "$cbin/compart-log-review" --after 999999999 > /dev/null
+out="$(review "$cbin/compart" log-results)" || failed "log-results: $out"
+printf '%s\n' "$out" | grep -q '^PROMPT:' || failed "log-results: showed the report: $out"
+out="$(review "$cbin/compart" check)" || :
+printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of a review log-results showed: $out"
 rm -rf "$r" "$rd" "$fh/log-review" "$rv" "$fh/.config/compart"
 
 # compart-snapshot: saves tracked files' exact bytes (no repository

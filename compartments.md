@@ -1111,32 +1111,36 @@ suggestions that would significantly improve the efficiency or
 quality of the agents' results. So it's meant to be useful even when
 nothing's wrong.
 
-To set it up, put the command to run in `~/.config/compart/log-review`:
-a harness and its arguments, to which `compart log-review` adds the
-prompt as the last argument, e.g.:
+The reviewer is `pi -p`, unless you put another command in
+`~/.config/compart/log-review`: a harness and its arguments, to which
+`compart log-review` adds the prompt as the last argument, e.g.:
 
 ```
-pi -p
+claude -p --model claude-sonnet-5-5
 ```
 
 The prompt is `lib/log-review-prompt`, unless you put your own in
 `~/.config/compart/log-review-prompt`; `@@LOGS@@`, `@@WORKSPACE@@`, and
 `@@SNAPSHOTS@@` in it become those paths. Its final answer is the
-report; its first line is `NOTHING` if there's nothing worth your
-attention, else `FINDINGS`.
+report: its first line is `NOTHING` if there's nothing worth your
+attention, else `FINDINGS`, then a summary of at most two lines. When
+a review ends, `compart log-review` prints that verdict and summary,
+and `compart log-results` shows the newest report in full.
 
 To have it run on its own whenever a session in a workspace ends,
 `compart policy set log-review after-session` there; it's `manual` by
 default, since each review costs model time. The review then runs in
 the background, its messages go to `logs/log-review.log`, and if it
-finds something, `compart` tells you at the next launch or `compart
-check` (once). One review waits at a time per workspace: it reads
+finds something, `compart` prints its summary at the next launch or
+`compart check` (once, or not at all if you've already run `compart
+log-results`). One review waits at a time per workspace: it reads
 every log, so that's enough.
 
-`compart logs` lists the reports, as `reviews/DATE.md`; we keep the
-newest 20. Read one with `compart logs show reviews/DATE.md`: the
-reviewer read text an agent chose, so its report is untrusted too,
-and `show` makes control characters visible.
+The reviewer read text an agent chose, so its report is untrusted
+too: the summary always has control characters made visible, and so
+does `compart log-results` on a terminal (it's `compart logs show`).
+Every report is in `logs/reviews/DATE.md`; we keep the newest 20, and
+`compart logs` lists and shows older ones.
 
 How it's built: the reviewer is an ordinary `compart` session, in its
 own workspace, `~/log-review` (or `COMPART_LOG_REVIEW_DIR`), so it

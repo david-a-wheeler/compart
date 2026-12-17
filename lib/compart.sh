@@ -41,6 +41,19 @@ review_verdict() {
   sed -n '/[^[:space:]]/{s/[[:space:]]//g;p;q;}' "$1"
 }
 
+# review_tell REPORT: tell you, on stderr, what log review REPORT (in a
+# dossier's logs/reviews/) found, in brief, and how to see the rest.
+review_tell() {
+  rt_name="${1##*/}"
+  if [ "$(review_verdict "$1")" = NOTHING ]; then
+    say "the log review of ${rt_name%.md} found nothing that needs your attention:"
+  else
+    say "the log review of ${rt_name%.md} found something to look at:"
+  fi
+  python3 -I "$lib/log-read.py" "${1%/reviews/*}" summary "reviews/$rt_name" || :
+  say "run compart log-results to see the full report."
+}
+
 # under PATH TOP: whether PATH is TOP or inside it.
 under() {
   case "$1/" in "${2%/}"/*) return 0 ;; esac

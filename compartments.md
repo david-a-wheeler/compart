@@ -207,7 +207,9 @@ is cheap insurance against surprise commands, not a boundary:
   `git-config-risks`: it can run a program without your spelling it
   out, or change where a plain `git push` goes), it shows that line
   and what it can do (e.g., "a filter driver: runs a command
-  when..."), and asks you to approve. It records any other change
+  when..."), and asks you to approve. A push destination asks only in
+  a repository that had one before (it shows where that was); a new
+  clone's is just shown. It records any other change
   without a word, since you can't act on it. `git-check-rationale.md` says why each kind is in or out. If
   you don't approve, `compart` won't start a session, and after one it
   warns you not to run git there. So a risky change can't go unnoticed
@@ -345,7 +347,7 @@ binds its grants at start, so a directory made later stays denied.
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
 | `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs") |
 | `policy/` | read-only (nono `--read`) | what you let its agents do beyond the defaults (see "Workspace policy") |
-| `git/` | none | `approved`: the repositories' git settings you've approved (see `compart-git-check`) |
+| `git/` | none | `approved`: the repositories' git settings you've approved; `pushed`: the repositories that have ever had a push destination you approved (see `compart-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
 | `inbox/` | read-only (nono `--read`) | files you give the agent |
 | `outbox/` | read-write (nono `--allow`) | files the agent gives you |

@@ -31,6 +31,13 @@
 # (instead of the keys that pick that, which would bury you in noise). Reading these runs nothing from the repository.
 # git-config-risks says what each kind of change can do. The first run
 # for a workspace records what's there without asking.
+#
+# A new push destination asks only in a repository that already pushed
+# elsewhere: quietly redirecting your pushes is rare and dangerous,
+# while a new clone (or a first "git remote add") is routine, so we
+# just show it. The dossier's git/pushed lists each repository that's
+# ever had a push destination you approved, so removing a remote in one
+# session and adding another in the next still asks.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
@@ -124,6 +131,7 @@ dossier="$("$workspace" dossier "${1:-.}")"
 gdir="$dossier/git"
 [ -d "$gdir" ] || mkdir -m 700 "$gdir"
 approved="$gdir/approved"
+pushed="$gdir/pushed"
 
 work="$(mktemp -d "$gdir/,check.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -136,21 +144,42 @@ if ! find "$root" -name .git -prune -exec "$0" --repo "$root" "$work/repos" {} +
 fi
 cat "$work/repos"/* > "$work/current" 2> /dev/null || : > "$work/current"
 
-if [ ! -f "$approved" ]; then
+# push_repos FILE: the repositories with a push destination in FILE.
+push_repos() {
+  awk -F "$tab" '$2 == "push-to" { print $1 }' "$1"
+}
+# approve: make what's there now what you've approved.
+approve() {
+  { cat "$work/pushed"; push_repos "$work/current"; } | sort -u > "$work/pushed.new"
+  mv "$work/pushed.new" "$pushed"
   mv "$work/current" "$approved"
+}
+# The repositories that had a push destination you approved, ever.
+{ cat "$pushed" 2> /dev/null || :; [ ! -f "$approved" ] || push_repos "$approved"; } |
+  sort -u > "$work/pushed"
+
+if [ ! -f "$approved" ]; then
+  approve
   say "recorded the git settings of $root's repositories in $approved; I'll tell you when a risky one changes."
   exit 0
 fi
 cmp -s "$approved" "$work/current" && exit 0
 
-# risk LINE: print the level ("ask" or "note") of an added line, then
-# what it can do, per git-config-risks. A line it doesn't cover asks.
+# risk LINE: print the level ("ask", "new", or "note") of an added line,
+# then what it can do, per git-config-risks. A line it doesn't cover
+# asks. A push destination in a repository that never had one is
+# "new": we show it, but don't ask.
 risk() {
+  repo="${1%%"$tab"*}"
   rest="${1#*"$tab"}"
   kind="${rest%%"$tab"*}"
   what="${rest#*"$tab"}"
   [ "$kind" != config ] || what="${what%%=*}"
   [ "$kind" != hook ] || what="${what%% *}"
+  if [ "$kind" = push-to ] && ! grep -Fxq -e "$repo" "$work/pushed"; then
+    echo "new its first push destination (e.g., a new clone): check it before you push from there."
+    return
+  fi
   while read -r pattern level text; do
     case "$pattern" in '' | '#'*) continue ;; esac
     # Unquoted on purpose: $pattern is a pattern.
@@ -162,27 +191,49 @@ risk() {
   echo ask
 }
 
-# Only an added risky line needs your approval, so that's all we show;
-# we record the rest without a word (git-check-rationale.md says why).
+# Only an added risky line needs your approval, so we show that, and a
+# new repository's push destination, which doesn't; we record the rest
+# without a word (git-check-rationale.md says why).
+: > "$work/new"
 diff "$approved" "$work/current" | while IFS= read -r line; do
   case "$line" in
     '> '*)
-      r="$(risk "${line#'> '}")"
-      [ "${r%% *}" = ask ] || continue
-      printf '  RISKY:     %s\n' "$(printf '%s' "${line#'> '}" | tr '\t' ' ')"
-      [ "${r#* }" = "$r" ] || printf '             %s\n' "${r#* }"
+      line="${line#'> '}"
+      r="$(risk "$line")"
+      case "${r%% *}" in
+        ask) out="$work/risky" label='RISKY:    ' ;;
+        new) out="$work/new" label='new:      ' ;;
+        *) continue ;;
+      esac
+      printf '  %s %s\n' "$label" "$(printf '%s' "$line" | tr '\t' ' ')" >> "$out"
+      [ "${r#* }" = "$r" ] || printf '             %s\n' "${r#* }" >> "$out"
+      # Say where a redirected push used to go.
+      case "$line" in
+        *"${tab}push-to${tab}"*)
+          [ "$out" = "$work/new" ] && continue
+          repo="${line%%"$tab"*}" awk -F "$tab" \
+            '$1 == ENVIRON["repo"] && $2 == "push-to" { print "             before: " $3; n++ }
+            END { if (!n) print "             before: nowhere since you last approved, but it had a push destination earlier" }' \
+            "$approved" >> "$out"
+          ;;
+      esac
       ;;
   esac
-done > "$work/risky"
+done
+touch "$work/risky"
 
 if [ ! -s "$work/risky" ]; then
-  mv "$work/current" "$approved"
+  if [ -s "$work/new" ]; then
+    say "new push destinations in $root (recorded; nothing to approve):"
+    cat "$work/new" >&2
+  fi
+  approve
   exit 0
 fi
 say "risky changes to the git settings in $root since you approved them:"
-cat "$work/risky" >&2
+cat "$work/risky" "$work/new" >&2
 if "$yes" || ask "did you expect the RISKY changes (approve them all)?"; then
-  mv "$work/current" "$approved"
+  approve
   say "approved; recorded them in $approved."
   exit 0
 fi

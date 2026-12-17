@@ -36,12 +36,19 @@ your full access.
   when signing is on).
 - **`alias.*`:** a repository's alias overrides yours of the same name,
   so the `git st` you type by habit could run something else.
-- **Where a plain push goes (`push-to`):** for each branch, the URL a
-  plain `git push` uses, after `pushurl` and `pushInsteadOf`. We record
-  that instead of the keys that pick it (`branch.*`,
-  `remote.pushdefault`, and `remote.NAME.url`), so adding a remote you
-  never push to by default doesn't ask, but pointing a branch (or
-  `origin`) somewhere new does.
+- **Where a plain push goes (`push-to`), when it changes:** for each
+  branch, the URL a plain `git push` uses, after `pushurl` and
+  `pushInsteadOf`. We record that instead of the keys that pick it
+  (`branch.*`, `remote.pushdefault`, and `remote.NAME.url`), so adding
+  a remote you never push to by default doesn't ask, but pointing a
+  branch (or `origin`) somewhere new does. It asks only in a
+  repository that's had a push destination you approved, and shows
+  where it pushed before. Quietly redirecting an existing repository's
+  pushes is rare in normal work, and it's what an agent would do to
+  send your next push somewhere else. The dossier's `git/pushed`
+  remembers every repository that's had one, so an agent can't remove
+  a remote in one session (which is silent) and add a different one in
+  the next to make it look new.
 - **`remote.*.push` and `remote.*.mirror`:** `push-to` records only the
   URL, but a refspec can land your `main` on a different branch (e.g.,
   one that triggers a deploy), and a mirror push deletes the remote's
@@ -55,6 +62,14 @@ your full access.
   with `submodule.recurse` set that happens on a plain pull or checkout.
 - **`error`:** if git can't read a repository, we can't tell whether
   anything above applies.
+
+## What's shown without asking
+
+- **A repository's first push destination:** a new clone, or a first
+  `git remote add` in a repository that had none. That's routine (an
+  agent clones a dependency to read it), and you'd rarely push from
+  there, so asking would train you to say yes. But the agent picked
+  that URL, so we show it once; check it before you push from there.
 
 ## What's recorded without a word
 

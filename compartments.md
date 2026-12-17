@@ -598,6 +598,10 @@ This is a real hole, so think about what's on the other side:
   service sees connections from `127.0.0.1`, so it can't tell an agent
   from you or any other process on the VM. Make sure its own
   authentication limits what agents get.
+- The network policy doesn't apply to what the service does. If it
+  fetches URLs or looks up names on request (e.g., a database's
+  foreign-data wrapper, or a crawler), an agent can use it to send
+  data anywhere, in a URL or in a DNS lookup.
 - For PostgreSQL, that means checking `pg_hba.conf`. A `trust` line
   for `127.0.0.1` lets agents log in as any role, superusers included.
   A superuser can run commands as the `postgres` user on the VM (e.g.,

@@ -1147,8 +1147,12 @@ How it's built: the reviewer is an ordinary `compart` session, in its
 own workspace, `~/log-review` (or `COMPART_LOG_REVIEW_DIR`), so it
 gets every protection a session does, and its own transcripts are
 kept too. Before each review, `compart-log-review` empties that
-workspace's `state/`, `inbox/`, and `outbox/`, so nothing carries over
-from an earlier review (of this workspace or another), and writes its
+workspace (where a harness looks for project settings, e.g.,
+`AGENTS.md` or `.pi/`) and its dossier's `state/` (its `/tmp`,
+`~/.cache`, and harness state), `inbox/`, and `outbox/`, so a reviewer
+an agent fooled can't leave anything for the next review (of this
+workspace or another). It empties the workspace only if it made it, or
+found it empty, and noted that in its dossier. It then writes its
 policy: `approvals none` (nobody's there to answer), no `extends` (so
 it reaches only its model), and a `nono-profile.json` that lets it
 read the reviewed workspace, its dossier's `logs/`, and its
@@ -1170,10 +1174,19 @@ What to know:
   `.git/config` can run a command if the reviewer runs git in the
   workspace (it's told to use the snapshots instead). Either way, the
   damage is a wrong report: the reviewer can't change the workspace or
-  its logs. So this is detection that may miss things, not a
-  guarantee; the deterministic checks (`compart-git-check`, the
+  its logs, and nothing it writes outlives the review but its report.
+  So this is detection that may miss things, not a guarantee; the deterministic checks (`compart-git-check`, the
   transcript copier's warnings, and `nono.log`) remain the firmer
   ground.
+- **A fooled reviewer's reach:** while it runs, it can do what any
+  session with no extra policy can: read what every compartment may
+  read (e.g., `/usr`), and send what it reads where any session can:
+  to its model's provider (or your local engine), and, in a request's
+  URL, to the hosts the shared network policy lets it GET from. And
+  its report
+  can try to talk you into something (e.g., a "suggestion" to run a
+  command or loosen a policy). Read its suggestions as you would an
+  agent's, since that's what they are.
 - **One at a time:** reviews share `~/log-review`, so they take turns.
   Its transcripts hold what every review read, from every workspace
   reviewed; only you can read them.

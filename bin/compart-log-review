@@ -14,8 +14,8 @@
 # The reviewer is an ordinary compart session, in its own workspace
 # (~/log-review, or COMPART_LOG_REVIEW_DIR), so it gets every
 # protection a session does. Before each review, we empty that
-# workspace's dossier's state/, inbox/, and outbox/, so nothing carries
-# over from an earlier review, and write its policy: no approval
+# workspace, and its dossier's state/, inbox/, and outbox/, so nothing
+# carries over from an earlier review, and write its policy: no approval
 # prompts, no extra network access, and a nono profile that lets it
 # read the reviewed workspace, its logs/, and its snapshots/. It can't
 # change them, or read the rest of the reviewed dossier.
@@ -57,7 +57,8 @@ prompt_file="$config/log-review-prompt"
 [ -f "$prompt_file" ] || prompt_file="$lib/log-review-prompt"
 
 review_dir="${COMPART_LOG_REVIEW_DIR:-$HOME/log-review}"
-[ -d "$review_dir" ] || mkdir "$review_dir"
+made=false
+[ -d "$review_dir" ] || { mkdir "$review_dir"; made=true; }
 review_root="$(cd "$review_dir" && pwd -P)"
 [ "$review_root" != "$root" ] || die "$root is where reviews run; it has nothing to review."
 
@@ -76,7 +77,20 @@ exec 7> "$review_dossier/logs/review.lock"
 flock 7
 [ -z "$after" ] || exec 8>&-
 
-# A fresh reviewer: prepare makes these again, empty.
+# A fresh reviewer, so a reviewer an agent fooled can't leave anything
+# for the next: we empty the review workspace (which the reviewer can
+# write, and where a harness looks for project settings, e.g.,
+# AGENTS.md or .pi/), and its dossier's state/ (its /tmp, ~/.cache, and
+# harness state), inbox/, and outbox/, which prepare makes again. We
+# empty the workspace only if it's ours: we made it, or found it empty,
+# and noted that in its dossier, where no agent can reach.
+mark="$review_dossier/log-review-workspace"
+if [ ! -f "$mark" ]; then
+  "$made" || [ -z "$(ls -A "$review_root")" ] ||
+    die "$review_root isn't empty, and compart log-review didn't make it, so it won't empty it before each review; move it, or set COMPART_LOG_REVIEW_DIR to a new directory."
+  : > "$mark"
+fi
+find "$review_root" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 rm -rf "$review_dossier/state" "$review_dossier/inbox" "$review_dossier/outbox"
 (cd "$review_root" && "$bin/compart-workspace" prepare --yes) > /dev/null
 snapshots="$dossier/snapshots"

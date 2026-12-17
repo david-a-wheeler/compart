@@ -917,12 +917,25 @@ rv="$(dos "$fh/log-review")"
 [ "$(grep -v '^#' "$rv/policy/approvals")" = none ] || failed "log-review: the reviewer has no approval prompts"
 [ -z "$(grep -v '^#' "$rv/policy/extends")" ] || failed "log-review: the reviewer extends nothing"
 [ "$(grep -v '^#' "$rv/policy/log-review")" = manual ] || failed "log-review: the reviewer isn't reviewed itself"
-# Each review starts fresh, and you've been told of this one.
+# Each review starts fresh (even what a fooled reviewer left in its
+# workspace, where harnesses look for settings), and you've been told
+# of this one.
 : > "$rv/state/planted"
 : > "$rv/outbox/planted"
+mkdir -p "$fh/log-review/.pi"
+: > "$fh/log-review/AGENTS.md"
 sleep 1
 out="$(review "$cbin/compart" log-review)" || failed "log-review again: $out"
 [ ! -e "$rv/state/planted" ] && [ ! -e "$rv/outbox/planted" ] || failed "log-review: started fresh"
+[ ! -e "$fh/log-review/AGENTS.md" ] && [ ! -e "$fh/log-review/.pi" ] || failed "log-review: emptied its workspace"
+# It won't empty a directory that wasn't its own.
+mkdir -p "$fh/mine"
+: > "$fh/mine/keep"
+out="$(review env COMPART_LOG_REVIEW_DIR="$fh/mine" "$cbin/compart" log-review)" &&
+  failed "log-review used a directory it didn't make"
+[ -e "$fh/mine/keep" ] || failed "log-review emptied a directory it didn't make"
+printf '%s\n' "$out" | grep -q "isn't empty" || failed "log-review: said why it won't use it: $out"
+rm -rf "$fh/mine" "$(dos "$fh/mine")"
 out="$(review "$cbin/compart" check)" || :
 printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of a review you'd seen: $out"
 # One that ran on its own (after a session) is told of once, at the

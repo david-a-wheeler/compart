@@ -47,7 +47,8 @@ rule. Record here any known exposure we can't avoid.
   It also holds the network policy every harness shares: nono's own
   `developer` network profile, plus our additions (one line per host).
   That turns on nono's proxy: the agent can reach only allowed hosts,
-  can't make DNS queries, and on hosts that accept writes (including
+  can't make DNS queries itself (the proxy looks up a name only after
+  the policy allows it), and on hosts that accept writes (including
   model providers, Hugging Face, and Wikipedia) can make only GETs,
   HEADs, and a few read-only POSTs (e.g., git fetch and GitHub GraphQL).
   It also refuses known exfiltration sinks (request catchers, tunnels,
@@ -57,6 +58,10 @@ rule. Record here any known exposure we can't avoid.
   `compart` adds it (below). For one more host for one run in a narrow
   workspace, set `NONO_ALLOW_DOMAIN` (one host), e.g.,
   `NONO_ALLOW_DOMAIN=docs.example.org compart claude`.
+  Don't add a wildcard (`*.example.org`) for a domain whose subdomains
+  outsiders can register or delegate (e.g., a dynamic DNS service): they
+  could read what the agent sends in the subdomain's name, even in a
+  lookup alone.
 
   Known exposure: the packs' runtime groups grant all of `~/.cargo`,
   where `cargo login` stores your crates.io token
@@ -73,7 +78,10 @@ rule. Record here any known exposure we can't avoid.
   TLD (one `*.<tld>` entry each), which `compart` adds to every launch
   whose workspace's `extends` policy lists it (a new workspace's does,
   except under `~/sensitive`). `../update-read-most-sites-profile.sh`
-  regenerates it from IANA's TLD list; run it now and then.
+  regenerates it from IANA's TLD list; run it now and then. With it,
+  the proxy looks up any name the agent asks for, so an agent can leak
+  data in a name to whoever runs that domain's name servers, as it can
+  in a GET's URL (see `../ASSURANCE_CASE.md`, "Residual risks").
 - `compart-loopback.json`: listening on port 0 and every port in Linux's
   ephemeral range (32768 to 60999), which `compart` adds to every
   launch, so programs that let the kernel pick a port work in a

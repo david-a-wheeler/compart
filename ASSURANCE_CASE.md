@@ -164,7 +164,8 @@ What it does for Compart:
 - **Limits the agent's network** (R4). Land&#108;ock allows TCP
   connections only to nono's proxy and the ports Compart opens, and
   seccomp refuses UDP sockets, so the agent can't do its own DNS or go
-  around the proxy.
+  around the proxy. The proxy looks up a name only after the policy
+  allows it, so a refused name never reaches DNS.
 - **Enforces the network policy** with its proxy, which allows only
   listed hosts and, per host, listed methods and paths, and refuses
   known exfiltration sinks. It terminates TLS with a per-session
@@ -515,10 +516,12 @@ parentheses):
   workspace and the web, and can send a GET, can be tricked into
   sending what it reads in a URL (the "lethal trifecta"); the model's
   own API carries its context by design. Filters don't stop an agent
-  that chooses what to send. So with a broad network, the limit is
-  what's in the workspace; make the network narrow for a workspace
-  whose data mustn't leave (`compart policy remove extends
-  compart-read-most-sites`).
+  that chooses what to send. It can also send data in a host name
+  (e.g., `SECRET.attacker.example`): the proxy looks up any allowed
+  name, so the domain's name servers see it even if the request fails.
+  So with a broad network, the limit is what's in the workspace; make
+  the network narrow for a workspace whose data mustn't leave
+  (`compart policy remove extends compart-read-most-sites`).
 - **Credentials Compart doesn't know.** It removes known variables,
   not all but known-safe ones, so another secret in your environment
   reaches the agent unless your site's `env.sh` removes it; and a file

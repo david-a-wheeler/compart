@@ -9,6 +9,8 @@
 #                     connect to HOST (default 127.0.0.1) on PORT
 #   see22             find a listener on port 22 in /proc/self/net
 #   resolve NAME      look up host NAME
+#   udp HOST PORT     send a UDP datagram (a DNS query, if PORT is 53)
+#                     to HOST; "ok" if the send succeeded
 #   loopback          listen on 127.0.0.1 and connect to ourselves
 #   abstract-listen   bind abstract socket NAME and hold it 6 seconds
 #   abstract-connect  connect to abstract socket NAME
@@ -61,6 +63,13 @@ try:
             raise OSError("no listener on port 22")
     elif op == "resolve":
         socket.getaddrinfo(sys.argv[2], 443)
+    elif op == "udp":
+        # A query for example.com's A record, so a resolver could answer.
+        # Header: ID, flags (recursion desired), one question.
+        header = bytes.fromhex("1234 0100 0001 0000 0000 0000")
+        query = header + b"\x07example\x03com\x00" + bytes.fromhex("0001 0001")
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.sendto(query, (sys.argv[2], int(sys.argv[3])))
     elif op == "loopback":
         server = socket.socket()
         server.bind(("127.0.0.1", 0))

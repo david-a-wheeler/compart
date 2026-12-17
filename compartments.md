@@ -68,7 +68,8 @@ An agent in a compartment **can**:
   exfiltration sinks; see `profiles/README.md`) plus the harness's own
   hosts (e.g., Claude's API); narrow, only the narrow allowlist.
 - Reach sites by name: nono's proxy looks them up, through the VM's
-  resolver.
+  resolver, but only names the network policy allows (it checks before
+  looking one up).
 - Run its own servers and tests on its own loopback: on any port the
   kernel picks for it (port 0, e.g., chromedriver's), on ports you list
   in the dossier's `policy/local-ports`, or on ports you list in

@@ -312,6 +312,15 @@ check "an agent can't reach the VM's loopback services" "$r" refused
 # loopback services stay hidden, which the connect22 check above tests.
 r=$(run_agent "$a" "python3 ,net-probe.py loopback")
 check "an agent can use random loopback ports (compart-loopback)" "$r" ok
+# DNS: only nono's proxy looks up names, and only ones the policy
+# allows, so the agent can't leak data in a name it looks up itself
+# (as in CVE-2025-55284). 169.254.53.53 is netns-resolv.conf's resolver.
+r=$(run_agent "$a" "python3 ,net-probe.py resolve example.com")
+check "an agent can't look up names itself" "$r" refused
+r=$(run_agent "$a" "python3 ,net-probe.py udp 169.254.53.53 53")
+check "an agent can't send UDP (DNS) to the resolver" "$r" refused
+r=$(run_agent "$a" "python3 ,net-probe.py connect 53 169.254.53.53")
+check "an agent can't reach the resolver over TCP" "$r" refused
 
 # The compartment's own network namespace (pasta).
 r=$(run_in "$a" "id -u")
@@ -326,6 +335,9 @@ else
 fi
 r=$(run_in "$a" "python3 ,net-probe.py resolve example.com")
 check "a compartment can look up names" "$r" ok
+# So the agent checks' "refused" means nono refused, not a broken probe.
+r=$(run_in "$a" "python3 ,net-probe.py udp 169.254.53.53 53")
+check "a compartment (outside nono) can send UDP to the resolver" "$r" ok
 python3 -m http.server -b 127.0.0.1 18989 > /dev/null 2>&1 &
 server=$!
 sleep 1

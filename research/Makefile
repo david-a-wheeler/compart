@@ -1,0 +1,40 @@
+# Pretty HTML + PDF from sandbox-survey.md.
+#
+# Pandoc has no built-in PDF writer; it shells out to an external engine.
+# This defaults to weasyprint (renders the same survey.css as the HTML, so
+# the two stay consistent). Override per-build, e.g.:  make PDF_ENGINE=xelatex
+#
+# Install the PDF engine once (needs sudo; run yourself):
+#   sudo apt install weasyprint          # lightweight, CSS-based
+#   # or, for formal LaTeX typography:   sudo apt install texlive-xetex texlive-latex-extra
+#
+# The document supplies its own title (an H1) and its own "Contents" section,
+# so we don't pass --toc; doing so would duplicate what's already in the
+# document. We do pass --metadata title: it only sets the <title> tag (browser
+# tab, PDF metadata), not the visible body, and without it pandoc would use the
+# bare filename.
+PANDOC     ?= pandoc
+PDF_ENGINE ?= weasyprint
+SRC := sandbox-survey.md
+TITLE := Survey: sandboxing systems for AI agents
+CSS := survey.css
+HTML := sandbox-survey.html
+PDF := sandbox-survey.pdf
+
+.PHONY: all html pdf clean
+all: html pdf
+
+html: $(HTML)
+pdf:  $(PDF)
+
+$(HTML): $(SRC) $(CSS)
+	$(PANDOC) $(SRC) --standalone --embed-resources --metadata title="$(TITLE)" --css=$(CSS) -o $@
+
+# The PDF uses a page size that prints unscaled on both A4 and US
+# letter (210 mm x 279.4 mm; see the @page rule in survey.css). The
+# reasoning and how to override: https://dwheeler.com/essays/document-shared-area.html
+$(PDF): $(SRC) $(CSS)
+	$(PANDOC) $(SRC) --pdf-engine=$(PDF_ENGINE) --metadata title="$(TITLE)" --css=$(CSS) -o $@
+
+clean:
+	rm -f $(HTML) $(PDF)

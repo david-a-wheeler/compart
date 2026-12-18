@@ -1,0 +1,121 @@
+/* Stylesheet for SANDBOX-SURVEY (and reused for the weasyprint PDF).
+   Goal: readable long-form document, tables that survive wide URLs. */
+
+:root {
+  --fg: #1a1a1a;
+  --muted: #555;
+  --line: #d9d9d9;
+  --accent: #1a5276;
+  --code-bg: #f4f4f4;
+  --th-bg: #eef2f5;
+  --stripe: #eff2f5;
+  --row-line: #b9c1c9;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  color: var(--fg);
+  background: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+               Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  margin: 0 auto;
+  max-width: 62rem;
+  padding: 2.5rem 1.5rem 4rem;
+}
+
+/* Headings */
+h1, h2, h3, h4 {
+  line-height: 1.25;
+  color: var(--accent);
+  font-weight: 650;
+}
+h1 { font-size: 2rem;   margin: 0.5rem 0 1rem; border-bottom: 2px solid var(--line); padding-bottom: 0.3rem; }
+h2 { font-size: 1.5rem; margin: 2.2rem 0 0.8rem; border-bottom: 1px solid var(--line); padding-bottom: 0.25rem; }
+h3 { font-size: 1.2rem; margin: 1.6rem 0 0.6rem; }
+h4 { font-size: 1.05rem; margin: 1.2rem 0 0.5rem; color: var(--muted); }
+
+p { margin: 0.7rem 0; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Lists */
+ul, ol { margin: 0.6rem 0; padding-left: 1.6rem; }
+li { margin: 0.25rem 0; }
+li > ul, li > ol { margin: 0.2rem 0; }
+
+/* Inline code and code blocks */
+code {
+  background: var(--code-bg);
+  border-radius: 3px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 0.88em;
+  padding: 0.1em 0.35em;
+  overflow-wrap: break-word;
+}
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  overflow-x: auto;
+  padding: 0.8rem 1rem;
+  line-height: 1.45;
+}
+pre code { background: none; padding: 0; font-size: 0.85rem; }
+
+/* Tables: the survey is table-heavy, so keep them readable and let long
+   URLs wrap instead of blowing out the page. */
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1rem 0;
+  font-size: 0.9em;
+}
+th, td {
+  border: 1px solid var(--row-line);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+th { background: var(--th-bg); font-weight: 650; }
+/* Keep each row visually whole: alternate shading, and don't split a row
+   across a page break. Repeat the header row on every page so a note in a
+   tall table still says which column it belongs to (weasyprint honors both
+   `table-header-group` and `break-inside: avoid` on rows). */
+tbody tr:nth-child(even) { background: var(--stripe); }
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+
+/* Blockquotes (used for the transcript note) */
+blockquote {
+  border-left: 4px solid var(--line);
+  color: var(--muted);
+  margin: 1rem 0;
+  padding: 0.2rem 0 0.2rem 1rem;
+}
+blockquote p { margin: 0.4rem 0; }
+
+hr { border: none; border-top: 1px solid var(--line); margin: 2rem 0; }
+
+/* Pandoc auto-TOC (if enabled) */
+#TOC { background: var(--stripe); border: 1px solid var(--line); border-radius: 5px; padding: 0.5rem 1.5rem; }
+#TOC ul { margin: 0.3rem 0; }
+
+/* Print / PDF (weasyprint). The page size (210 mm x 279.4 mm) is chosen
+   to print unscaled on both A4 and US letter. For the reasoning and how
+   to override, see https://dwheeler.com/essays/document-shared-area.html */
+@page { size: 210mm 279.4mm; margin: 2cm; }
+@media print {
+  body { max-width: none; padding: 0; font-size: 11pt; }
+  h1, h2, h3 { page-break-after: avoid; }
+  /* Let big tables break between rows (rows themselves stay unsplit via the
+     `tr` rule above, and the header repeats); only pre/blockquote stay
+     atomic. */
+  pre, blockquote { page-break-inside: avoid; }
+  a { color: var(--accent); }
+}

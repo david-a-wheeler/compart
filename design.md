@@ -287,7 +287,7 @@ agent can. Decisions a later change might undo:
 
 ## Log review: an ordinary session, made anew each time
 
-`compart log-review` has an AI agent review a workspace's logs (see
+`compart logs review` has an AI agent review a workspace's logs (see
 compartments.md, "Log review"). Decisions a later change might undo:
 
 - The reviewer is an ordinary `compart` session in its own workspace

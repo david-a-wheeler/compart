@@ -69,7 +69,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart sh [COMMAND [ARGUMENT...]]
        compart dossier | check | help
        compart logs [list [PATTERN] | show NAME... | extract DIR]
-       compart log-review | log-results
+       compart logs review | report
        compart move|mv OLD NEW
        compart paste-in
        compart policy [show]
@@ -87,10 +87,9 @@ Run an AI harness, or a command, in this workspace's compartment.
                   COMMAND's status
   dossier         print the workspace's dossier
   logs            list, show, or extract what's recorded about the
-                  workspace's sessions (e.g., agents' transcripts)
-  log-review      have an AI agent review those, and report anything
-                  you should know, plus suggestions for better results
-  log-results     show the newest log review's full report
+                  workspace's sessions (e.g., agents' transcripts), or
+                  have an AI agent review it (review) and show its
+                  report (report); see compart logs help
   move, mv        move workspace OLD to NEW, with its dossier (and those
                   of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
@@ -347,19 +346,6 @@ review_notice() {
   review_tell "$rn_dir/$rn_new"
 }
 
-# log_results: show the newest log review's report in full, and note
-# that you've seen it.
-log_results() {
-  lr_dir="$("$bin/compart-workspace" dossier)/logs/reviews"
-  lr_new=""
-  for lr_f in "$lr_dir"/*.md; do
-    [ ! -f "$lr_f" ] || lr_new="${lr_f##*/}"
-  done
-  [ -n "$lr_new" ] || die "there's no log review here yet; run compart log-review to make one."
-  printf '%s\n' "$lr_new" > "$lr_dir/.seen"
-  exec "$bin/compart-logs" show "reviews/$lr_new"
-}
-
 # check_workspace AFTER: what "compart check" checks (launch_checks, plus
 # the VM's own setup), warning you about anything wrong; returns 1 if
 # anything is. It also runs when a session ends, so add new checks here.
@@ -473,7 +459,7 @@ and clipboard-in, which apply at once.
                   they last grew; 0 keeps none
   set log-review manual|after-session
                   whether an AI agent reviews the workspace's logs only
-                  when you run compart log-review, or also when each
+                  when you run compart logs review, or also when each
                   session ends
 
   FILE            VALUE
@@ -594,9 +580,9 @@ if [ -n "${COMPART_KEY:-}" ]; then
     "dossier "*" 0") inside_dossier; exit 0 ;;
     "help "* | "-h "* | "--help "*) ;;
     "policy show "[01] | "policy help 1" | "policy -h 1" | "policy --help 1") ;;
-    # A log reviewer reads the logs it was granted (see
-    # compart-log-review); the sandbox decides which it can read.
-    "logs --dir "*) ;;
+    # A log reviewer reads the logs it was granted; compart-logs says
+    # what can't work here, and the sandbox decides.
+    "logs "*) ;;
     *) die "inside a compartment, compart only shows this workspace's policy (compart policy) and dossier (compart dossier), and logs you name with --dir; only you can change the policy, outside every compartment." ;;
   esac
 fi
@@ -616,13 +602,6 @@ case "$harness" in
     ;;
   logs)
     exec "$bin/compart-logs" "$@"
-    ;;
-  log-review)
-    exec "$bin/compart-log-review" "$@"
-    ;;
-  log-results)
-    [ $# -eq 0 ] || { usage >&2; exit 2; }
-    log_results
     ;;
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }

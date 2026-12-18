@@ -1,17 +1,27 @@
 #!/bin/sh
 # compart-logs: list and show what's recorded in this workspace's
 # dossier's logs/ (e.g., nono's log, and copies of harnesses'
-# transcripts and logs), as plain text, however each is stored. Run it
-# in a workspace, outside every sandbox; compart logs runs this. See
-# compartments.md, "Transcripts and logs", and lib/log-read.py.
+# transcripts and logs), as plain text, however each is stored, and
+# have an AI agent review them. Run it in a workspace, outside every
+# sandbox; compart logs runs this. See compartments.md, "Transcripts
+# and logs" and "Log review", and lib/log-read.py.
 #
-# Usage: compart logs [--dir LOGS] [list [PATTERN]]
-#        compart logs [--dir LOGS] show NAME...
-#        compart logs [--dir LOGS] extract DIR
+# Usage: compart logs list [--dir LOGS] [PATTERN]
+#        compart logs show [--dir LOGS] NAME...
+#        compart logs extract [--dir LOGS] DIR
+#        compart logs review
+#        compart logs report [--dir LOGS]
 #   list     each log's stored size, last change, and name, newest first
 #   show     print each log (NAME may be a shell pattern, quoted)
 #   extract  write every log, as plain text, into DIR
+#   review   have an AI agent review the logs, then show its report
+#   report   show the newest review's report again
 #   --dir    read LOGS (e.g., a copy of a dossier's logs/) instead
+#
+# --dir may also come before the command. Inside a compartment (e.g., a
+# log reviewer's), only list, show, extract, and report work, with
+# --dir, and only on logs its sandbox lets it read; we say so, rather
+# than leave you a permission error.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
@@ -30,19 +40,48 @@ if [ "${1:-}" = --dir ]; then
   logs="$2"
   shift 2
 fi
-[ "$#" -gt 0 ] || set -- list
-case "$1" in
+cmd="${1:-list}"
+[ "$#" -eq 0 ] || shift
+if [ "${1:-}" = --dir ]; then
+  [ "$#" -ge 2 ] && [ -z "$logs" ] || usage
+  logs="$2"
+  shift 2
+fi
+case "$cmd" in
   -h | --help | help)
     help
     exit 0
     ;;
-  list) [ "$#" -le 2 ] || usage ;;
-  show) [ "$#" -ge 2 ] || usage ;;
-  extract) [ "$#" -eq 2 ] || usage ;;
+  list) [ "$#" -le 1 ] || usage ;;
+  show) [ "$#" -ge 1 ] || usage ;;
+  extract) [ "$#" -eq 1 ] || usage ;;
+  review) [ "$#" -eq 0 ] && [ -z "$logs" ] || usage ;;
+  report) [ "$#" -eq 0 ] || usage ;;
   *) usage ;;
 esac
+if [ -n "${COMPART_KEY:-}" ]; then
+  [ "$cmd" != review ] || die "a review can't run inside a compartment; run compart logs review outside it."
+  [ -n "$logs" ] || die "inside a compartment, name the logs to read with --dir LOGS; a compartment can't read its own dossier."
+fi
+[ "$cmd" != review ] || exec "$bin/compart-log-review"
 if [ -z "$logs" ]; then
   logs="$("$bin/compart-workspace" dossier)/logs"
 fi
 [ -d "$logs" ] || die "there's no $logs, so nothing's recorded for this workspace yet."
+if ! ls -- "$logs" > /dev/null 2>&1; then
+  [ -z "${COMPART_KEY:-}" ] || die "can't read $logs: this compartment's sandbox doesn't let it."
+  die "can't read $logs."
+fi
+if [ "$cmd" = report ]; then
+  newest=""
+  for f in "$logs"/reviews/*.md; do
+    [ ! -f "$f" ] || newest="${f##*/}"
+  done
+  [ -n "$newest" ] || die "there's no log review here yet; run compart logs review to make one."
+  # You've seen it, so compart needn't tell you of it (if we may write).
+  { printf '%s\n' "$newest" > "$logs/reviews/.seen"; } 2> /dev/null || :
+  set -- show "reviews/$newest"
+else
+  set -- "$cmd" "$@"
+fi
 exec python3 -I "$lib/log-read.py" "$logs" "$@"

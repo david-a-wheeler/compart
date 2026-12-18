@@ -8,8 +8,8 @@ You can read, but not change:
   nono's log of what it refused (nono.log), and earlier reviews
   (reviews/*.md; you can skip reviews/*/, earlier reviewers' own
   logs). Many are compressed, so read them with
-  "compart logs --dir @@LOGS@@ list" and
-  "compart logs --dir @@LOGS@@ show NAME..." (NAME may be a quoted
+  "compart logs list --dir @@LOGS@@" and
+  "compart logs show --dir @@LOGS@@ NAME..." (NAME may be a quoted
   shell pattern). They can be large, so search them (e.g., with grep)
   rather than reading everything.
 - The workspace itself, in @@WORKSPACE@@, as it is now. Don't run git

@@ -1091,11 +1091,14 @@ however it's stored, under its name without storage suffixes:
   characters are made visible, since an agent chose these bytes, and
   some would make your terminal act (e.g., set your clipboard).
 - `compart logs extract DIR`: write them all, as plain text, into DIR.
-- `--dir LOGS` (before the command) reads a copy of a dossier's
-  `logs/` instead, e.g., one you've copied elsewhere.
+- `--dir LOGS` (after the command, e.g., `compart logs list --dir
+  LOGS`) reads a copy of a dossier's `logs/` instead, e.g., one you've
+  copied elsewhere.
+- `compart logs review` and `compart logs report`: have an AI agent
+  review the logs, and show its report (see "Log review").
 
 For a record off this machine, copy `"$(compart dossier)/logs/"` as
-it is (it's compressed, and `compart logs --dir` reads it), or the
+it is (it's compressed, and `compart logs` reads it with `--dir`), or the
 output of `extract` (plain text, for any tool). Either way, it's only
 as safe from tampering as the machine you copy it to, and only covers
 what had been copied when you did. These hold whatever you showed the
@@ -1105,7 +1108,7 @@ chains, `zstd -d --patch-from=PREVIOUS FILE` from a keyframe on.
 
 ### Log review
 
-`compart log-review`, run in a workspace, has an AI agent review what
+`compart logs review`, run in a workspace, has an AI agent review what
 its agents did: every log in the dossier's `logs/` (all the transcripts
 `transcript-days` keeps, not just the latest session's), checked
 against the workspace and its snapshots. It reports anything you
@@ -1117,7 +1120,7 @@ nothing's wrong.
 
 The reviewer is `pi -p`, unless you put another command in
 `~/.config/compart/log-review`: a harness and its arguments, to which
-`compart log-review` adds the prompt as the last argument, e.g.:
+`compart logs review` adds the prompt as the last argument, e.g.:
 
 ```
 claude -p --model claude-sonnet-5-5
@@ -1128,9 +1131,9 @@ The prompt is `lib/log-review-prompt`, unless you put your own in
 `@@SNAPSHOTS@@` in it become those paths. Its final answer is the
 report: its first line is `NOTHING` if there's nothing worth your
 attention, else `FINDINGS`, then a summary of at most 5 lines, ending
-at a blank line. When
-a review ends, `compart log-review` prints that verdict and summary,
-and `compart log-results` shows the newest report in full.
+at a blank line. When a review you started ends, `compart logs
+review` shows its report; `compart logs report` shows the newest
+report again, without another review.
 
 To have it run on its own whenever a session in a workspace ends,
 `compart policy set log-review after-session` there; it's `manual` by
@@ -1138,12 +1141,12 @@ default, since each review costs model time. The review then runs in
 the background, its messages go to `logs/log-review.log`, and if it
 finds something, `compart` prints its summary at the next launch or
 `compart check` (once, or not at all if you've already run `compart
-log-results`). One review waits at a time per workspace: it reads
+logs report`). One review waits at a time per workspace: it reads
 every log, so that's enough.
 
 The reviewer read text an agent chose, so its report is untrusted
 too: the summary always has control characters made visible, and so
-does `compart log-results` on a terminal (it's `compart logs show`).
+does the report on a terminal (as `compart logs show` shows any log).
 Every report is in `logs/reviews/DATE.md`, with the reviewer's own
 logs (its transcripts, `nono.log`, and `compart`'s messages) in
 `logs/reviews/DATE/`; we keep the newest 20, and `compart logs` lists
@@ -1164,9 +1167,10 @@ clipboard, and a `nono-profile.json` that lets it read the reviewed
 workspace, its dossier's `logs/`, and its `snapshots/`, and nothing
 else of that dossier. Its current directory is its own workspace, so
 it doesn't load the reviewed workspace's project settings (e.g., its
-`AGENTS.md` or `.claude/`). Inside a compartment, `compart logs --dir`
-works (and only that form of `compart logs`), so the reviewer can
-read compressed logs; the sandbox decides which it can reach. We keep
+`AGENTS.md` or `.claude/`). Inside a compartment, `compart logs`
+works with `--dir`, so the reviewer can read compressed logs; the
+sandbox decides which it can reach, and `compart logs` says plainly
+what can't work there (e.g., a review, or leaving out `--dir`). We keep
 what it prints, not a file it writes, so it can't point us at another
 file (e.g., with a symlink). Afterward, we move its `logs/` beside its
 report and remove the rest.

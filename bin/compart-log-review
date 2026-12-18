@@ -1,7 +1,7 @@
 #!/bin/sh
 # compart-log-review: have an AI agent review what agents did in a
 # workspace (its dossier's logs/), and report anything you should know,
-# plus suggestions for better results. compart log-review runs this;
+# plus suggestions for better results. compart logs review runs this;
 # so does compart, when a session ends, if the workspace's
 # policy/log-review says after-session. See compartments.md, "Log
 # review".
@@ -31,14 +31,15 @@
 # what the reviewer prints, its final answer, in the reviewed dossier's
 # logs/reviews/, where no agent can reach. That's text an agent chose,
 # so we show it, and its summary, with control characters made visible
-# (compart log-results). We keep the newest 20, with their logs.
+# (compart logs report, which a review you start runs when it's done).
+# We keep the newest 20, with their logs.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
-me="compart log-review"
+me="compart logs review"
 
 usage() {
-  echo "Usage: compart log-review [DIR]" >&2
+  echo "Usage: compart logs review" >&2
   exit 2
 }
 after=""
@@ -90,7 +91,7 @@ for p in "$root" "$dossier"; do
   case "$p" in *'$'*) die "can't grant $p to the reviewer, since it has a \$." ;; esac
 done
 pol="$rdossier/policy"
-note="# compart log-review writes this before each review."
+note="# compart logs review writes this before each review."
 printf '%s\nnone\n' "$note" > "$pol/approvals"
 printf '%s\n' "$note" > "$pol/extends"
 printf '%s\nmanual\n' "$note" > "$pol/log-review"
@@ -126,7 +127,7 @@ status=0
 (cd "$rws" && env -u WAYLAND_DISPLAY -u DISPLAY "$bin/compart" "$@" "$prompt") \
   < /dev/null > "$rdossier/report" 2> "$rdossier/logs/compart.log" || status=$?
 if [ "$status" -ne 0 ]; then
-  printf 'FINDINGS\n\ncompart log-review: the reviewer exited with status %s, so this report may be incomplete; see reviews/%s/compart.log.\n\n' "$status" "$stamp"
+  printf 'FINDINGS\n\ncompart logs review: the reviewer exited with status %s, so this report may be incomplete; see reviews/%s/compart.log.\n\n' "$status" "$stamp"
 fi > "$report.new"
 cat "$rdossier/report" >> "$report.new"
 mv "$report.new" "$report"
@@ -144,9 +145,9 @@ for f in $(cd "$reviews" && printf '%s\n' *.md | sort -r); do
   [ "$n" -le 20 ] || rm -rf "${reviews:?}/$f" "${reviews:?}/${f%.md}"
 done
 
-# You're told now, unless this ran on its own after a session; then
-# compart tells you at the next launch or compart check.
+# You see the report now, unless this ran on its own after a session;
+# then compart tells you of it at the next launch or compart check.
 if [ -z "$after" ]; then
-  review_tell "$report"
-  printf '%s\n' "$stamp.md" > "$reviews/.seen"
+  "$bin/compart-logs" report --dir "$dossier/logs"
+  say "run compart logs report to see this report again, without another review."
 fi

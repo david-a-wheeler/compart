@@ -51,7 +51,7 @@ review_tell() {
     say "the log review of ${rt_name%.md} found something to look at:"
   fi
   python3 -I "$lib/log-read.py" "${1%/reviews/*}" summary "reviews/$rt_name" || :
-  say "run compart log-results to see the full report."
+  say "run compart logs report to see the full report."
 }
 
 # realdir DIR: print DIR's real path, as "cd DIR && pwd -P" does, but

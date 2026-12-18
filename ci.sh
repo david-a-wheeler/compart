@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086

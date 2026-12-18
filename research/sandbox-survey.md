@@ -63,7 +63,7 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
 - **4. Should you use something instead of nono?:** the replacement analysis; bottom line: keep nono.
 - **5. Open questions and next steps:** resolved items and what's still open.
 - **6. Agent harnesses' built-in security mechanisms:** Claude Code, Goose, Codex CLI, Gemini CLI, hooks as deterministic insertion points (6.6), and the cross-harness conclusion.
-- **7. Personal assistant vs code-creation/research sandboxes:** evidence for and against the "different security model" guess.
+- **7. Personal assistant vs code-creation/research sandboxes:** evidence for and against the "different security model" hypothesis.
 - **8. Guardrails and alignment: why they don't give guarantees:** the core thesis, deterministic containment over model-side defenses.
 - **9. Not relevant (for now): what not to re-review:** so we don't keep rediscovering irrelevant material.
 - **10. Not yet reviewed: where to pick the analysis back up:** the backlog of documents to read next.
@@ -146,8 +146,8 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
    it can scan transcripts for decoy tokens and refuse/halt without any
    provider. Plant decoys outside compartments' grants and in sensitive
    spots; a read means something reached outside. Section 3.9.
-8. **Your guess about personal assistants vs code creation is mostly
-   right, with a caveat.** The isolation primitives are the same
+8. **Personal assistants are different from research/code creation, with a caveat.**
+   The underlying isolation primitives are the same
    (containers/VMs/OS sandboxes, credential brokers, network policy),
    and the cloud converged on one per-session-sandbox + credential-
    proxy pattern for both workloads. But the security *model* really
@@ -194,31 +194,6 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
     will change before it commits, stepwise permission activation for long
     tasks, and classifying policy changes so only expansions need a human
     (Progent's monotonic confinement). Section 3.14.
-
-Sources I started from:
-
-- bulkhead's `README.md`, `architecture.md`, `research.md`, and
-  `local-ai-plan.md` (cloned from
-  <https://github.com/david-a-wheeler/bulkhead>).
-- compart's `README.md`, `design.md`, `other-sandboxes.md`, and
-  `history/threat-model.md` (cloned from
-  <https://github.com/david-a-wheeler/compart>).
-- nono's README (cloned from <https://github.com/always-further/nono>).
-- Two community lists:
-  [awesome-agent-sandbox](https://github.com/fishman/awesome-agent-sandbox)
-  (fishman, fetched 2026-12-15) and
-  [wincent's gist](https://gist.github.com/wincent/2752d8d97727577050c043e4ff9e386e)
-  ("Coding Agent Sandboxes", fetched 2026-12-15). The gist itself
-  points at three more awesome-lists:
-  [restyler/awesome-sandbox](https://github.com/restyler/awesome-sandbox),
-  [webcoyote/awesome-AI-sandbox](https://github.com/webcoyote/awesome-AI-sandbox),
-  and
-  [bureado/awesome-agent-runtime-security](https://github.com/bureado/awesome-agent-runtime-security).
-
-compart's `other-sandboxes.md` (searched 2026-11-29) already covers
-the systems David considered most relevant. I don't duplicate it
-entry by entry; I point at it and add what it lacks, including closed
-source systems, lessons learned, and documents.
 
 ## 0. What bulkhead/compart already give you
 
@@ -4366,6 +4341,32 @@ blogs/docs. Every claim carries a source URL; local copies are in
 `sources/`, mapped in `local-copies.md`. I verified arXiv IDs by fetching them,
 which caught three wrong IDs in the surveys' bibliographies (the caution
 in 3.13). I did not install or test any sandbox.
+
+I started from these sources in particular:
+
+- bulkhead's `README.md`, `architecture.md`, `research.md`, and
+  `local-ai-plan.md` (cloned from
+  <https://github.com/david-a-wheeler/bulkhead>).
+- compart's `README.md`, `design.md`, `other-sandboxes.md`, and
+  `history/threat-model.md` (cloned from
+  <https://github.com/david-a-wheeler/compart>).
+- nono's README (cloned from <https://github.com/always-further/nono>).
+- Two community lists:
+  [awesome-agent-sandbox](https://github.com/fishman/awesome-agent-sandbox)
+  (fishman, fetched 2026-12-15) and
+  [wincent's gist](https://gist.github.com/wincent/2752d8d97727577050c043e4ff9e386e)
+  ("Coding Agent Sandboxes", fetched 2026-12-15). The gist itself
+  points at three more awesome-lists:
+  [restyler/awesome-sandbox](https://github.com/restyler/awesome-sandbox),
+  [webcoyote/awesome-AI-sandbox](https://github.com/webcoyote/awesome-AI-sandbox),
+  and
+  [bureado/awesome-agent-runtime-security](https://github.com/bureado/awesome-agent-runtime-security).
+
+compart's `other-sandboxes.md` (searched 2026-11-29) already covers
+the systems David considered most relevant. I don't duplicate it
+entry by entry; I point at it and add what it lacks, including closed
+source systems, lessons learned, and documents.
+
 
 **Tools (in `research/`).**
 

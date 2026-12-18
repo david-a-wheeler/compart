@@ -531,27 +531,31 @@ def cap():
 
 
 class Lock:
+    # A file object, not a bare descriptor, so Python closes it (which
+    # drops the lock) once the Lock goes away. Each pass makes a new
+    # Lock, and follow mode passes every INTERVAL seconds, so a leaked
+    # descriptor per pass once stopped its copying after ~34 minutes.
     def __init__(self, path, mode):
-        self.fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        self.f = os.fdopen(os.open(path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), "rb")
         self.mode = mode
 
     def take(self, block=True):
         try:
-            fcntl.flock(self.fd, self.mode | (0 if block else fcntl.LOCK_NB))
+            fcntl.flock(self.f, self.mode | (0 if block else fcntl.LOCK_NB))
             return True
         except BlockingIOError:
             return False
 
     def release(self):
-        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        self.f.close()
 
 
 def one_pass(dest, days, stores, report=False):
     """Make one pass; with REPORT, warn on stderr of what's new to warn
     of. Return whether there's room for more copies."""
     lock = Lock(os.path.join(dest, ".lock"), fcntl.LOCK_EX)
-    lock.take()
     try:
+        lock.take()
         p = Pass(dest, days, stores, cap())
         p.run(report)
     finally:

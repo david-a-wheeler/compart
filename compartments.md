@@ -1138,7 +1138,12 @@ The prompt is `lib/log-review-prompt`, unless you put your own in
 `@@SNAPSHOTS@@` in it become those paths. Its final answer is the
 report: its first line is `NOTHING` if there's nothing worth your
 attention, else `FINDINGS`, then a summary of at most 5 lines, ending
-at a blank line. When a review you started ends, `compart logs
+at a blank line. Before it starts, `compart logs review` says how
+much there is to review (the logs' stored size, and the dates of the
+oldest and newest, from their last changes, leaving out earlier
+reviews), and afterward it adds a last line to the report saying
+which workspace it reviewed, that size and those dates, the reviewer
+command, and how long the review took. When a review you started ends, `compart logs
 review` shows its report; `compart logs report` shows the newest
 report again, without another review.
 

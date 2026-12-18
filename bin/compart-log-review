@@ -121,7 +121,9 @@ prompt="$(LOGS="$dossier/logs" WORKSPACE="$root" SNAPSHOTS="$snapshots" awk '
 eval "set -- $command"
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
 report="$reviews/$stamp.md"
-say "reviewing $root's logs with \"$command\"; this can take a while..."
+span="$(python3 -I "$lib/log-read.py" "$dossier/logs" span)"
+say "reviewing $root: $span, with \"$command\"; this can take a while..."
+began="$(date +%s)"
 status=0
 # The reviewer needs no display. compart's messages go with its logs.
 (cd "$rws" && env -u WAYLAND_DISPLAY -u DISPLAY "$bin/compart" "$@" "$prompt") \
@@ -130,6 +132,9 @@ if [ "$status" -ne 0 ]; then
   printf 'FINDINGS\n\ncompart logs review: the reviewer exited with status %s, so this report may be incomplete; see reviews/%s/compart.log.\n\n' "$status" "$stamp"
 fi > "$report.new"
 cat "$rdossier/report" >> "$report.new"
+secs=$(($(date +%s) - began))
+printf '\n---\ncompart logs review: reviewed %s (%s) with "%s", in %dh %02dm %02ds, ending %s.\n' \
+  "$root" "$span" "$command" $((secs / 3600)) $((secs / 60 % 60)) $((secs % 60)) "$(date '+%Y-%m-%d %H:%M')" >> "$report.new"
 mv "$report.new" "$report"
 # Keep the reviewer's logs, once its transcript copier's last pass is
 # done, and remove the rest.

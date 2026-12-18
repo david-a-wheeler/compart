@@ -934,6 +934,19 @@ printf '%s\n' "$out" | grep -q '^PROMPT:' || failed "logs review: showed its rep
 printf '%s\n' "$out" | grep -q 'run compart logs report to see this report again' ||
   failed "logs review: said how to see it again: $out"
 rr="$(ls "$rd/logs/reviews/"*.md | tail -n 1)"
+# It says how much it reviews, and when, and the report says so too,
+# with how long the review took.
+# Log reviews don't count.
+[ "$(python3 -I "$SCRIPT_DIR/lib/log-read.py" "$rd/logs" span)" = "no logs" ] || failed "log-read span: no logs"
+printf '%s\n' "$out" | grep -q 'reviewing .*: no logs, with' || failed "logs review: said what it reviews: $out"
+head -c 1500 /dev/zero > "$rd/logs/old.log"
+touch -d '2026-01-02 12:00' "$rd/logs/old.log"
+: > "$rd/logs/new.log"
+[ "$(python3 -I "$SCRIPT_DIR/lib/log-read.py" "$rd/logs" span)" = "2 KiB of logs, from about 2026-01-02 to $(date +%Y-%m-%d)" ] ||
+  failed "log-read span: $(python3 -I "$SCRIPT_DIR/lib/log-read.py" "$rd/logs" span)"
+rm "$rd/logs/old.log" "$rd/logs/new.log"
+grep -q "^compart logs review: reviewed $(cd "$r" && pwd -P) (no logs) with \"sh -c \"exit 0\"\", in 0h 00m 0.s, ending " "$rr" ||
+  failed "logs review: the report says what, when, and how long: $(tail -n 2 "$rr")"
 [ "$(sed -n 1p "$rr")" = FINDINGS ] || failed "log-review: kept what the reviewer printed"
 grep -qF "\"$(cd "$r" && pwd -P)/\"" "$rr" && failed "log-review: oops, granted a path with a slash"
 for want in "\"$(cd "$r" && pwd -P)\"" "\"$rd/logs\"" "PROMPT:" "compart logs list --dir $rd/logs" "DISPLAY:unset"; do

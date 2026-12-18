@@ -6,6 +6,7 @@ Usage: log-read.py LOGS list [PATTERN]
        log-read.py LOGS show NAME...
        log-read.py LOGS extract DIR
        log-read.py LOGS summary NAME
+       log-read.py LOGS span
 
 compart-logs runs this outside every sandbox. A log's NAME is its path
 under LOGS without the storage's suffixes (".gz", ".zst", and a
@@ -26,6 +27,9 @@ lines after its verdict (its first non-blank line), up to the next
 blank line, at most 5, indented, each cut to 300 characters, and
 always with those characters visible, since it's for compart's
 messages.
+"span" prints, for compart-log-review, how much there is to review:
+the logs' stored size and the dates (from their last changes) of the
+oldest and newest, leaving out log reviews.
 """
 
 import fnmatch
@@ -184,6 +188,15 @@ def main(argv):
             if not line.strip():
                 break
             print("  " + visible(line[:1200]).strip()[:300], file=sys.stderr)
+    elif cmd == "span" and not args:
+        st = [os.lstat(p) for n, p in names.items() if not n.startswith("reviews/")]
+        if not st:
+            print("no logs")
+            return 0
+        day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))
+        kib = (sum(s.st_size for s in st) + 1023) // 1024
+        first, last = min(s.st_mtime for s in st), max(s.st_mtime for s in st)
+        print(f"{kib:,} KiB of logs, from about {day(first)} to {day(last)}")
     elif cmd == "extract" and len(args) == 1:
         os.makedirs(args[0], mode=0o700, exist_ok=True)
         for n in sorted(names):

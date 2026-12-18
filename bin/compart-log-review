@@ -59,7 +59,7 @@ prompt_file="$config/log-review-prompt"
 review_dir="${COMPART_LOG_REVIEW_DIR:-$HOME/log-review}"
 made=false
 [ -d "$review_dir" ] || { mkdir "$review_dir"; made=true; }
-review_root="$(cd "$review_dir" && pwd -P)"
+review_root="$(realdir "$review_dir")"
 [ "$review_root" != "$root" ] || die "$root is where reviews run; it has nothing to review."
 
 reviews="$dossier/logs/reviews"

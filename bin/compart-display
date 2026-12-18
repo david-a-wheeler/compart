@@ -49,7 +49,7 @@ root="$("$ws" root)"
 # into weston.ini, so only plain characters: a newline could add a line
 # there (e.g., a program for weston to start).
 # The root is a real path (no symlinks), so we compare it to HOME's.
-home="$(cd "$HOME" && pwd -P)"
+home="$(realdir "$HOME")"
 name="$root"
 tilde="~"
 case "$root" in

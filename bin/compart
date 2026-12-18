@@ -385,7 +385,7 @@ check_workspace() {
     cw_ok=false
   fi
   "$cw_ok" || return 1
-  echo "compart check: $(pwd -P) looks as expected." >&2
+  echo "compart check: $(realdir .) looks as expected." >&2
 }
 
 # policy_drop FILE KIND VALUE: remove FILE's lines that KIND (line: the

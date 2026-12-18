@@ -131,7 +131,7 @@ for f in "$lib/compartment-paths" "$resolv_file" "$keyring"; do
   [ -s "$f" ] || die "$f is missing or empty, so not starting; reinstall compart."
 done
 read_paths
-here="$(pwd -P)"
+here="$(realdir .)"
 ws="$bin/compart-workspace"
 key="$("$ws" key)"
 root="$("$ws" root)"

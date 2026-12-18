@@ -54,6 +54,17 @@ review_tell() {
   say "run compart log-results to see the full report."
 }
 
+# realdir DIR: print DIR's real path, as "cd DIR && pwd -P" does, but
+# with a leading "//" as "/". POSIX lets a system give a leading "//"
+# its own meaning, so some shells (e.g., bash) keep it, though on Linux
+# it means "/"; kept, it would give a directory a second key, and so a
+# second dossier. Fails if there's no DIR.
+realdir() {
+  rd_path="$(cd "$1" && pwd -P)" || return 1
+  case "$rd_path" in //*) rd_path="/${rd_path#"${rd_path%%[!/]*}"}" ;; esac
+  printf '%s\n' "$rd_path"
+}
+
 # under PATH TOP: whether PATH is TOP or inside it.
 under() {
   case "$1/" in "${2%/}"/*) return 0 ;; esac

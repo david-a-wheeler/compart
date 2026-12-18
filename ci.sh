@@ -226,6 +226,13 @@ for d in "$fh/projects/p1" "$fh/projects/p1/sub" "$fh/sensitive/s1" "$fh/other";
   [ "$(cinfo key "$d")" = "$(key "$d")" ] || failed "workspace key of $d"
   [ "$(cinfo dossier "$d")" = "$(dos "$d")" ] || failed "workspace dossier of $d"
 done
+# Some shells (e.g., bash) keep a leading "//" in pwd -P, though on
+# Linux it means "/"; a workspace's key mustn't depend on it.
+if command -v bash > /dev/null; then
+  d="$(cd "$fh/projects/p1" && pwd -P)"
+  k="$(wsenv bash -c 'cd "/$1" && exec bash "$2" key' x "$d" "$SCRIPT_DIR/bin/compart-workspace")"
+  [ "$k" = "$(key "$d")" ] || failed "a leading // gave the workspace another key: $k"
+fi
 d1="$(dos "$fh/projects/p1")"
 cinfo bogus "$fh/other" 2> /dev/null && failed "compart-workspace accepted a bad command"
 

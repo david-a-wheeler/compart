@@ -31,6 +31,9 @@ fi
 dir="$(git rev-parse --git-common-dir)/hooks"
 [ -f "$dir/$name" ] && [ -x "$dir/$name" ] || exit 0
 hook="$(cd "$dir" && pwd -P)/$name"
+# A leading "//" is "/" on Linux, though some shells keep it (see
+# realdir in compart.sh), so a hook has one path to approve.
+case "$hook" in //*) hook="/${hook#"${hook%%[!/]*}"}" ;; esac
 approved="${XDG_CONFIG_HOME:-$HOME/.config}/compart/approved-git-hooks"
 
 sum() {

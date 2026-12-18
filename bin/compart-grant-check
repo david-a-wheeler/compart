@@ -22,7 +22,7 @@ set -eu
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
 command -v nono > /dev/null || exit 0
-here="$(pwd -P)"
+here="$(realdir .)"
 read_paths
 
 uncovered=""

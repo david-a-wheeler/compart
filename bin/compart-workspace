@@ -50,7 +50,7 @@ usage() {
   echo "Usage: compart-workspace key|root|dossier|prepare [--yes] [DIR], move|mv OLD NEW, or orphans" >&2
   exit 2
 }
-home="$(cd "$HOME" && pwd -P)"
+home="$(realdir "$HOME")"
 # Not $XDG_STATE_HOME: profiles/compart-claude.json grants one directory
 # under ~/.local/state/compart, and this must stay outside it.
 central="$home/.local/state/compart/dossiers"
@@ -109,9 +109,9 @@ case "$cmd" in
     ;;
   move | mv)
     [ "$#" -eq 2 ] || usage
-    old="$(cd "$1" && pwd -P)" || die "there's no directory $1."
+    old="$(realdir "$1")" || die "there's no directory $1."
     check "$old"
-    new_parent="$(cd "$(dirname "$2")" && pwd -P)" || die "there's no directory $(dirname "$2")."
+    new_parent="$(realdir "$(dirname "$2")")" || die "there's no directory $(dirname "$2")."
     new="$new_parent/$(basename "$2")"
     [ ! -e "$new" ] && [ ! -L "$new" ] || die "$new already exists."
     # Each dossier to move (OLD's, and those of the workspaces inside
@@ -149,7 +149,7 @@ if [ "$cmd" = prepare ] && [ "${1:-}" = --yes ]; then
   shift
 fi
 [ "$#" -le 1 ] || usage
-dir="$(cd "${1:-.}" && pwd -P)" || die "there's no directory ${1:-.}."
+dir="$(realdir "${1:-.}")" || die "there's no directory ${1:-.}."
 check "$dir"
 
 case "$cmd" in
@@ -197,7 +197,7 @@ policy_values() {
 # Each policy file, only if missing, so your edits stay: lib/policy/'s,
 # or under ~/sensitive, lib/policy-sensitive/'s stricter one, if it has
 # one. That's just a starting point: you change it with compart policy.
-sensitive="$(cd "$home/sensitive" 2> /dev/null && pwd -P)" || sensitive=""
+sensitive="$(realdir "$home/sensitive" 2> /dev/null)" || sensitive=""
 for f in "$lib"/policy/*; do
   name="${f##*/}"
   [ ! -e "$dossier/policy/$name" ] || continue

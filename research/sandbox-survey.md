@@ -300,7 +300,8 @@ supervised mode workaround.
 
 Each agent gets its own kernel. Inside bulkhead's UTM VMs these need
 nested virtualization, the same open question compart noted for
-OpenShell's microVM driver.
+OpenShell's microVM driver (OpenShell is listed in 1.3: containers by
+default, with a host-virtualization driver as an option).
 
 | System | URL | License | Notes |
 | ----- | -------- | ----- | --------------------------------------------- |
@@ -318,7 +319,6 @@ OpenShell's microVM driver.
 | bromure | <https://github.com/rderaison/bromure> | MIT | macOS app by Renaud Deraison (Nessus). Disposable Linux VMs via Virtualization.framework, destroyed on window close. Host MITM proxy swaps fake credentials for real. Supply-chain scanning, prompt-injection detection, multi-model panel. Claude Code, Codex. macOS 14+, Apple Silicon. |
 | Cleanroom | <https://github.com/buildkite/cleanroom> | MIT | Buildkite's microVM sandbox with deny-by-default egress and credential proxy. |
 | Docker Sandboxes (`sbx`) | <https://docs.docker.com/ai/sandboxes/> | closed (no source found) | Separate `sbx` binary runs Claude Code, Codex, Gemini, Kiro in a microVM with its own kernel and Docker daemon, mounting only the workspace, with a host-side credential proxy. Accepts a Claude subscription per third-party write-ups (unchecked against Docker's docs). Needs a Docker account. |
-| OpenShell | <https://github.com/ai-openshell/openshell> | Apache-2.0 | NVIDIA's agent sandbox runtime, now a CNCF project (development moved from `NVIDIA/OpenShell` to `ai-openshell/openshell`; the old URL still resolves). Policy-enforced containers with declarative YAML: filesystem (Landlock), network (OPA proxy), process (seccomp BPF), inference access. Hot-reload network/inference policies without restart. Credentials injected as env vars at runtime, never on disk. Adds formally verified policy changes (advisor/prover); see 3.4 and 4.3. |
 
 Building blocks underneath: [Firecracker](https://github.com/firecracker-microvm/firecracker)
 (AWS's KVM VMM; foundation of Lambda, Fargate, Fly.io, Vercel Sandbox,
@@ -337,6 +337,7 @@ systemd/Docker-in-Docker safely; used by Daytona), QEMU,
 
 | System | URL | License | Notes |
 | ----- | -------------- | ----- | ------------------------------------- |
+| OpenShell | <https://github.com/ai-openshell/openshell> | Apache-2.0 | NVIDIA's agent sandbox runtime, now a CNCF project (development moved from `NVIDIA/OpenShell` to `ai-openshell/openshell`; the old URL still resolves). Policy-enforced containers with declarative YAML: filesystem (Landlock), network (OPA proxy), process (seccomp BPF), inference access. Hot-reload network/inference policies without restart. Credentials injected as env vars at runtime, never on disk. Adds formally verified policy changes (advisor/prover); see 3.4 and 4.3. Sandboxes are containers sharing the host kernel by default; it also offers a host-virtualization driver (a VM per agent), which is why 1.2 mentions it. |
 | Leash | <https://github.com/strongdm/leash> | Apache-2.0 | Harness in an unprivileged container (cwd bind-mounted) beside a privileged Leash container watching syscalls and enforcing Cedar policies on files, network, and MCP tool calls, with a web UI. Docker/Podman/OrbStack; macOS native experimental. Caveat: by default forwards common API keys (e.g., `ANTHROPIC_API_KEY`) into the agent's container, so the agent sees real secrets. |
 | container-use | <https://github.com/dagger/container-use> | Apache-2.0 | MCP server giving each agent a fresh container on its own git branch; review with `git checkout`. About parallel work and review, not containment: no network controls mentioned. "Experimental". |
 | agent-sandbox (thomaspeklak) | <https://github.com/thomaspeklak/agent-sandbox> | MIT | Rust CLI (`ags`), rootless Podman. Claude, Codex, Gemini, OpenCode, Pi. Hardened lockdown mode for untrusted repos (no secrets, no SSH agent, no host bridges). Clipboard bridge, OAuth proxy, browser sidecar, host UI. TOML config with per-repo overlays. |
@@ -3330,9 +3331,12 @@ does before locking it down. Workflow improvements, not replacements.
 ### 4.3 OpenShell: not a replacement, but two ideas worth stealing
 
 OpenShell (3.4) is a fleet runtime (gateway + supervisor + sandboxes on
-Docker/Podman/K8s), heavier than one person's VMs need, and its
-container-per-agent model doesn't match compart's share-the-files
-compartments. But:
+Docker/Podman/K8s). That shape fits its intended context: fleets with
+dedicated infrastructure, where an operator runs the gateway as a
+service separate from the machines agents run on, so the credential
+broker and the sandboxes don't share a box. For bulkhead's single-user
+VMs it's heavier than needed, and its container-per-agent model doesn't
+match compart's share-the-files compartments. But:
 
 - **Advisor/prover for policy changes** (formal verification flags
   risky new access before a policy change is applied) is the automated
@@ -3362,6 +3366,39 @@ gap in bulkhead's threat model. Two problems for *this* setup:
    Linux host or an x86 Mac, this reopens. Worth one experiment:
    `egrep -c vmx|svm /proc/cpuinfo` inside a UTM guest, or check UTM's
    docs/issues for nested-virt support.
+
+   This blocker is guest-specific; don't read it as "OpenShell can't
+   run on a Mac." OpenShell's support matrix (v0.1.13,
+   <https://docs.nvidia.com/openshell/latest/about/support-matrix>)
+   lists macOS Apple Silicon via Docker Desktop as supported, and its
+   MicroVM runtime uses Hypervisor.framework directly on macOS (KVM on
+   Linux), so on the host neither path nests inside UTM. Pros and cons
+   of running it on the Mac host:
+
+   - Pros: it's a supported platform, so no nesting problem. By design
+     the agent process holds no credentials: the in-sandbox runtime
+     "does not hold provider credentials or open upstream connections",
+     and the host-side supervisor adds them only to requests bound for
+     approved endpoints (the same broker idea as nono's phantom
+     tokens). You also get the advisor/prover policy review and
+     hot-reloadable policies (3.4).
+   - Cons for bulkhead: it's designed for fleets, where the gateway is
+     dedicated infrastructure an operator runs apart from the agents.
+     On a personal Mac the sandboxes, supervisor, gateway, and
+     Keychain share one machine, so a sandbox escape, or a bug in the
+     host-side supervisor (which does hold credentials), reaches the
+     secrets with no approval gate in between. The escape chain on
+     macOS is also short: their docs put the kernel enforcement
+     (Landlock, seccomp) inside the Docker Desktop Linux VM rather than
+     the host kernel, so the path is container, then Docker VM, then
+     macOS host. And OpenShell is 0.1.x, young.
+
+   Net: a good fit for the fleet context it was designed for, where
+   dedicated infrastructure keeps the credential broker away from the
+   agents' machines. For bulkhead, the VM boundary plus approval-gated
+   secret release is exactly what bounds the blast radius of a
+   compromised agent, so OpenShell on the host is a different
+   deployment model, not a drop-in for nono + UTM.
 2. **File model mismatch.** Matchlock never shares host directories;
    smolvm/microsandbox mount volumes or OCI images; only agent-vm
    (<https://github.com/wirenboard/agent-vm>) bind-mounts the project

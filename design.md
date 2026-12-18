@@ -278,7 +278,7 @@ agent can. Decisions a later change might undo:
 - Other copies are gzipped once idle a day; one that grows again gets
   another gzip member, rather than being decompressed and rewritten, so
   a pass that dies midway loses nothing.
-- `transcript-days` 0 means do nothing (no copier, no passes), but delete
+- `log-days` 0 means do nothing (no copier, no passes), but delete
   copies left from before, so turning it off costs nothing.
 - `compart logs` reads every log however it's stored, under a name
   without storage suffixes, so you don't need to know the format, and
@@ -311,7 +311,7 @@ compartments.md, "Log review"). Decisions a later change might undo:
   safely.
 - Every log, every time, not just what's new since the last review:
   a problem spread over many sessions shows only when you see them
-  together, and `transcript-days` already bounds how much there is.
+  together, and `log-days` already bounds how much there is.
 - We keep what the reviewer prints, not a file it writes: copying a
   file it controls, from outside the sandbox, could follow a symlink
   to your other files.

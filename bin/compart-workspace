@@ -246,6 +246,14 @@ policy_values() {
 # or under ~/sensitive, lib/policy-sensitive/'s stricter one, if it has
 # one. That's just a starting point: you change it with compart policy.
 sensitive="$(realdir "$home/sensitive" 2> /dev/null)" || sensitive=""
+# transcript-days is now log-days, since it covers other logs too.
+old="$dossier/policy/transcript-days"
+if [ -f "$old" ] && [ ! -e "$dossier/policy/log-days" ]; then
+  { grep '^#' "$lib/policy/log-days"; grep -v '^#' "$old"; } > "$old.new"
+  mv "$old.new" "$dossier/policy/log-days"
+  rm -f "$old"
+  say "renamed policy/transcript-days to log-days in $dossier, since it now covers other logs too."
+fi
 for f in "$lib"/policy/*; do
   name="${f##*/}"
   [ ! -e "$dossier/policy/$name" ] || continue

@@ -495,7 +495,7 @@ cp "$wst/expose-ports" "$d1/policy/expose-ports"
 # The rest of the workspace policy (see compartments.md, "Workspace
 # policy"). forward-ports: pasta forwards each VM port in, and nono
 # opens it; not in the ephemeral range, nor a port the agent serves on.
-for f in forward-ports env approvals transcript-days; do
+for f in forward-ports env approvals log-days; do
   cp "$d1/policy/$f" "$wst/$f"
 done
 echo 5432 >> "$d1/policy/forward-ports"
@@ -638,15 +638,39 @@ pol set clipboard-in yes 2>&1 | grep -q "passwords" || failed "compart policy se
 pol set clipboard-in no 2>&1 | grep -q "running sessions too" || failed "compart policy set clipboard-in no: applies at once"
 pol set clipboard-in yes > /dev/null 2>&1
 pol set clipboard-in maybe > /dev/null 2>&1 && failed "compart policy set clipboard-in maybe"
-[ "$(grep -v '^#' "$d1/policy/transcript-days")" = 30 ] || failed "prepare made transcript-days 30"
-pol set transcript-days 90 2> /dev/null && [ "$(grep -v '^#' "$d1/policy/transcript-days")" = 90 ] ||
-  failed "compart policy set transcript-days"
+[ "$(grep -v '^#' "$d1/policy/log-days")" = 30 ] || failed "prepare made log-days 30"
+# prepare renames the older transcript-days, keeping its value.
+printf '# old\n45\n' > "$d1/policy/transcript-days"
+rm "$d1/policy/log-days"
+prep "$fh/projects/p1" 2> /dev/null
+[ "$(grep -v '^#' "$d1/policy/log-days")" = 45 ] && [ ! -e "$d1/policy/transcript-days" ] ||
+  failed "prepare renames transcript-days to log-days"
+pol set log-days 90 2> /dev/null && [ "$(grep -v '^#' "$d1/policy/log-days")" = 90 ] ||
+  failed "compart policy set log-days"
 for bad in 012 x 3651 -1; do
-  pol set transcript-days "$bad" > /dev/null 2>&1 && failed "compart policy set transcript-days $bad"
+  pol set log-days "$bad" > /dev/null 2>&1 && failed "compart policy set log-days $bad"
 done
-pol set transcript-days 0 2>&1 | grep -q "deleted" || failed "compart policy set transcript-days 0"
+# A launch sets aside a log over 1 MB, and deletes those set aside
+# that are older than log-days, then the oldest past 100 MB of each
+# log's (the older FILE.1 counts too).
+head -c 1000001 /dev/zero > "$d1/logs/nono.log"
+: > "$d1/logs/nono.log.1"
+touch -d '100 days ago' "$d1/logs/nono.log.1"
+head -c 60000000 /dev/zero > "$d1/logs/display.log.20260101T000000Z"
+head -c 60000000 /dev/zero > "$d1/logs/display.log.20260102T000000Z"
+: > "$d1/logs/display.log"
 cargs "$fh/projects/p1" > /dev/null
-[ ! -e "$d1/logs/transcripts" ] || failed "a launch with transcript-days 0 deletes the copies"
+[ ! -e "$d1/logs/nono.log.1" ] || failed "a launch deletes logs older than log-days"
+[ ! -f "$d1/logs/nono.log" ] || [ "$(wc -c < "$d1/logs/nono.log")" -lt 1000000 ] ||
+  failed "a launch sets aside a log over 1 MB"
+[ "$(cat "$d1/logs/nono.log".2*Z | wc -c)" -eq 1000001 ] || failed "a launch keeps the log it set aside"
+[ ! -e "$d1/logs/display.log.20260101T000000Z" ] && [ -f "$d1/logs/display.log.20260102T000000Z" ] ||
+  failed "a launch deletes the oldest logs past 100 MB"
+rm -f "$d1/logs/display.log".2* "$d1/logs/display.log"
+pol set log-days 0 2>&1 | grep -q "deleted" || failed "compart policy set log-days 0"
+cargs "$fh/projects/p1" > /dev/null
+[ -z "$(find "$d1/logs" -maxdepth 1 -name 'nono.log.*')" ] || failed "a launch with log-days 0 deletes older logs"
+[ ! -e "$d1/logs/transcripts" ] || failed "a launch with log-days 0 deletes the copies"
 # compart policy add extends: only a profile nono knows (here, the
 # stand-in's "good").
 npol() { (cd "$fh/projects/p1" && wsenv PATH="$wst/np-bin:$PATH" "$cbin/compart" policy "$@"); }
@@ -656,7 +680,7 @@ npol remove extends good 2> /dev/null && ! grep -qx good "$d1/policy/extends" ||
 pol set network narrow > /dev/null 2>&1 && failed "compart policy set network"
 pol set env x > /dev/null 2>&1 && failed "compart policy set env"
 out="$(pol 2> /dev/null)"
-for want in "approvals          none" "clipboard-out      no" "clipboard-in       yes" "transcript-days    0" "extends            compart-read-most-sites" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
+for want in "approvals          none" "clipboard-out      no" "clipboard-in       yes" "log-days           0" "extends            compart-read-most-sites" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
   printf '%s\n' "$out" | grep -qF -- "$want" || failed "compart policy: shows '$want': $out"
 done
 # Inside a compartment (COMPART_KEY and COMPART_INBOX set), compart
@@ -675,7 +699,7 @@ done
 pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"
 pol remove forward-ports 5432 2>&1 | grep -q "nothing to do" || failed "compart policy remove, again"
 pol remove env PGHOST 2> /dev/null || failed "compart policy remove env"
-for f in forward-ports env approvals transcript-days; do
+for f in forward-ports env approvals log-days; do
   grep -q '^#' "$d1/policy/$f" || failed "compart policy kept $f's comments"
   cp "$wst/$f" "$d1/policy/$f"
 done
@@ -1669,7 +1693,7 @@ logs extract "$tmp/extracted" 2> /dev/null || failed "compart logs extract"
 logs extract "$tmp/extracted" > /dev/null 2>&1 && failed "compart logs extract replaced a file"
 # Days 0 deletes them all.
 trc 0
-[ ! -e "$tr_out" ] || failed "transcript-days 0 deletes every copy"
+[ ! -e "$tr_out" ] || failed "log-days 0 deletes every copy"
 # The agent's own stores can't send us outside the dossier.
 rm -rf "$cc/projects"
 ln -s "$th" "$cc/projects"

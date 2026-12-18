@@ -33,7 +33,7 @@
 # beyond the shared defaults; "compart policy add FILE VALUE",
 # "compart policy remove FILE VALUE", "compart policy set approvals
 # ask|none", "compart policy set clipboard-out|clipboard-in yes|no", and
-# "compart policy set transcript-days DAYS" change it.
+# "compart policy set log-days DAYS" change it.
 # Changes take effect at the next launch (the clipboard's, at once).
 # Inside a compartment, it only shows the policy, which agents may read
 # but not change.
@@ -262,7 +262,7 @@ check_forward() {
 # read_policy DIR: read and check the policy in DIR (the dossier's
 # policy/, or a changed copy of it), setting $local_ports,
 # $expose_ports, $forward_ports, $env_lines, $approvals,
-# $clipboard_out, $clipboard_in, $extends, $transcript_days,
+# $clipboard_out, $clipboard_in, $extends, $log_days,
 # $log_review, and $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
 # why) if any of that fails, but still runs every check it can.
 read_policy() {
@@ -281,7 +281,7 @@ read_policy() {
   clipboard_in="$(choice "$1/clipboard-in" no yes no)" || rp_ok=false
   extends="$(profile_lines "$1/extends")" || rp_ok=false
   # Missing, it's lib/policy's default.
-  transcript_days="$(days "$1/transcript-days" 30)" || rp_ok=false
+  log_days="$(days "$1/log-days" 30)" || rp_ok=false
   log_review="$(choice "$1/log-review" manual manual after-session)" || rp_ok=false
   nono_extra=""
   if [ -e "$1/nono-profile.json" ]; then
@@ -393,7 +393,7 @@ policy_show() {
   echo "Policy for $ps_root, in $ps_dir:"
   ps_list="$(printf '%s' "$extends" | tr '\n' ' ')"
   printf '  %-18s %s\n' approvals "$approvals" clipboard-out "$clipboard_out" clipboard-in "$clipboard_in" \
-    extends "${ps_list:-(none)}" transcript-days "$transcript_days" log-review "$log_review"
+    extends "${ps_list:-(none)}" log-days "$log_days" log-review "$log_review"
   for ps_f in local-ports expose-ports forward-ports; do
     ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
     ps_list="${ps_list% }"
@@ -419,7 +419,7 @@ Usage: compart policy [show]
        compart policy add|remove FILE VALUE
        compart policy set approvals ask|none
        compart policy set clipboard-out|clipboard-in yes|no
-       compart policy set transcript-days DAYS
+       compart policy set log-days DAYS
        compart policy set log-review manual|after-session
        compart policy help
 
@@ -439,9 +439,10 @@ and clipboard-in, which apply at once.
   set clipboard-out|clipboard-in yes|no
                   whether programs in the compartment may set (out) or
                   read (in) your desktop's clipboard
-  set transcript-days DAYS
-                  keep copies of agents' transcripts DAYS days after
-                  they last grew; 0 keeps none
+  set log-days DAYS
+                  keep the workspace's logs (copies of agents'
+                  transcripts, and older logs) DAYS days after they
+                  were last written; 0 keeps only the current logs
   set log-review manual|after-session
                   whether an AI agent reviews the workspace's logs only
                   when you run compart logs review, or also when each
@@ -463,7 +464,7 @@ Edit nono-profile.json (a nono profile adding to the harness's) in
   compart policy add env PGHOST=127.0.0.1
   compart policy set approvals none
   compart policy set clipboard-out no
-  compart policy set transcript-days 90
+  compart policy set log-days 90
   compart policy set log-review after-session
 
 See compartments.md, "Workspace policy".
@@ -499,8 +500,8 @@ policy_cmd() {
   fi
   case "$1 $2" in
     "set approvals" | "set clipboard-out" | "set clipboard-in" | "set log-review") ;;
-    "set transcript-days") check_days "$2" "$3" ;;
-    "set "*) die "only approvals (ask or none), clipboard-out and clipboard-in (yes or no), transcript-days, and log-review (manual or after-session) can be set." ;;
+    "set log-days") check_days "$2" "$3" ;;
+    "set "*) die "only approvals (ask or none), clipboard-out and clipboard-in (yes or no), log-days, and log-review (manual or after-session) can be set." ;;
     *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
     "add env") check_env "$2" "$3" ;;
     "add extends")
@@ -538,7 +539,7 @@ policy_cmd() {
     "set clipboard-in yes") say "clipboard-in is now yes: programs in the compartment now get everything you copy to the clipboard anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
     "set clipboard-"*) say "$2 is now $3, for running sessions too." ;;
     "set log-review after-session") say "log-review is now after-session: from the next launch, an AI agent reviews this workspace's logs when each session ends, using what ~/.config/compart/log-review says (by default, pi -p)." ;;
-    "set transcript-days 0") say "transcript-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted." ;;
+    "set log-days 0") say "log-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted, as are older logs; only the current ones stay." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
     "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
     *) say "removed $3 from $2; that takes effect at the next launch." ;;
@@ -639,15 +640,16 @@ yolo=false
 [ "$approvals" = ask ] || yolo=true
 # Transcripts (see compartments.md, "Transcripts and logs"): copy
 # what's new since the last session, and delete copies older than
-# transcript-days. With transcript-days 0, we do nothing, but delete any
-# copies left from before. With COMPART_DISABLE there's no compartment,
+# log-days. With log-days 0, we do nothing, but delete any copies left
+# from before. Older logs (from rotate_log) age the same way. With COMPART_DISABLE there's no compartment,
 # so nothing to copy from.
+age_logs "$dossier/logs" "$log_days"
 transcripts=false
 if [ -n "${COMPART_DISABLE:-}" ]; then
   :
-elif [ "$transcript_days" -gt 0 ]; then
+elif [ "$log_days" -gt 0 ]; then
   transcripts=true
-  "$bin/compart-transcripts" copy "$dossier" "$transcript_days" ||
+  "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
     echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
 elif [ -e "$dossier/logs/transcripts" ]; then
   "$bin/compart-transcripts" copy "$dossier" 0
@@ -830,7 +832,7 @@ flock -s 9
 # doesn't reach it. Its messages go to the dossier, not your terminal.
 if "$transcripts"; then
   rotate_log "$dossier/logs/transcripts.log"
-  setsid "$bin/compart-transcripts" follow "$dossier" "$transcript_days" "$$" \
+  setsid "$bin/compart-transcripts" follow "$dossier" "$log_days" "$$" \
     < /dev/null >> "$dossier/logs/transcripts.log" 2>&1 9>&- &
 fi
 # A per-directory cache directory, not the shared ~/.cache, so a tool
@@ -851,7 +853,7 @@ exec 9>&-
 trap - INT QUIT
 # Now, so the copies are complete when we return, whichever session's
 # copier is running.
-! "$transcripts" || "$bin/compart-transcripts" copy "$dossier" "$transcript_days" ||
+! "$transcripts" || "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
   echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
 # The last session here stops the display: an exclusive lock is ours
 # only once no other session holds its shared one.

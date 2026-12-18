@@ -28,10 +28,38 @@ ask() {
   return 1
 }
 
-# rotate_log FILE: once FILE passes 1 MB, keep it as FILE.1 and start a
-# new one.
+# rotate_log FILE: once FILE passes 1 MB, set it aside as FILE.STAMP
+# (its date and time, UTC) and start a new one. We rename it, not
+# compress it, since a process may still be writing it (e.g., another
+# session's nono), and keeps writing to it under its new name.
+# age_logs removes it in time.
 rotate_log() {
-  [ ! -f "$1" ] || [ "$(wc -c < "$1")" -le 1000000 ] || mv -f "$1" "$1.1"
+  [ ! -f "$1" ] || [ "$(wc -c < "$1")" -le 1000000 ] || mv -f "$1" "$1.$(date -u +%Y%m%dT%H%M%SZ)"
+}
+
+# age_logs LOGS DAYS: delete the logs in LOGS that rotate_log set aside
+# and that haven't been written for DAYS days, and then the oldest
+# past 100 MB of each log's, so an agent that makes a log grow can't
+# fill your disk.
+age_logs() {
+  if [ "$2" -eq 0 ]; then
+    rm -f "$1"/*.log.*
+  else
+    find "$1" -maxdepth 1 -type f -name '*.log.*' -mmin +$(($2 * 1440)) -exec rm -f {} +
+  fi
+  for al_log in "$1"/*.log; do
+    al_total=0
+    for al_f in "$al_log".*; do
+      [ ! -f "$al_f" ] || al_total=$((al_total + $(wc -c < "$al_f")))
+    done
+    # Oldest first: a STAMP sorts by time (and the older FILE.1, first).
+    for al_f in "$al_log".*; do
+      [ "$al_total" -gt 100000000 ] || break
+      [ -f "$al_f" ] || continue
+      al_total=$((al_total - $(wc -c < "$al_f")))
+      rm -f "$al_f"
+    done
+  done
 }
 
 # review_verdict REPORT: print a log review's first non-blank line,

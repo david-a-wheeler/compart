@@ -349,7 +349,7 @@ binds its grants at start, so a directory made later stays denied.
 | --- | --- | --- |
 | `workspace` | none | `DIR`'s real path when last launched |
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
-| `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs"); `reviews/` and `log-review.log` (see "Log review") |
+| `logs/` | none | `nono.log` and its older logs (see "Keeping them"); `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs"); `reviews/` and `log-review.log` (see "Log review") |
 | `policy/` | read-only (nono `--read`) | what you let its agents do beyond the defaults (see "Workspace policy") |
 | `git/` | none | `approved`: the repositories' git settings you've approved; `pushed`: the repositories that have ever had a push destination you approved (see `compart-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
@@ -576,7 +576,7 @@ exception: they apply at once (see "The clipboard").
 | `approvals` | `ask` or `none` | act without asking you first, with `none` |
 | `clipboard-out` | `yes` or `no` | set your desktop's clipboard, with `yes` (the default; see "The clipboard") |
 | `clipboard-in` | `yes` or `no` | read your desktop's clipboard, with `yes` (the default is `no`; see "The clipboard") |
-| `transcript-days` | a number of days | nothing: it says how long to keep copies of their transcripts (see "Transcripts and logs") |
+| `log-days` | a number of days | nothing: it says how long to keep copies of their transcripts, and older logs (see "Transcripts and logs") |
 | `log-review` | `manual` or `after-session` | nothing: it says whether an AI agent reviews their logs only when you ask, or also when each session ends (see "Log review") |
 | `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to nearly any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
@@ -1067,15 +1067,26 @@ and in goose's rotating store, not even that.
 
 #### Keeping them
 
-The policy's `transcript-days` (by default 30) says how long to keep a
+The policy's `log-days` (by default 30) says how long to keep a
 copy after it last grew; a goose chain goes whole, once its newest
 request is that old. `0` turns this off: `compart` then copies nothing
 and starts no copier, and deletes `logs/transcripts/` at the next
-launch, if it's there: `compart policy set transcript-days 0`. So an
+launch, if it's there: `compart policy set log-days 0`. So an
 agent can't fill your disk (e.g., by shrinking a file over and over),
 copying stops at 1 GB per workspace (set
 `COMPART_TRANSCRIPTS_MAX_BYTES` to change that), with a warning at the
 next launch; it resumes where it left off once old copies age out.
+
+The other logs in `logs/` (e.g., `nono.log`, `transcripts.log`, and
+`log-review.log`) are kept the same way. At launch, once one passes 1
+MB, `compart` sets it aside as `NAME.STAMP` (the date and time, UTC)
+and starts a new one; it deletes those not written for `log-days`, and
+then the oldest past 100 MB of each log's, so an agent can't fill your
+disk by making a log grow. We don't compress them, since a process
+(e.g., another session's nono) may still be writing one under its new
+name. Before `log-days`, this setting was `transcript-days`, which
+only covered transcripts, and we kept one older copy of each log; a
+launch renames the setting, keeping its value.
 
 `compart-transcripts` does the copying, before and after each session,
 and every 2 seconds during it (one copier per dossier, until its last
@@ -1117,7 +1128,7 @@ chains, `zstd -d --patch-from=PREVIOUS FILE` from a keyframe on.
 
 `compart logs review`, run in a workspace, has an AI agent review what
 its agents did: every log in the dossier's `logs/` (all the transcripts
-`transcript-days` keeps, not just the latest session's), checked
+`log-days` keeps, not just the latest session's), checked
 against the workspace and its snapshots. It reports anything you
 should know (malicious or problematic activity, or signs of problems
 such as repeated errors or work claimed but not done), plus

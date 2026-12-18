@@ -154,5 +154,5 @@ done
 # then compart tells you of it at the next launch or compart check.
 if [ -z "$after" ]; then
   "$bin/compart-logs" report --dir "$dossier/logs"
-  say "run compart logs report to see this report again, without another review."
+  echo "Run \`compart logs report\` to see this report again, without performing another review." >&2
 fi

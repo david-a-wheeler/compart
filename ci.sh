@@ -931,7 +931,7 @@ echo 'sh -c "exit 0"' > "$fh/.config/compart/log-review"
 # see it again.
 out="$(review "$cbin/compart" logs review)" || failed "logs review: $out"
 printf '%s\n' "$out" | grep -q '^PROMPT:' || failed "logs review: showed its report: $out"
-printf '%s\n' "$out" | grep -q 'run compart logs report to see this report again' ||
+printf '%s\n' "$out" | grep -qx 'Run `compart logs report` to see this report again, without performing another review.' ||
   failed "logs review: said how to see it again: $out"
 rr="$(ls "$rd/logs/reviews/"*.md | tail -n 1)"
 # It says how much it reviews, and when, and the report says so too,

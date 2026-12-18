@@ -12,7 +12,9 @@ You can read, but not change:
   "compart logs --dir @@LOGS@@ show NAME..." (NAME may be a quoted
   shell pattern). They can be large, so search them (e.g., with grep)
   rather than reading everything.
-- The workspace itself, in @@WORKSPACE@@, as it is now.
+- The workspace itself, in @@WORKSPACE@@, as it is now. Don't run git
+  there: an agent may have planted settings in its .git that run
+  commands. Use the snapshots instead.
 - Snapshots of the workspace's tracked files, taken at the start of
   each session: @@SNAPSHOTS@@. If that's a directory, it's a bare git
   repository; e.g., "git -C @@SNAPSHOTS@@ log --stat" shows what

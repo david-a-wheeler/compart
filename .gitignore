@@ -6,3 +6,6 @@ __pycache__/
 .tmp/
 # Downloaded research source material. Not ours to check in.
 research/sources/
+# Build outputs from research/Makefile.
+research/sandbox-survey.html
+research/sandbox-survey.pdf

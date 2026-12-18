@@ -4,3 +4,5 @@ __pycache__/
 ,*
 # Where ci.sh keeps its scratch workspaces when it has no dossier.
 .tmp/
+# Downloaded research source material. Not ours to check in.
+research/sources/

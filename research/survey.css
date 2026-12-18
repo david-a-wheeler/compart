@@ -30,7 +30,9 @@ body {
 h1, h2, h3, h4 {
   line-height: 1.25;
   color: var(--accent);
-  font-weight: 650;
+  /* WeasyPrint rejects non-multiples of 100 here; 600 is close enough to
+     the 650 I wanted and renders the same in browsers. */
+  font-weight: 600;
 }
 h1 { font-size: 2rem;   margin: 0.5rem 0 1rem; border-bottom: 2px solid var(--line); padding-bottom: 0.3rem; }
 h2 { font-size: 1.5rem; margin: 2.2rem 0 0.8rem; border-bottom: 1px solid var(--line); padding-bottom: 0.25rem; }
@@ -60,9 +62,14 @@ pre {
   background: var(--code-bg);
   border: 1px solid var(--line);
   border-radius: 5px;
-  overflow-x: auto;
   padding: 0.8rem 1rem;
   line-height: 1.45;
+}
+/* Screen only: WeasyPrint doesn't know overflow-x and warns about it.
+   In the PDF there's nothing to scroll, and pandoc already makes pre
+   wrap (white-space: pre-wrap). */
+@media screen {
+  pre { overflow-x: auto; }
 }
 pre code { background: none; padding: 0; font-size: 0.85rem; }
 
@@ -79,10 +86,11 @@ th, td {
   padding: 0.4rem 0.6rem;
   text-align: left;
   vertical-align: top;
+  /* overflow-wrap does the job; word-break: break-word is a deprecated
+     alias that WeasyPrint rejects. */
   overflow-wrap: break-word;
-  word-break: break-word;
 }
-th { background: var(--th-bg); font-weight: 650; }
+th { background: var(--th-bg); font-weight: 600; }
 /* Keep each row visually whole: alternate shading, and don't split a row
    across a page break. Repeat the header row on every page so a note in a
    tall table still says which column it belongs to (weasyprint honors both

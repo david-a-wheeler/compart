@@ -13,6 +13,13 @@
 # document. We do pass --metadata title: it only sets the <title> tag (browser
 # tab, PDF metadata), not the visible body, and without it pandoc would use the
 # bare filename.
+#
+# The PDF build prints two warnings from WeasyPrint about `gap: min(...)` and
+# `overflow-x: auto`. They come from a tiny stylesheet pandoc embeds itself for
+# the weasyprint engine (its div.columns/div.column rules), not from
+# survey.css. WeasyPrint doesn't support those properties, but this survey uses
+# neither, so the warnings are harmless; suppressing them would mean overriding
+# pandoc's default template for no gain.
 PANDOC     ?= pandoc
 PDF_ENGINE ?= weasyprint
 SRC := sandbox-survey.md

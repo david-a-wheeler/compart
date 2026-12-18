@@ -11,14 +11,18 @@
 #                and skip the review if another is already waiting
 # DIR defaults to the current directory.
 #
-# The reviewer is an ordinary compart session, in its own workspace
-# (~/log-review, or COMPART_LOG_REVIEW_DIR), so it gets every
-# protection a session does. Before each review, we empty that
-# workspace, and its dossier's state/, inbox/, and outbox/, so nothing
-# carries over from an earlier review, and write its policy: no approval
-# prompts, no extra network access, and a nono profile that lets it
-# read the reviewed workspace, its logs/, and its snapshots/. It can't
-# change them, or read the rest of the reviewed dossier.
+# The reviewer is an ordinary compart session, in its own workspace,
+# DOSSIER%%review/work, with DOSSIER%%review as its dossier (see
+# compart-workspace), so it gets every protection a session does. We
+# make them anew for each review, so a reviewer an agent fooled can't
+# leave anything for the next (e.g., an AGENTS.md where a harness looks
+# for project settings), and write its policy: no approval prompts, no
+# extra network access, no clipboard, and a nono profile that lets it read the
+# reviewed workspace, its logs/, and its snapshots/. It can't change
+# them, or read the rest of the reviewed dossier. Afterward we keep its
+# own logs (its transcripts, nono's log, and compart's messages) beside
+# its report, and remove the rest. Reviews of different workspaces can
+# run at once; one workspace's take turns.
 #
 # ~/.config/compart/log-review says what to run: its first line is a
 # harness and its arguments (by default, "pi -p"), to which we add the prompt
@@ -27,7 +31,7 @@
 # what the reviewer prints, its final answer, in the reviewed dossier's
 # logs/reviews/, where no agent can reach. That's text an agent chose,
 # so we show it, and its summary, with control characters made visible
-# (compart log-results). We keep the newest 20.
+# (compart log-results). We keep the newest 20, with their logs.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
@@ -49,18 +53,13 @@ case "${1:-}" in -*) usage ;; esac
 root="$("$bin/compart-workspace" root "${1:-.}")"
 dossier="$("$bin/compart-workspace" dossier "${1:-.}")"
 [ -d "$dossier/logs" ] || die "$root has no dossier yet, so nothing to review."
+case "$dossier" in *%%review) die "$root is where a log reviewer works; it has nothing to review." ;; esac
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/compart"
 command="$(grep -v -e '^#' -e '^[[:space:]]*$' "$config/log-review" 2> /dev/null | head -n 1)" || :
 [ -n "$command" ] || command="pi -p"
 prompt_file="$config/log-review-prompt"
 [ -f "$prompt_file" ] || prompt_file="$lib/log-review-prompt"
-
-review_dir="${COMPART_LOG_REVIEW_DIR:-$HOME/log-review}"
-made=false
-[ -d "$review_dir" ] || { mkdir "$review_dir"; made=true; }
-review_root="$(realdir "$review_dir")"
-[ "$review_root" != "$root" ] || die "$root is where reviews run; it has nothing to review."
 
 reviews="$dossier/logs/reviews"
 [ -d "$reviews" ] || mkdir -m 700 "$reviews"
@@ -71,39 +70,32 @@ if [ -n "$after" ]; then
   flock -n 8 || exit 0
 fi
 
-# One review at a time, since they share the review workspace.
-review_dossier="$(cd "$review_root" && "$bin/compart-workspace" prepare --yes)"
-exec 7> "$review_dossier/logs/review.lock"
+# One review of this workspace at a time, since each uses the same
+# dossier for its reviewer.
+exec 7> "$reviews/review.lock"
 flock 7
 [ -z "$after" ] || exec 8>&-
 
-# A fresh reviewer, so a reviewer an agent fooled can't leave anything
-# for the next: we empty the review workspace (which the reviewer can
-# write, and where a harness looks for project settings, e.g.,
-# AGENTS.md or .pi/), and its dossier's state/ (its /tmp, ~/.cache, and
-# harness state), inbox/, and outbox/, which prepare makes again. We
-# empty the workspace only if it's ours: we made it, or found it empty,
-# and noted that in its dossier, where no agent can reach.
-mark="$review_dossier/log-review-workspace"
-if [ ! -f "$mark" ]; then
-  "$made" || [ -z "$(ls -A "$review_root")" ] ||
-    die "$review_root isn't empty, and compart log-review didn't make it, so it won't empty it before each review; move it, or set COMPART_LOG_REVIEW_DIR to a new directory."
-  : > "$mark"
-fi
-find "$review_root" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-rm -rf "$review_dossier/state" "$review_dossier/inbox" "$review_dossier/outbox"
-(cd "$review_root" && "$bin/compart-workspace" prepare --yes) > /dev/null
+# A new reviewer's workspace and dossier (one an interrupted review
+# left goes first). prepare fills in the dossier.
+rdossier="$dossier%%review"
+rws="$rdossier/work"
+rm -rf "$rdossier"
+mkdir -m 700 "$rdossier" "$rws"
+out="$(cd "$rws" && "$bin/compart-workspace" prepare --yes 2>&1)" || die "couldn't prepare $rdossier: $out"
 snapshots="$dossier/snapshots"
 [ -d "$snapshots" ] || snapshots="(none: this workspace has no snapshots)"
 for p in "$root" "$dossier"; do
   # nono expands $HOME and the like in a profile's paths.
   case "$p" in *'$'*) die "can't grant $p to the reviewer, since it has a \$." ;; esac
 done
-pol="$review_dossier/policy"
+pol="$rdossier/policy"
 note="# compart log-review writes this before each review."
 printf '%s\nnone\n' "$note" > "$pol/approvals"
 printf '%s\n' "$note" > "$pol/extends"
 printf '%s\nmanual\n' "$note" > "$pol/log-review"
+printf '%s\nno\n' "$note" > "$pol/clipboard-out"
+printf '%s\nno\n' "$note" > "$pol/clipboard-in"
 set -- "$root" "$dossier/logs"
 [ ! -d "$dossier/snapshots" ] || set -- "$@" "$dossier/snapshots"
 python3 -I -c 'import json, sys; print(json.dumps({"filesystem": {"read": sys.argv[1:]}}, indent=2))' \
@@ -128,23 +120,28 @@ prompt="$(LOGS="$dossier/logs" WORKSPACE="$root" SNAPSHOTS="$snapshots" awk '
 eval "set -- $command"
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
 report="$reviews/$stamp.md"
-say "reviewing $root's logs with \"$command\", in $review_root; this can take a while..."
+say "reviewing $root's logs with \"$command\"; this can take a while..."
 status=0
-# The reviewer needs no display. Its messages go to stderr, as yours.
-(cd "$review_root" && env -u WAYLAND_DISPLAY -u DISPLAY "$bin/compart" "$@" "$prompt") \
-  < /dev/null > "$reviews/.$stamp.out" || status=$?
+# The reviewer needs no display. compart's messages go with its logs.
+(cd "$rws" && env -u WAYLAND_DISPLAY -u DISPLAY "$bin/compart" "$@" "$prompt") \
+  < /dev/null > "$rdossier/report" 2> "$rdossier/logs/compart.log" || status=$?
 if [ "$status" -ne 0 ]; then
-  printf 'FINDINGS\n\ncompart log-review: the reviewer exited with status %s, so this report may be incomplete.\n\n' "$status"
+  printf 'FINDINGS\n\ncompart log-review: the reviewer exited with status %s, so this report may be incomplete; see reviews/%s/compart.log.\n\n' "$status" "$stamp"
 fi > "$report.new"
-cat "$reviews/.$stamp.out" >> "$report.new"
-rm -f "$reviews/.$stamp.out"
+cat "$rdossier/report" >> "$report.new"
 mv "$report.new" "$report"
+# Keep the reviewer's logs, once its transcript copier's last pass is
+# done, and remove the rest.
+f="$rdossier/logs/transcripts/.follow.lock"
+[ ! -f "$f" ] || flock "$f" true
+mv "$rdossier/logs" "$reviews/$stamp"
+rm -rf "$rdossier"
 
 # Keep the newest 20.
 n=0
 for f in $(cd "$reviews" && printf '%s\n' *.md | sort -r); do
   n=$((n + 1))
-  [ "$n" -le 20 ] || rm -f "$reviews/$f"
+  [ "$n" -le 20 ] || rm -rf "${reviews:?}/$f" "${reviews:?}/${f%.md}"
 done
 
 # You're told now, unless this ran on its own after a session; then

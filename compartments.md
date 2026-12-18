@@ -319,7 +319,11 @@ refuses, before anything else):
   files before you.
 - `~` and every directory above it (in code; it's not one pattern).
 - A path with a `%` (in code), since its key could then be another
-  path's.
+  path's. The one exception is a log reviewer's workspace,
+  `DOSSIER%%review/work` (see "Log review"), which only
+  `compart-log-review` makes. A real workspace's key can't have `%%`,
+  since its path would need a `//` inside, and a leading `//` (which
+  some shells keep) counts as `/`.
 
 `compart-workspace prepare` also refuses a workspace you can't write,
 and a dossier that isn't a directory you own (e.g., a symlink).
@@ -1140,29 +1144,32 @@ every log, so that's enough.
 The reviewer read text an agent chose, so its report is untrusted
 too: the summary always has control characters made visible, and so
 does `compart log-results` on a terminal (it's `compart logs show`).
-Every report is in `logs/reviews/DATE.md`; we keep the newest 20, and
-`compart logs` lists and shows older ones.
+Every report is in `logs/reviews/DATE.md`, with the reviewer's own
+logs (its transcripts, `nono.log`, and `compart`'s messages) in
+`logs/reviews/DATE/`; we keep the newest 20, and `compart logs` lists
+and shows them all.
 
-How it's built: the reviewer is an ordinary `compart` session, in its
-own workspace, `~/log-review` (or `COMPART_LOG_REVIEW_DIR`), so it
-gets every protection a session does, and its own transcripts are
-kept too. Before each review, `compart-log-review` empties that
-workspace (where a harness looks for project settings, e.g.,
-`AGENTS.md` or `.pi/`) and its dossier's `state/` (its `/tmp`,
-`~/.cache`, and harness state), `inbox/`, and `outbox/`, so a reviewer
-an agent fooled can't leave anything for the next review (of this
-workspace or another). It empties the workspace only if it made it, or
-found it empty, and noted that in its dossier. It then writes its
-policy: `approvals none` (nobody's there to answer), no `extends` (so
-it reaches only its model), and a `nono-profile.json` that lets it
-read the reviewed workspace, its dossier's `logs/`, and its
-`snapshots/`, and nothing else of that dossier. Its current directory
-is `~/log-review`, so it doesn't load the reviewed workspace's project
-settings (e.g., its `AGENTS.md` or `.claude/`). Inside a compartment,
-`compart logs --dir` works (and only that form of `compart logs`), so
-the reviewer can read compressed logs; the sandbox decides which it
-can reach. We keep what it prints, not a file it writes, so it can't
-point us at another file (e.g., with a symlink).
+How it's built: the reviewer is an ordinary `compart` session, so it
+gets every protection a session does. Its workspace is
+`DOSSIER%%review/work`, and its dossier `DOSSIER%%review`, where
+`DOSSIER` is the reviewed workspace's dossier. No real workspace's
+dossier can be named that (see "Where an agent may not start"), so it
+belongs to that workspace's reviewer alone. For each review,
+`compart-log-review` makes them anew (removing any an interrupted
+review left), so a reviewer an agent fooled can't leave anything for
+the next one (e.g., an `AGENTS.md` where a harness looks for project
+settings). It writes the reviewer's policy: `approvals none` (nobody's
+there to answer), no `extends` (so it reaches only its model), no
+clipboard, and a `nono-profile.json` that lets it read the reviewed
+workspace, its dossier's `logs/`, and its `snapshots/`, and nothing
+else of that dossier. Its current directory is its own workspace, so
+it doesn't load the reviewed workspace's project settings (e.g., its
+`AGENTS.md` or `.claude/`). Inside a compartment, `compart logs --dir`
+works (and only that form of `compart logs`), so the reviewer can
+read compressed logs; the sandbox decides which it can reach. We keep
+what it prints, not a file it writes, so it can't point us at another
+file (e.g., with a symlink). Afterward, we move its `logs/` beside its
+report and remove the rest.
 
 What to know:
 
@@ -1187,9 +1194,8 @@ What to know:
   can try to talk you into something (e.g., a "suggestion" to run a
   command or loosen a policy). Read its suggestions as you would an
   agent's, since that's what they are.
-- **One at a time:** reviews share `~/log-review`, so they take turns.
-  Its transcripts hold what every review read, from every workspace
-  reviewed; only you can read them.
+- **Many at once:** reviews of different workspaces share nothing, so
+  they can run at the same time; one workspace's take turns.
 
 ## How it's built
 

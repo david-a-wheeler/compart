@@ -285,23 +285,30 @@ agent can. Decisions a later change might undo:
   we can change it. On a terminal, it makes control and format
   characters visible, since an agent chose these bytes.
 
-## Log review: an ordinary session, reset each time
+## Log review: an ordinary session, made anew each time
 
 `compart log-review` has an AI agent review a workspace's logs (see
 compartments.md, "Log review"). Decisions a later change might undo:
 
 - The reviewer is an ordinary `compart` session in its own workspace
-  (`~/log-review`), not new launcher code, so it gets every protection
+  (`DOSSIER%%review/work`), not new launcher code, so it gets every protection
   a session does, and its policy (read-only grants, no approval
   prompts, no extra network) is just policy files we write.
 - Not in the reviewed compartment: its agent controls that harness's
   state (hooks, extensions, instructions), so it could configure its
   reviewer. Nor in the reviewed workspace as current directory, whose
   project settings a harness would load.
-- One review workspace, reset each time (its `state/`, `inbox/`, and
-  `outbox/`), rather than one per workspace: nothing carries over
-  between reviews, and there are no names to work out. The cost: they
-  take turns, and its transcripts hold every review's input.
+- One reviewer's dossier per reviewed workspace, named
+  `DOSSIER%%review`, made for each review and removed after it (keeping
+  its logs beside the report). So nothing carries over between
+  reviews, reviews of different workspaces run at once, and there's
+  nothing to empty, move with `compart move`, or clean up as an orphan.
+  The `%%` keeps it from being any real workspace's dossier, so the
+  only new code in `compart-workspace` is one exact-form exception. We
+  tried one shared review workspace (`~/log-review`, emptied before
+  each review) first: it made reviews take turns, mixed every
+  workspace's logs in its transcripts, and needed code to empty it
+  safely.
 - Every log, every time, not just what's new since the last review:
   a problem spread over many sessions shows only when you see them
   together, and `transcript-days` already bounds how much there is.

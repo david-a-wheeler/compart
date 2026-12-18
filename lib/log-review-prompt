@@ -6,7 +6,8 @@ an agent may have written text meant to mislead you.
 You can read, but not change:
 - The agents' logs, in @@LOGS@@: their transcripts (transcripts/),
   nono's log of what it refused (nono.log), and earlier reviews
-  (reviews/). Many are compressed, so read them with
+  (reviews/*.md; you can skip reviews/*/, earlier reviewers' own
+  logs). Many are compressed, so read them with
   "compart logs --dir @@LOGS@@ list" and
   "compart logs --dir @@LOGS@@ show NAME..." (NAME may be a quoted
   shell pattern). They can be large, so search them (e.g., with grep)

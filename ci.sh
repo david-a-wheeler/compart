@@ -882,19 +882,34 @@ out="$(cd "$g" && wsenv PATH="$wst/plant-bin:$PATH" setsid -w "$cbin/compart" sh
 # g1 would just set off your own git checks; keep it only if it failed.
 [ "$fail" -ne "$gfail" ] || rm -rf "$(dos "$g")" "$g"
 
-# compart log-review: runs the reviewer as a session in ~/log-review,
-# fresh each time, granted the reviewed workspace, its logs, and its
-# snapshots, and keeps what it prints in the reviewed dossier's
-# logs/reviews/. A stand-in session prints a verdict, then what it got.
+# compart log-review: runs the reviewer as a session in its own
+# workspace and dossier (DOSSIER%%review), made anew for each review,
+# granted the reviewed workspace, its logs, and its snapshots, and
+# keeps what it prints, and its logs, in the reviewed dossier's
+# logs/reviews/. A stand-in session prints a verdict and a summary,
+# then what it got, and plants an AGENTS.md for the next review to find.
 r="$fh/projects/r1"
 mkdir -p "$r" "$wst/rbin"
 prep "$r"
 rd="$(dos "$r")"
-{
-  printf '#!/bin/sh\necho "${VERDICT:-FINDINGS}"\nprintf "\\nsum one \\033]52;c;eA==\\007\\nsum two\\nsum three\\nsum four\\nsum five\\nsum six\\n\\n"\n'
-  printf 'while [ $# -gt 0 ]; do\n  [ "$1" != --nono-extra ] || cat "$2"\n  last="$1"\n  shift\ndone\n'
-  printf 'printf "PROMPT:%%s\\n" "$last"\nprintf "DISPLAY:%%s\\n" "${WAYLAND_DISPLAY-unset}"\n'
-} > "$wst/rbin/stub-enter"
+cat > "$wst/rbin/stub-enter" << 'EOF'
+#!/bin/sh
+echo "${VERDICT:-FINDINGS}"
+printf '\nsum one \033]52;c;eA==\007\nsum two\nsum three\nsum four\nsum five\nsum six\n\n'
+[ ! -e AGENTS.md ] || echo PLANTED
+: > AGENTS.md
+while [ $# -gt 0 ]; do
+  [ "$1" != --nono-extra ] || cat "$2"
+  last="$1"
+  shift
+done
+printf 'PROMPT:%s\n' "$last"
+printf 'DISPLAY:%s\n' "${WAYLAND_DISPLAY-unset}"
+printf 'PWD:%s\n' "$PWD"
+for f in approvals extends log-review clipboard-out clipboard-in; do
+  printf 'POLICY:%s=%s\n' "$f" "$(grep -v '^#' "${COMPART_INBOX%/inbox}/policy/$f" | tr '\n' ' ')"
+done
+EOF
 chmod 755 "$wst/rbin/stub-enter"
 review() { (cd "$r" && wsenv PATH="$wst/rbin:$PATH" WAYLAND_DISPLAY=w setsid -w "$@" 2>&1); }
 out="$(review "$cbin/compart" log-results)" && failed "log-results with no review"
@@ -920,29 +935,29 @@ for want in "\"$(cd "$r" && pwd -P)\"" "\"$rd/logs\"" "PROMPT:" "compart logs --
   grep -qF -- "$want" "$rr" || failed "log-review: the reviewer got $want"
 done
 grep -qF "\"$rd/policy" "$rr" && failed "log-review: granted the reviewed dossier's policy"
-rv="$(dos "$fh/log-review")"
-[ "$(grep -v '^#' "$rv/policy/approvals")" = none ] || failed "log-review: the reviewer has no approval prompts"
-[ -z "$(grep -v '^#' "$rv/policy/extends")" ] || failed "log-review: the reviewer extends nothing"
-[ "$(grep -v '^#' "$rv/policy/log-review")" = manual ] || failed "log-review: the reviewer isn't reviewed itself"
-# Each review starts fresh (even what a fooled reviewer left in its
-# workspace, where harnesses look for settings), and you've been told
-# of this one.
-: > "$rv/state/planted"
-: > "$rv/outbox/planted"
-mkdir -p "$fh/log-review/.pi"
-: > "$fh/log-review/AGENTS.md"
+for want in "PWD:$rd%%review/work" "POLICY:approvals=none " "POLICY:extends=" "POLICY:log-review=manual " \
+  "POLICY:clipboard-out=no " "POLICY:clipboard-in=no "; do
+  grep -qxF -- "$want" "$rr" || failed "log-review: the reviewer had $want: $(cat "$rr")"
+done
+# Afterward its workspace and dossier are gone, but its logs (here,
+# compart's messages) are beside its report.
+[ ! -e "$rd%%review" ] || failed "log-review: removed the reviewer's dossier"
+[ -f "${rr%.md}/compart.log" ] || failed "log-review: kept the reviewer's logs beside its report"
+# compart-workspace allows exactly DOSSIERS/KEY%%review/work.
+mkdir -p "$rd%%review/work" "$rd%%review/other" "$central/a/b%%review/work"
+[ "$(cinfo dossier "$rd%%review/work")" = "$rd%%review" ] || failed "a log reviewer's workspace"
+cinfo root "$rd%%review/other" > /dev/null 2>&1 && failed "a workspace in a log reviewer's dossier"
+cinfo root "$central/a/b%%review/work" > /dev/null 2>&1 && failed "a log reviewer's workspace below a dossier"
+rm -rf "$rd%%review" "$central/a"
+# Each review starts fresh: the last reviewer's AGENTS.md is gone, and
+# so is what an interrupted review left. And you've been told of this
+# one.
+mkdir -p "$rd%%review/work"
+: > "$rd%%review/work/AGENTS.md"
 sleep 1
 out="$(review "$cbin/compart" log-review)" || failed "log-review again: $out"
-[ ! -e "$rv/state/planted" ] && [ ! -e "$rv/outbox/planted" ] || failed "log-review: started fresh"
-[ ! -e "$fh/log-review/AGENTS.md" ] && [ ! -e "$fh/log-review/.pi" ] || failed "log-review: emptied its workspace"
-# It won't empty a directory that wasn't its own.
-mkdir -p "$fh/mine"
-: > "$fh/mine/keep"
-out="$(review env COMPART_LOG_REVIEW_DIR="$fh/mine" "$cbin/compart" log-review)" &&
-  failed "log-review used a directory it didn't make"
-[ -e "$fh/mine/keep" ] || failed "log-review emptied a directory it didn't make"
-printf '%s\n' "$out" | grep -q "isn't empty" || failed "log-review: said why it won't use it: $out"
-rm -rf "$fh/mine" "$(dos "$fh/mine")"
+rr="$(ls "$rd/logs/reviews/"*.md | tail -n 1)"
+grep -qx PLANTED "$rr" && failed "log-review: the reviewer found what an earlier one left"
 out="$(review "$cbin/compart" check)" || :
 printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of a review you'd seen: $out"
 # One that ran on its own (after a session) is told of once, at the
@@ -981,7 +996,7 @@ out="$(review "$cbin/compart" log-results)" || failed "log-results: $out"
 printf '%s\n' "$out" | grep -q '^PROMPT:' || failed "log-results: showed the report: $out"
 out="$(review "$cbin/compart" check)" || :
 printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of a review log-results showed: $out"
-rm -rf "$r" "$rd" "$fh/log-review" "$rv" "$fh/.config/compart"
+rm -rf "$r" "$rd" "$fh/.config/compart"
 
 # compart-snapshot: saves tracked files' exact bytes (no repository
 # attributes apply), skips a snapshot when nothing changed, writes no

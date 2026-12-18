@@ -38,7 +38,8 @@
 # Every command but orphans refuses (exits 1, saying why) a workspace
 # that matches a pattern in workspace-forbidden (in lib/), that's ~ or
 # above it (an agent there would be granted every dossier), or whose
-# path has a "%" (two paths would then share a dossier). prepare also
+# path has a "%" (two paths would then share a dossier), except a log
+# reviewer's (see check). prepare also
 # fails if you can't write the workspace or create its dossier, or if
 # the dossier isn't yours.
 set -eu
@@ -61,6 +62,18 @@ forbidden="$lib/workspace-forbidden"
 # and $dossier to its key and dossier.
 check() {
   root="$1"
+  # Where compart-log-review runs its reviewer for the workspace whose
+  # dossier is DOSSIERS/KEY: DOSSIERS/KEY%%review/work, with
+  # DOSSIERS/KEY%%review as its dossier. No real workspace's key has
+  # "%%" (its path would need a "//" inside), so that dossier can't be
+  # another workspace's.
+  case "$root" in
+    "$central"/*%%review/work)
+      key="${root#"$central"/}"
+      key="${key%/work}"
+      case "$key" in */*) ;; *) dossier="$central/$key"; return ;; esac
+      ;;
+  esac
   case "$root" in
     *%*) die "no agent may start in $root: its path has a \"%\"." ;;
   esac

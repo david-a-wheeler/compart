@@ -1,13 +1,15 @@
 #!/bin/sh
 # compart-workspace: a directory's workspace (see compartments.md) is
 # that directory. This refuses one no agent should start in, sets up a
-# workspace's dossier, and moves a workspace with its dossier. Every
+# workspace's dossier, and moves or deletes a workspace with its
+# dossier. Every
 # compart script asks this, so they all agree. Run it outside every
 # sandbox.
 #
 # Usage: compart-workspace key|root|dossier [DIR]
 #        compart-workspace prepare [--yes] [DIR]
 #        compart-workspace move|mv OLD NEW
+#        compart-workspace delete DIR
 #        compart-workspace orphans
 # DIR defaults to the current directory.
 #   key       print the workspace's name: its real path, without the
@@ -25,6 +27,10 @@
 #   move      move workspace OLD to NEW (which mustn't exist yet), with
 #             its dossier, and those of the workspaces inside it.
 #             Refused while a session runs in any of them.
+#   delete    delete workspace DIR, everything in it, and its dossier,
+#             and those of the workspaces inside it, once you confirm
+#             (on the terminal; with no terminal, it refuses). Refused
+#             while a session or log review runs in any of them.
 #   orphans   print each dossier whose workspace is gone (moved or
 #             deleted without it)
 #
@@ -151,6 +157,35 @@ case "$cmd" in
 $moves
 EOF
     say "moved $old to $new, with its dossier."
+    exit 0
+    ;;
+  delete)
+    [ "$#" -eq 1 ] || usage
+    [ ! -L "${1%/}" ] || die "$1 is a symbolic link; name the directory itself."
+    old="$(realdir "$1")" || die "there's no directory $1."
+    check "$old"
+    [ -d "$dossier" ] || die "$old has no dossier, $dossier, so it isn't a workspace; not deleting it."
+    # Its dossier, and those of the workspaces inside it, checked
+    # before we delete anything.
+    doomed=""
+    for d in "$central"/*; do
+      [ -d "$d" ] || continue
+      ws="$(recorded "$d")"
+      under "${ws:-/nonexistent}" "$old" || continue
+      flock -n "$d/logs/sessions.lock" true || die "a session is running in $ws; end it first."
+      [ ! -f "$d/logs/reviews/review.lock" ] || flock -n "$d/logs/reviews/review.lock" true ||
+        die "a log review of $ws is running; wait for it to end."
+      doomed="$doomed$d
+"
+    done
+    say "this deletes $old, and everything in it, and these dossiers (their policy, transcripts, snapshots, and log reviews):"
+    printf '%s' "$doomed" | sed 's/^/  /' >&2
+    ask "delete them all? This can't be undone." || die "not deleting anything."
+    rm -rf -- "$old"
+    printf '%s' "$doomed" | while IFS= read -r d; do
+      rm -rf -- "$d" "$d%%review"
+    done
+    say "deleted $old, and its dossier."
     exit 0
     ;;
   key | root | dossier | prepare) ;;

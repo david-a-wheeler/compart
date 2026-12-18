@@ -70,17 +70,19 @@ Usage: compart HARNESS [ARGUMENT...]
        compart dossier | check | paste-in | help
        compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
+       compart delete DIR
        compart policy [show|add|remove|set] ...
 
 Run an AI harness, or a command, in this workspace's compartment. For a
 command's details, run compart COMMAND --help (a harness's is its own).
 
-  HARNESS         one of: $(harness_names | tr '\n' ' ')
+  HARNESS         one of: $(harness_names | grep -vx sh | tr '\n' ' ')
   sh              run COMMAND (or your \$SHELL) in the compartment
-  dossier         print the workspace's dossier
+  dossier         print the pathname of the workspace's dossier
   check           check the workspace as a launch would; start nothing
   logs            show what agents did here, or have an AI agent review it
   move, mv        move workspace OLD to NEW, with its dossier
+  delete          delete workspace DIR and its dossier, once you confirm
   paste-in        paste your clipboard into the compartment's window, once
   policy          show or change what the workspace's agents may do
   help, --help    show this
@@ -557,7 +559,7 @@ shift
 # The simple commands have no help of their own beyond this.
 case "$harness ${1:-}" in
   "dossier -h" | "dossier --help" | "check -h" | "check --help" | "move -h" | "move --help" | \
-    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help")
+    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help" | "delete -h" | "delete --help")
     harness=help
     ;;
 esac
@@ -596,6 +598,10 @@ case "$harness" in
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" move "$@"
+    ;;
+  delete)
+    [ $# -eq 1 ] || { usage >&2; exit 2; }
+    exec "$bin/compart-workspace" delete "$@"
     ;;
   paste-in)
     [ $# -eq 0 ] || { usage >&2; exit 2; }

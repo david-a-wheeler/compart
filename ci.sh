@@ -546,12 +546,12 @@ case "$(cargs "$fh/projects/p1" x)" in
   *"|--profile|site-claude|"*"|--|site-claude|x|") ;;
   *) failed "compart: a site's harness: $(cargs "$fh/projects/p1" x)" ;;
 esac
-(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude goose pi sh $' ||
-  failed "compart --help lists the harnesses"
+(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude goose pi $' ||
+  failed "compart --help lists the harnesses (sh isn't one)"
 # Every command (but a harness, whose --help is its own) answers
 # --help, outside a compartment or in one, so you can find out how to
 # use it from compart itself.
-for c in dossier check logs move mv paste-in policy; do
+for c in dossier check logs move mv delete paste-in policy; do
   (cd "$fh/projects/p1" && wsenv "$cbin/compart" "$c" --help > /dev/null 2>&1) || failed "compart $c --help"
   (cd "$fh/projects/p1" && wsenv COMPART_KEY=x "$cbin/compart" "$c" --help > /dev/null 2>&1) ||
     failed "compart $c --help, inside"
@@ -1017,6 +1017,45 @@ printf '%s\n' "$out" | grep -q '^PROMPT:' || failed "logs report: showed the rep
 out="$(review "$cbin/compart" check)" || :
 printf '%s\n' "$out" | grep -q "log review" && failed "compart check: told you of a review logs report showed: $out"
 rm -rf "$r" "$rd" "$fh/.config/compart"
+
+# compart delete DIR: deletes a workspace, everything in it, its
+# dossier, and those of the workspaces inside it (and a log reviewer's
+# an interrupted review left), only once you say yes on the terminal.
+# It refuses a directory with no dossier, a symbolic link, a place no
+# agent may start, a running session, and having no terminal to ask.
+x="$fh/projects/x1"
+mkdir -p "$x/inner" "$fh/projects/x2"
+prep "$x"
+prep "$x/inner"
+prep "$fh/projects/x2"
+xd="$(dos "$x")"
+mkdir -p "$xd%%review/work"
+del() { (cd "$fh/projects" && wsenv setsid -w "$cbin/compart" delete "$@" 2>&1); }
+out="$(del "$fh/projects/x2/../nonexistent")" && failed "compart delete: a missing directory"
+mkdir -p "$fh/projects/nodossier"
+out="$(del "$fh/projects/nodossier")" && failed "compart delete: a directory with no dossier"
+printf '%s\n' "$out" | grep -q "isn't a workspace" || failed "compart delete: said it has no dossier: $out"
+rmdir "$fh/projects/nodossier"
+ln -s x1 "$fh/projects/xlink"
+out="$(del "$fh/projects/xlink")" && failed "compart delete: a symbolic link"
+printf '%s\n' "$out" | grep -q "symbolic link" || failed "compart delete: said it's a link: $out"
+rm "$fh/projects/xlink"
+del "$fh/projects" > /dev/null && failed "compart delete: ~/projects"
+out="$(del "$x")" && failed "compart delete: with no terminal to ask"
+printf '%s\n' "$out" | grep -q "not deleting anything" || failed "compart delete: said it deleted nothing: $out"
+[ -d "$x" ] && [ -d "$xd" ] || failed "compart delete: deleted with no answer"
+flock -s "$xd/logs/sessions.lock" sleep 3 &
+sleep 1
+out="$(del "$x")" && failed "compart delete: while a session runs"
+printf '%s\n' "$out" | grep -q "a session is running" || failed "compart delete: said a session runs: $out"
+wait
+# Yes, on a terminal (a pseudo-terminal here).
+out="$(cd "$fh/projects" && printf 'y\n' | wsenv python3 -I -c 'import pty, sys; pty.spawn(sys.argv[1:])' \
+  "$cbin/compart" delete "$x" 2>&1)" || failed "compart delete: on yes: $out"
+[ ! -e "$x" ] && [ ! -e "$xd" ] && [ ! -e "$(dos "$fh/projects")/../$(key "$fh/projects")%x1%inner" ] && [ ! -e "$xd%%review" ] ||
+  failed "compart delete: deleted the workspace, its dossier, and those inside it: $out"
+[ -d "$fh/projects/x2" ] && [ -d "$(dos "$fh/projects/x2")" ] || failed "compart delete: left other workspaces alone"
+rm -rf "$fh/projects/x2" "$(dos "$fh/projects/x2")"
 
 # compart-snapshot: saves tracked files' exact bytes (no repository
 # attributes apply), skips a snapshot when nothing changed, writes no

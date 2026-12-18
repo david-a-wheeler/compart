@@ -396,12 +396,19 @@ one central directory, under `~/.*`, where no agent may start. The
 cost: you don't see a dossier beside its workspace, and it doesn't
 follow the workspace when you move it with plain `mv` (see below).
 
-### Moving a workspace
+### Moving or deleting a workspace
 
 Move a workspace with **`compart move OLD NEW`** (or `compart mv`),
 which moves its dossier too, and the dossiers of the workspaces inside
 it. It refuses while a session runs in any of them, or if `NEW`
-exists. To delete a workspace, delete its dossier too.
+exists.
+
+Delete one with **`compart delete DIR`**, which deletes `DIR`, its
+dossier, and the dossiers of the workspaces inside it. It refuses if
+`DIR` or its dossier doesn't exist, if `DIR` is a symbolic link, or
+while a session or log review runs in any of them. It lists what it'll
+delete and asks you on the terminal; anything but yes (including no
+terminal) deletes nothing.
 
 If you move one with plain `mv`, its dossier stays behind: Compart
 makes a new one the next time you start there (it asks first, and

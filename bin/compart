@@ -68,8 +68,7 @@ usage() {
 Usage: compart HARNESS [ARGUMENT...]
        compart sh [COMMAND [ARGUMENT...]]
        compart dossier | check | help
-       compart logs [list [PATTERN] | show NAME... | extract DIR]
-       compart logs review | report
+       compart logs COMMAND ... (see below)
        compart move|mv OLD NEW
        compart paste-in
        compart policy [show]
@@ -88,8 +87,8 @@ Run an AI harness, or a command, in this workspace's compartment.
   dossier         print the workspace's dossier
   logs            list, show, or extract what's recorded about the
                   workspace's sessions (e.g., agents' transcripts), or
-                  have an AI agent review it (review) and show its
-                  report (report); see compart logs help
+                  have an AI agent review it and show its report (see
+                  below)
   move, mv        move workspace OLD to NEW, with its dossier (and those
                   of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
@@ -102,7 +101,9 @@ Run an AI harness, or a command, in this workspace's compartment.
                   extends (VALUE is a nono profile)
   help, --help    show this
 
-See compartments.md, especially "Workspace policy".
+$("$bin/compart-logs" help | sed '1s/^Usage: /Logs:  /')
+
+See compartments.md, especially "Workspace policy" and "Log review".
 EOF
 }
 

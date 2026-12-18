@@ -548,6 +548,14 @@ case "$(cargs "$fh/projects/p1" x)" in
 esac
 (cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude goose pi sh $' ||
   failed "compart --help lists the harnesses"
+# Every command (but a harness, whose --help is its own) answers
+# --help, outside a compartment or in one, so you can find out how to
+# use it from compart itself.
+for c in dossier check logs move mv paste-in policy; do
+  (cd "$fh/projects/p1" && wsenv "$cbin/compart" "$c" --help > /dev/null 2>&1) || failed "compart $c --help"
+  (cd "$fh/projects/p1" && wsenv COMPART_KEY=x "$cbin/compart" "$c" --help > /dev/null 2>&1) ||
+    failed "compart $c --help, inside"
+done
 rm -r "$wst/site/harnesses"
 for bad in ../bin/compart-workspace README.md .hidden ''; do
   (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" "$bad" > /dev/null 2>&1) &&

@@ -67,43 +67,25 @@ usage() {
   cat << EOF
 Usage: compart HARNESS [ARGUMENT...]
        compart sh [COMMAND [ARGUMENT...]]
-       compart dossier | check | help
-       compart logs COMMAND ... (see below)
+       compart dossier | check | paste-in | help
+       compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
-       compart paste-in
-       compart policy [show]
-       compart policy add|remove FILE VALUE
-       compart policy set approvals ask|none
-       compart policy set clipboard-out|clipboard-in yes|no
-       compart policy set transcript-days DAYS
-       compart policy set log-review manual|after-session
+       compart policy [show|add|remove|set] ...
 
-Run an AI harness, or a command, in this workspace's compartment.
+Run an AI harness, or a command, in this workspace's compartment. For a
+command's details, run compart COMMAND --help (a harness's is its own).
 
   HARNESS         one of: $(harness_names | tr '\n' ' ')
-  sh              run COMMAND (or your \$SHELL) in the compartment, e.g.,
-                  code an agent wrote (compart sh make test); exits with
-                  COMMAND's status
+  sh              run COMMAND (or your \$SHELL) in the compartment
   dossier         print the workspace's dossier
-  logs            list, show, or extract what's recorded about the
-                  workspace's sessions (e.g., agents' transcripts), or
-                  have an AI agent review it and show its report (see
-                  below)
-  move, mv        move workspace OLD to NEW, with its dossier (and those
-                  of the workspaces inside it)
   check           check the workspace as a launch would; start nothing
-  paste-in        put your clipboard's text on the clipboard of the
-                  compartment's window, once, to paste into a GUI
-                  program there
-  policy          show or change what the workspace's agents may do;
-                  FILE is local-ports, expose-ports, forward-ports,
-                  env (VALUE is NAME=VALUE to add, NAME to remove), or
-                  extends (VALUE is a nono profile)
+  logs            show what agents did here, or have an AI agent review it
+  move, mv        move workspace OLD to NEW, with its dossier
+  paste-in        paste your clipboard into the compartment's window, once
+  policy          show or change what the workspace's agents may do
   help, --help    show this
 
-$("$bin/compart-logs" help | sed '1s/^Usage: /Logs:  /')
-
-See compartments.md, especially "Workspace policy" and "Log review".
+See compartments.md.
 EOF
 }
 
@@ -572,6 +554,13 @@ inside_dossier() {
 [ $# -gt 0 ] || { usage >&2; exit 2; }
 harness="$1"
 shift
+# The simple commands have no help of their own beyond this.
+case "$harness ${1:-}" in
+  "dossier -h" | "dossier --help" | "check -h" | "check --help" | "move -h" | "move --help" | \
+    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help")
+    harness=help
+    ;;
+esac
 # Inside a compartment (compart-enter sets COMPART_KEY), compart only
 # shows the workspace's dossier and policy, which agents may read
 # (compartments.md, "Workspace policy"). The dossier and policy are its

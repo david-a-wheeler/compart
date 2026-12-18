@@ -38,6 +38,13 @@ claude_refuse_login "$claude_creds/.credentials.json"
 claude_refuse_login "$(state_path "$HOME/.claude")/.credentials.json"
 CLAUDE_SECURESTORAGE_CONFIG_DIR="$claude_creds"
 export CLAUDE_SECURESTORAGE_CONFIG_DIR
+# No claude.ai connectors (MCP servers in your Claude account, reached
+# through mcp-proxy.anthropic.com), which nono's network policy refuses
+# anyway; otherwise Claude tries each at every start. A workspace's env
+# policy can turn them back on (see compartments.md, "Claude's
+# connectors").
+ENABLE_CLAUDEAI_MCP_SERVERS=false
+export ENABLE_CLAUDEAI_MCP_SERVERS
 # With approvals none, Claude's bypass mode. Claude asks you to accept
 # that mode once, and saves your answer in your shared settings, which
 # compartments can't write, so it'd ask every time; this setting (here,

@@ -1737,6 +1737,43 @@ Claude account's settings (every agent could read it), and, if
 it checks your own `~/.claude/.credentials.json` instead, since the
 agent then sees it.
 
+## Claude's connectors
+
+claude.ai connectors are MCP servers you add to your Claude account
+(e.g., Gmail). Claude Code reaches them through
+`mcp-proxy.anthropic.com`, with your Claude login, so an agent that can
+use one acts as you there (e.g., reads or sends your mail). nono's
+shared network policy refuses that host, and `compart claude` sets
+`ENABLE_CLAUDEAI_MCP_SERVERS=false`, so Claude doesn't try them at
+each start. (Local MCP servers, e.g., in a workspace's `.mcp.json`,
+run in the compartment and aren't affected.)
+
+To use connectors in one workspace, turn them back on there, and let
+it reach the proxy:
+
+```
+compart policy add env ENABLE_CLAUDEAI_MCP_SERVERS=true
+```
+
+and in its `nono-profile.json` (see "Workspace policy"):
+
+```json
+{
+  "network": {
+    "allow_domain": [
+      { "domain": "mcp-proxy.anthropic.com",
+        "endpoints": [{ "method": "POST", "path": "/v1/mcp/**" }] }
+    ]
+  }
+}
+```
+
+That lets every agent in that workspace use all your connectors. Each
+connector's ID is in the path (`/v1/mcp/mcpsrv_ID/...`, as `nono.log`
+shows when it refuses one), so I believe a path of
+`/v1/mcp/mcpsrv_ID/**` allows just that one; that's from the log, not
+tested.
+
 ## Escape hatches
 
 - `COMPART_DISABLE=1 compart claude` (or another harness):

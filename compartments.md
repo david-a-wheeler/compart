@@ -1838,6 +1838,11 @@ it, sign in, and paste the code. The profile sets
 copy. agy and Gemini CLI share the compartment's `~/.gemini`, but not
 logins.
 
+agy keeps its login in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`
+(in an undocumented format). `compart agy` refuses to start if that
+file, or its `-session` sibling, holds what looks like a real Google
+token (`ya29.` or `1//0`).
+
 ## Escape hatches
 
 - `COMPART_DISABLE=1 compart claude` (or another harness):

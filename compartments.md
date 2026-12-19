@@ -1809,11 +1809,14 @@ connections), and log in again. Don't set
 `GEMINI_FORCE_ENCRYPTED_FILE_STORAGE`: Gemini's encrypted file uses a
 key anyone can derive, and `compart gemini` can't check it.
 
-`compart gemini` also points `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` at
-`lib/gemini-defaults.json`, which turns off Gemini's auto-update (it
-can't update a root-owned copy anyway) and usage statistics (which the
-network policy refuses), and has it read `AGENTS.md` as well as
-`GEMINI.md`. Your own settings override them.
+A new compartment's `~/.gemini/settings.json` starts as
+`lib/gemini-settings.json`: sign in with Google, no auto-update (Gemini
+can't update a root-owned copy anyway) or usage statistics (which the
+network policy refuses), and read `AGENTS.md` as well as `GEMINI.md`.
+Change them in Gemini (e.g., `/auth` to use an API key instead).
+Gemini's system defaults file would be simpler, but Gemini ignores one
+not owned by root, and in a compartment root's files look like
+nobody's.
 
 ## Escape hatches
 
@@ -1839,6 +1842,13 @@ Use these only to work around a breakage.
   just what you copy while you're in its window (see "Pasting into the
   window directly").
 - GUI programs must speak Wayland; there's no X11 (Xwayland).
+- Files owned by root (or any user but you) look owned by `nobody`
+  (65534) inside a compartment, since an unprivileged user namespace
+  can map only your own uid; they're still root's, and just as
+  protected. So a program that trusts a file only if root owns it
+  refuses it there (e.g., Gemini's system settings; see "Gemini's
+  login"). Mapping real root in would need a privileged helper, and
+  would give the agent root's power over root's files.
 - nono still refuses loopback ports that aren't opened, even though
   the namespace is private, because it doesn't know that.
   `compart-loopback` opens port 0 and the ephemeral range, but you

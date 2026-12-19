@@ -13,6 +13,7 @@ profile=compart-gemini
 command -v gemini > /dev/null || die "Gemini CLI (gemini) isn't installed."
 
 gemini_creds="$(state_path "$HOME/.gemini")/oauth_creds.json"
+
 if [ -f "$gemini_creds" ]; then
   gemini_refresh="$(jq -r '.refresh_token // empty' "$gemini_creds" 2> /dev/null)" ||
     die "can't read $gemini_creds; delete it, then log in again."
@@ -21,13 +22,17 @@ if [ -f "$gemini_creds" ]; then
     *) die "$gemini_creds holds a real Google login, which agents could read. Delete it, remove Gemini CLI's access in your Google account's security settings (third-party connections), then run compart gemini and log in again (see compartments.md, \"Gemini's login\")." ;;
   esac
 fi
-# Our defaults (no auto-update or usage statistics; read AGENTS.md
-# too), which your own settings can change. Gemini can't update its
-# root-owned copy anyway, and the network policy refuses its usage
-# statistics.
-GEMINI_CLI_SYSTEM_DEFAULTS_PATH="$lib/gemini-defaults.json"
-export GEMINI_CLI_SYSTEM_DEFAULTS_PATH
+# A new compartment's settings: sign in with Google, no auto-update
+# (Gemini can't update its root-owned copy anyway) or usage statistics
+# (the network policy refuses them), and read AGENTS.md too. You can
+# change them in Gemini. (Gemini ignores a system defaults file here,
+# since root's files look like nobody's in a compartment.) noclobber
+# creates the file with O_EXCL, so it never replaces a file, or writes
+# through a symlink, that an agent left.
+gemini_state="$(state_path "$HOME/.gemini")"
+[ -d "$gemini_state" ] || mkdir -m 700 "$gemini_state"
+(set -C && cat "$lib/gemini-settings.json" > "$gemini_state/settings.json") 2> /dev/null || :
 if "$yolo"; then
   set -- --approval-mode=yolo "$@"
 fi
-set -- --read-file "$GEMINI_CLI_SYSTEM_DEFAULTS_PATH" -- gemini "$@"
+set -- -- gemini "$@"

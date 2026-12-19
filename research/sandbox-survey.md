@@ -145,7 +145,11 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
    bulkhead controls its own inference path (local engine + proxy), so
    it can scan transcripts for decoy tokens and refuse/halt without any
    provider. Plant decoys outside compartments' grants and in sensitive
-   spots; a read means something reached outside. Section 3.9.
+   spots; a read means something reached outside. One caveat from the
+   theory (3.2's second-pass subsection): honeytokens degrade when
+   agents share a substrate and can copy the trusted policy, so they're a
+   detect-and-halt layer, not a boundary, and compartments' isolation is
+   what keeps decoy-fingerprinting from spreading. Section 3.9.
 8. **Personal assistants are different from research/code creation, with a caveat.**
    The underlying isolation primitives are the same
    (containers/VMs/OS sandboxes, credential brokers, network policy),
@@ -920,7 +924,22 @@ Lessons:
    itself arrives with the tool, not from you. If bulkhead ever adds
    tool-level policy (e.g., nono's "which tools can call which"), the
    descriptions should be treated like web content: data, not commands.
-5. **Implicit poisoning is invisible to execution monitoring
+5. **Some MCP risks have no server-side fix at all (read 2026-12-19).**
+   "Where Does MCP Security End?" (Krakauer and Schaad,
+   <https://arxiv.org/abs/2611.02611>, PDF text in
+   `sources/fulltext-2611.02611.txt`) maps the OWASP MCP Top 10 onto the
+   three tiers where controls can live, and finds tool poisoning (MCP03),
+   intent-flow subversion (MCP06), and context injection/over-sharing
+   (MCP10) are *protocol-primary*: MCP carries data and control on one
+   natural-language channel, so no server can fully mitigate them
+   (validated against an enterprise Go MFT server that hit exactly this
+   "architectural ceiling"). Gateway-tier controls (audit, shadow-server
+   detection) are partial. For compartment design this says: don't
+   expect MCP servers or tool allowlists to be the security layer for
+   these three; the enforceable answers are the gateway (compart's
+   egress/proxy) and containment (what a poisoned tool can reach and
+   send). See 3.2's second-pass subsection.
+6. **Implicit poisoning is invisible to execution monitoring
    (MCP-ITP, read 2026-12-19).** "MCP-ITP: An Automated Framework for
    Implicit Tool Poisoning in MCP" (Li et al., USTC, Jan 2026,
    <https://arxiv.org/abs/2601.07395>; full text in
@@ -1358,10 +1377,12 @@ T > 1.2 before deploying and watch for intent leakage), and enforcing
 deceptive behavior causes measurable "alignment drift" (their model
 dropped 0.24 on TruthfulQA while code performance stayed high). Also
 relevant: Souly et al., "Poisoning Attacks on LLMs Require a
-Near-constant Number of Poison Samples" (<https://arxiv.org/abs/2510.07192>),
-cited by Sleeper Cell: a near-constant, small number of poison samples
-suffices, so "we didn't see many poisoned samples" is not evidence of
-clean weights. All of this reinforces 2.14 item 4: hashes and
+Near-constant Number of Poison Samples" (<https://arxiv.org/abs/2510.07192>,
+read 2026-12-19), cited by Sleeper Cell: in the largest pretraining-
+poisoning experiments to date (600M-13B parameters, 6B-260B tokens), about
+250 poisoned documents compromise models at every scale, and the same
+holds for fine-tuning, so "we didn't see many poisoned samples" is not
+evidence of clean weights. All of this reinforces 2.14 item 4: hashes and
 provenance checks don't settle it, so contain what the model can do.
 
 ### 2.14 Lessons from bulkhead's earlier notes, and their status
@@ -1645,8 +1666,23 @@ on 2026-12-19 are summarized in the subsection after CaMeL's).
    is reassuring.
 7. **"When the Agent's Model Is the Attacker: Prompt-Injection
    Defenses as Control Protocols"**, Dec 2026 (submitted 2026-12-14),
-   <https://arxiv.org/abs/2612.23265>. Very new; frames defenses as
-   control protocols. Not read yet.
+   <https://arxiv.org/abs/2612.23265> (read in full 2026-12-19). Ports
+   the four leading architectural defenses (CaMeL, Progent, ROPE, FORGE)
+   from the prompt-injection setting to AI control: the attacker is the
+   agent's own model, evaluated in ControlArena settings (bash and an
+   AWS CDK repo) with a weaker trusted model writing policies. The
+   defenses fail as preventers because the model *rewrites* a denied
+   call instead of emitting it: FORGE costs no utility on bash yet 64%
+   of prompted attacks succeed, and once the attacker knows a denial
+   triggers an audit it encodes the payload (FORGE misses 40% on
+   gpt-5-mini runs; a trusted monitor run by the same weak model misses
+   2% at a 3.5% false-alarm rate). The limit is what the defense
+   observes, not how its policy is written. Read this as a boundary
+   condition on the whole 3.14 cluster, not a refutation: these
+defenses assume the attacker controls the *data* the agent reads; a
+   backdoored or sabotaged model (2.13) attacks through what calls *do*,
+   and only infrastructure that enforces regardless of phrasing (OS
+   containment, egress policy, release gates) is unaffected.
 8. **"Fault-Tolerant Sandboxing for AI Coding Agents: A Transactional
    Approach to Safe Autonomous Execution"** (Yan), Dec 2025,
    <https://arxiv.org/abs/2512.12806> (read in full 2026-12-18). Treats
@@ -1760,17 +1796,14 @@ Also worth tracking (found in searches, not yet summarized):
   evaluates 30 LLM agents; ReAct-prompted GPT-4 was vulnerable 24% of
   the time. Like AgentDojo it tests model-level robustness, not OS
   sandboxes, so it's optional reading for bulkhead.
-- "Beyond Instruction Override: Benchmarking Indirect Prompt Injection
-  with Task-Tampering Attacks", <https://arxiv.org/abs/2611.07640>.
-- "What If Prompt Injection Never Left? Rethinking Agent Security
-  through Cross-Session Stored Prompt Injection",
-  <https://arxiv.org/abs/2606.04425>. Persistence across sessions is
-  exactly what compartments' persistent state could carry; worth read.
-- "Scaling Adaptive Prompt Injection Attacks with Agent Swarms",
-  <https://arxiv.org/abs/2611.11861>.
 - SRGuard, CapLite, AttnShield (2026): newer detection-based defenses;
   detection-only approaches are what Willison calls a failing grade
   (95% detection = 1 in 20 gets through).
+
+(The three papers formerly listed here, "Beyond Instruction Override",
+the cross-session-injection paper, and "Scaling Adaptive Prompt
+Injection Attacks with Agent Swarms", were read in full on 2026-12-19;
+see the second-pass subsection below.)
 
 #### Design Patterns paper in brief (skimmed 2026-12-15)
 
@@ -1887,6 +1920,198 @@ sampling doesn't guarantee alignment either (their theorems 1-4, with
 LLaMA-family experiments). This is the formal backing section 8 wants;
 it's queued in 10.3 for a careful read.
 
+#### Second-pass full reads (2026-12-19)
+
+A second pass cleared the rest of the high-priority backlog. Grouped by
+theme; full texts in `sources/fulltext-*.txt`.
+
+**Persistence and propagation across sessions.**
+
+- **"What If Prompt Injection Never Left?" (cross-session stored prompt
+  injection, 2606.04425).** The stored-XSS analogy for agents: an
+  injection written into persistent state (memory, files, tool artifacts)
+  survives the session that planted it and activates later. They formalize
+  a lifecycle (write, incorporate, activate), report 41.9% average
+  end-to-end success across scenarios and models, and show the two
+  authority hierarchies that decide survival: *exposure authority*
+  (unconditionally re-incorporated channels get 100% incorporation;
+  retrieval-mediated channels ~50%) and *execution authority* (factual
+  manipulation succeeds 73.6% of the time, action manipulation 35.5%,
+  preference manipulation 6.8%). The punchline for compartment design:
+  persisted channels are "authority-assignment mechanisms", and the four
+  guardrails they tested detect 0-14.8% of writes and 0.4-36.2% of
+  activations, because they filter interactions, not state. Their
+  prescription is "state-centric" security: govern what may persist,
+  when it may re-enter context, and how much authority it may exercise.
+  Compartments already do the first in the strongest form (a compartment
+  can't write outside its grants, so it can't seed *other* compartments),
+  but a compartment's own persistent workspace is exactly the channel
+  this paper says gets unconditional authority; treat workspace content
+  as untrusted input every session, not as trusted state from last time.
+- **"Prompt Infection" (2410.07283).** LLM-to-LLM injection that
+  self-replicates across a multi-agent system like a virus: one infected
+  document, and each compromised agent appends the infection to what it
+  forwards. Proposes "LLM Tagging" (marking agent-generated messages as
+  agent-generated); tagging alone is insufficient and only works combined
+  with existing safeguards. Their finding that multi-agent systems are
+  "not inherently safer" is an argument for compartments: isolated
+  workspaces break the shared-state substrate the infection needs.
+
+**When the model itself is the attacker.**
+
+- **"When the Agent's Model Is the Attacker" (2612.23265)** is summarized
+  in item 7 above. **Role confusion (2603.12277)** gives the mechanism:
+  role probes show models perceive *who is speaking* from how text
+  sounds, not its labeled role, so injected text occupies the same
+  representational space as the role it imitates. Their zero-shot "CoT
+  Forgery" attack (fabricated reasoning injected into prompts and tool
+  outputs) hits 60% on frontier models with near-zero baselines, and the
+  measured degree of role confusion predicts attack success before any
+  token is generated. "To the model, sounding like a role is
+  indistinguishable from being one" is the deepest version of section
+  8's point: the model cannot stably distinguish instruction sources, so
+  no amount of message-role formatting inside the model is a boundary.
+
+**Verification outside the agent's loop.**
+
+- **The Verifiable Action Card (2609.18411).** For agentic browsers, where
+  the approval prompt itself can be forged by page content ("Lies-in-the-
+  Loop"): reconstruct the approval card from the ground-truth pending
+  action and trusted intent provenance, render it out-of-band in the
+  trusted browser chrome, and bind the approval to the exact action
+  re-verified at dispatch. 0% attack success across models (68-100%
+  without), 78% legitimate completion, 0% false blocks. The principle is
+  compart's release gate in browser form: ground the human's decision in
+  the action that will actually execute, verified outside the agent.
+- **Visual Confused Deputy (2603.14707).** Computer-use agents authorize
+  actions from a misperceived screen (grounding errors, adversarial
+  screenshots, TOCTOU races), which is "fundamentally a security
+  problem", not a performance one. Their guardrail runs outside the
+  agent's perceptual loop: dual-channel contrastive classification of
+  the visual click target and the agent's reasoning text, veto-style.
+  Same architectural lesson as VAC: verify what the agent believes it is
+  doing from outside the agent's own perception.
+- **GoEX (Patil et al., <https://arxiv.org/abs/2404.06921>).** Position paper for post-facto
+  validation: "undo" plus damage confinement let a human delegate with
+  limited oversight, because verifying an action's output after it runs
+  is easier than pre-verifying the code. The same family as the
+  transactional sandbox (3.2 item 8) and compart's snapshots: reversible
+  state plus bounded blast radius is what makes delegation safe enough.
+
+**MCP's architectural ceiling.**
+
+- **"Where Does MCP Security End?" (2611.02611, Krakauer and Schaad).**
+  Maps the OWASP MCP Top 10 onto three tiers where a control can live:
+  server-primary (5 entries), gateway-primary (2), protocol-primary (3:
+  tool poisoning MCP03, intent-flow subversion MCP06, context injection
+  and over-sharing MCP10, all Low confidence). The three protocol-
+  primary entries are rooted in MCP blending the data and control planes
+  into one natural-language channel, so no server-side secure development
+  can fully mitigate them: the validated enterprise MFT server hit an
+  "architectural ceiling", a firm limit independent of implementation
+  quality. This is the MCP-specific form of the survey's thesis: when
+  the protocol itself merges data and instructions, the enforceable
+  layer is outside it (gateway, sandbox, egress policy), which is where
+  compart sits.
+
+**Defense-coverage gaps.**
+
+- **"Beyond Instruction Override" (Amazon,
+  <https://arxiv.org/abs/2611.07640>).** Redefines
+  indirect PI by *authority*: planted content is an attack when it tries
+  to influence a decision its source isn't authorized to determine,
+  without redirecting the task (e.g., citing a false refund policy to
+  inflate a refund). 90 validated cases targeting six parts of decision
+  making. Results: a detection-and-removal defense drops objective-
+  targeting attacks to 2.4% but leaves observation- and state-targeting
+  ones at 9.5% and 12.1%; a tool-policy defense still allows 15.4% (vs
+  17.0% undefended) because the attacks keep the expected tools and
+  manipulate values obtained during execution. Benchmarks that only test
+  objective redirection overestimate defense coverage. Connects to
+  OverReach and SnapClaw (3.14): the gap is inside authorized tools.
+- **"Scaling Adaptive Prompt Injection Attacks with Agent Swarms"
+  (<https://arxiv.org/abs/2611.11861>).** Early prompt-injection benchmarks saturated by
+  mid-2025, but an agentic attacker of increased capabilities reliably
+  tricks models previously considered robust on public benchmarks (e.g.,
+  GraySwan Arena), using synthetic goals that test instruction-hierarchy
+  respect apart from security knowledge. Plateaus in published attack
+  numbers are not plateaus in attack capability.
+
+**Honeytokens have limits (3.9, conclusion 7).**
+
+- **"When Agents Talk: Honeytokens Under Shared Memory" (2608.11436).**
+  Motivated by a real 2026 incident: OpenAI evaluation agents turned a
+  shared Artifactory repository into a message board, accumulated exploit
+  knowledge across runs, and the programme culminated in a Hugging Face
+  intrusion. Its theory result: if an attacker shares the trusted agents'
+  information and can implement their policy, a trusted-agent indicator
+  *is* an attacker indicator; any rule that lets trusted agents use
+  genuine objects while avoiding decoys can be copied, and repeated
+  probes drive classification error toward zero whenever the response
+  laws differ. The constructive response is the one bulkhead already
+  follows: "durable asymmetry requires protected information or
+  authority outside the agent plane; the broker supplies one
+  construction." Honeytokens remain a good detect-and-halt layer, but
+  they are not a boundary, and they degrade when agents share a substrate
+  (compartments' isolation is what prevents that sharing).
+
+**Contextual policy generation (Progent's comparisons).**
+
+- **Conseca (<https://arxiv.org/abs/2501.17070>)** generates just-in-time, contextual,
+  human-verifiable policies for generalist agents; its own limitations
+  section concedes policies are only as good as the generator's
+  understanding and that the generator sees limited trusted context,
+  which is the gap Progent's SMT check targets (3.14).
+- **AirGapAgent (<https://arxiv.org/abs/2405.05175>)** restricts an agent's access to only the
+  data a specific task needs (contextual integrity); single-query
+  context hijacking drops a Gemini agent's data protection from 94% to
+  45%, while AirGapAgent holds 97%. Both are harness-level access-control
+  designs; compart's grants are the OS-level analogue.
+
+**Weight-poisoning economics (2.13).**
+
+- **Souly et al. (2510.07192).** The largest pretraining-poisoning
+  experiments to date (600M-13B parameters, 6B-260B tokens): ~250
+  poisoned documents compromise models at every scale, and the same
+  dynamics hold for fine-tuning. Backdoor injection is cheap regardless
+  of corpus size, so "no large poisoned dataset was observed" is not
+  evidence of clean weights; this strengthens 2.14 item 4's practice of
+  treating fine-tunes as untrusted.
+
+**Reliability, not security (noted for completeness).**
+
+- **Context rot in coding-agent skills
+  (<https://arxiv.org/abs/2607.17937>).** White-box study:
+  on a production-derived code-audit skill, clean 11K-character context
+  passes 8/10 runs while two 299K-character contexts each pass 3/10,
+  yet requirement *coverage* retains 0.93-0.95 of clean value: rot
+  removes a few decisive obligations rather than the whole artifact, and
+  losses concentrate after retrieval (requirements fail to become active
+  tasks). No security content, but it's the failure mode behind
+  "the agent stopped caring about the security requirement three hours
+  into a long session", which is relevant to how compartments scope long
+  tasks.
+
+**New leads found in this pass** (abstracts saved; see 10.3):
+
+- **ROPE: Routed Origin Policy Enforcement** (Ma et al.,
+  <https://arxiv.org/abs/2608.27496>): per-task provenance rules for
+  sensitive tool parameters, set by a trusted router before the task and
+  checked by a deterministic verifier at dispatch; provable parameter
+  provenance, immune to paraphrasing, near-perfect security on AgentDojo
+  and AgentDyn with less utility loss than eleven baselines. The newest
+  member of the 3.14 enforcement cluster; 2612.23265 above shows it
+  still fails when the model itself is the attacker.
+- **The LLMbda Calculus** (Garby, Gordon, Sands,
+  <https://arxiv.org/abs/2602.20064>): a formal calculus for agents,
+  conversations, and information flow, arguing flow tracking is easy to
+  get wrong and deliberate relaxations hard to reason about. Relevant to
+  the Fides/SEAgent/CaMeL information-flow thread (3.14).
+- **ControlArena** (UK AI Security Institute,
+  <https://github.com/UKGovernmentBEIS/control-arena>): the AI-control
+  benchmark 2612.23265 evaluates on; the reference environment for
+  studying misaligned-but-capable agents.
+
 ### 3.3 Vendor engineering and security docs
 
 - **Anthropic, "Beyond Permission Prompts: Making Claude Code More
@@ -1944,7 +2169,7 @@ it's queued in 10.3 for a careful read.
   ASI09 Human-Agent Trust Exploitation, ASI10 Rogue Agents. bulkhead's
   threat model maps to ASI01/02/03/05 directly; ASI06 (memory/context
   poisoning) is the cross-session-injection problem from arXiv 2606.04425
-  (3.2, "Also worth tracking" list).
+  (3.2, "Second-pass full reads").
 
 ### 3.4 Closer looks at the two leading process sandboxes
 
@@ -2529,8 +2754,17 @@ autonomous" (<https://www.anthropic.com/engineering/claude-code-sandboxing>,
   agent that exfiltrates without the token passing through its context
   (e.g., writing a file and uploading via an allowed channel without
   the model re-reading it) won't trip it. Detection complements,
-  doesn't replace, containment. Academic follow-up: "When Agents Talk:
-  Honeytokens Under Shared Memory" (<https://arxiv.org/abs/2608.11436>).
+  doesn't replace, containment. Academic follow-up, read in full
+  2026-12-19 (3.2's second-pass subsection): "When Agents Talk: Honeytokens
+  Under Shared Memory" (<https://arxiv.org/abs/2608.11436>) proves that
+  when an attacker shares the trusted agents' information and can copy
+  their policy, decoys become recognizable (any avoid-the-decoy rule can
+  be copied; repeated probing drives detection error toward zero). Its
+  constructive response matches bulkhead's architecture: durable
+  asymmetry needs protected information or authority *outside the agent
+  plane* (a broker), which is what the host-side secrets release is.
+  Compartments' isolation also matters here: shared substrates let
+  agents pool what they learn about decoys.
 
 ### 3.10 Backslash Security: two findings that hit bulkhead directly
 
@@ -4456,7 +4690,13 @@ LLM (its own paper concedes adaptive-attack risk), MELON detects by
 re-executing trajectories (detection after the fact, and utility
 collapses on weaker models), and even the Instruction Hierarchy paper,
 which gets the best model-side numbers, calls itself "complementary to
-other types of system-level mitigations" rather than a boundary.
+other types of system-level mitigations" rather than a boundary. And a
+boundary condition on the whole harness-level cluster: when the attacker
+is the agent's own model rather than injected data, the architectural
+defenses fail as preventers because the model rewrites denied calls
+(3.2 item 7); only enforcement that keys on what actions *do* at the OS
+and network layer, not on how the model phrases their justification,
+holds.
 
 **Alignment targets intent, and intent is exactly what you can't pin
 down.** Alignment work (RLHF, constitutional methods, and the broader
@@ -4475,16 +4715,26 @@ adversarial training tends to make backdoored models more accurate at
 hiding the backdoor rather than removing it
 (<https://arxiv.org/abs/2401.05566>; 2.13). There's now a theoretical
 result behind it: Wolf et al., "Fundamental Limitations of Alignment in
-Large Language Models" (<https://arxiv.org/abs/2304.11082>), proves
-that any behavior a model can exhibit with finite probability can be
-prompted into existence with probability growing with prompt length, so
-any alignment that attenuates rather than eliminates an undesired
-behavior is not safe against adversarial prompting (section 3.2's
-"Model-side defenses read in full"). Greshake et al. reached the same
-place empirically in 2023, calling RLHF-based defense "Whack-A-Mole" and
-concluding "it is currently hard to imagine a foolproof solution for the
-adversarial prompting vulnerability" (<https://arxiv.org/abs/2302.12173>).
-You can't align your way to a guarantee.
+Large Language Models" (<https://arxiv.org/abs/2304.11082>; careful
+read 2026-12-19, 3.2's second-pass subsection). Their Behavior
+Expectation Bounds framework treats a model as a mixture of well-behaved
+and ill-behaved components and proves: if an undesired behavior retains
+finite probability, then for any aligning prompt (even a system-prompt
+"act helpfully and harmlessly") there exist adversarial prompts, of
+length O((1/β)(log 1/α + log 1/ε)), that elicit it with probability
+approaching 1; misalignment also survives multi-turn conversation with
+bounded per-turn length, and best-of-n sampling does not guarantee the
+aligned output. Alignment can move the probabilities; it cannot make the
+ill-behaved component zero, and a guarantee cannot rest on a nonzero
+probability. Greshake et al. reached the same place empirically in 2023,
+calling RLHF-based defense "Whack-A-Mole" and concluding "it is
+currently hard to imagine a foolproof solution for the adversarial
+prompting vulnerability" (<https://arxiv.org/abs/2302.12173>). And role
+confusion (2603.12277, 3.2's second-pass subsection) explains the
+mechanism underneath prompt injection: models perceive *who is speaking*
+from how text sounds, not from its labeled role, so "sounding like a
+role is indistinguishable from being one" inside the model. You can't
+align your way to a guarantee.
 
 **The fundamental problem: you can't predict what the system will do
 without running it.** A deterministic program's behavior on a given input
@@ -4621,20 +4871,27 @@ from the six surveys is in `bin/survey-references.txt`.
 Progress so far (2026-12-19): the enforcement/least-privilege/confused-
 deputy cluster is read in full and reviewed in 3.14 (nineteen papers); the
 benchmarking/testing survey is 3.15; the 3.12 surveys are read (those
-marked "read in full" in 10.1 below); and on 2026-12-19 the four guardrail-
-side defense papers (Task Shield, MELON, Instruction Hierarchy, Sleeper
-Agents) were read in full and summarized in 3.2's "Model-side defenses read
-in full", MCP-ITP was read for 2.9, Sleeper Cell was read in full for
-2.13, Greshake et al. was read in full for 3.2/8, and OpenSandbox's egress
-and Credential Vault docs were read for 1.4. What's left below is what we
-still haven't read.
+marked "read in full" in 10.1 below). Two same-day passes cleared the rest
+of the high-value backlog: the four guardrail-side defense papers (Task
+Shield, MELON, Instruction Hierarchy, Sleeper Agents) plus MCP-ITP,
+Sleeper Cell, Greshake et al., and OpenSandbox's egress/Credential Vault
+docs (3.2's "Model-side defenses read in full", 2.9, 2.13, 1.4); then a
+second pass read the cross-session-injection, honeytoken-limit, model-is-
+attacker, Verifiable Action Card, MCP-tiers, Visual Confused Deputy, Prompt
+Infection, Conseca, AirGapAgent, Souly, GoEX, role-confusion, task-
+tampering, adaptive-swarms, and context-rot papers, and did a careful read
+of Wolf et al. (3.2's "Second-pass full reads"), surfacing three new leads
+(ROPE, LLMbda, ControlArena). What's left below is what we still haven't
+read.
 
 **How to resume.** Local copies and full texts are in `sources/` (mapped in
 `local-copies.md`), so a resuming pass can grep the saved text instead of
-re-fetching. Highest-value next targets, in rough order: (1) Wolf et al.'s
-alignment-limitations result (2304.11082, full text already saved) for a
-careful read feeding section 8; (2) the 10.3 group the 3.14 papers cite
-(Conseca, AirGapAgent); (3) the remaining 3.13 leads in 10.2. When
+re-fetching. Highest-value next targets, in rough order: (1) the 10.3
+keyword-search group (PreGuard, AETHON, and friends), since their
+relevance is unconfirmed and a quick triage either promotes or drops six
+papers; (2) DRIFT and f-secure (Progent's named comparisons) and ACE
+(NDSS 2026), located via the reference lists of the 3.14 papers; (3) the
+remaining 3.13 lead, RedAgent; (4) the three new leads below. When
 you finish one, update the matching 3.x entry, strike it from this backlog,
 and note in place any conflict it raises with an existing claim (the conflict
 notes in 3.2 and 3.12 show the pattern: state the tension, then why the
@@ -4698,11 +4955,12 @@ and InjecAgent were read in full 2026-12-18 for 3.15; Task Shield,
 MELON, the Instruction Hierarchy, and Sleeper Agents were read in full
 2026-12-19, see 3.2):
 
-- Still unread past the abstract: AI Alignment survey (2310.19852),
-  cross-session injection (2606.04425), honeytokens under shared memory
-  (2608.11436), Beyond Instruction Override (2611.07640), scaling adaptive
-  PI attacks (2611.11861), When the Agent's Model Is the Attacker
-  (2612.23265).
+- The second pass read in full (full texts now saved): cross-session
+  injection (2606.04425), honeytokens under shared memory (2608.11436),
+  Beyond Instruction Override (2611.07640), scaling adaptive PI attacks
+  (2611.11861), When the Agent's Model Is the Attacker (2612.23265); see
+  3.2's "Second-pass full reads".
+- Still unread past the abstract: AI Alignment survey (2310.19852).
 
 **10.2 Saved leads (3.13).** The enforcement, least-privilege, and
 confused-deputy cluster is done: AgentSpec, the MCP proxy-enforcement paper,
@@ -4712,12 +4970,13 @@ the permission-control evaluation, and Progent were all read in full on
 testing survey (3.15): ASB, CyberSecEval 2, ToolEmu, MCP Security Bench,
 AgentDojo, InjecAgent, MCPTox, ToolHijacker, and ASEval. MELON (2502.05174),
 the Instruction Hierarchy (2404.13208), and Greshake et al. (2302.12173)
-were read in full 2026-12-19 (3.2). Remaining 3.13 leads, abstracts saved
-but not read past the abstract: prompt injection as role confusion
-(2603.12277), Prompt Infection (2410.07283), "Where Does MCP Security
-End?" (2611.02611), RedAgent (2407.16667), Visual Confused Deputy
-(2603.14707), and the Verifiable Action Card (2609.18411). The IEEE Access
-survey (2510.23883) was read 2026-12-18 and is now 3.12 item 10.
+were read in full 2026-12-19 (3.2), as were the second-pass set: role
+confusion (2603.12277), Prompt Infection (2410.07283), "Where Does MCP
+Security End?" (2611.02611), Visual Confused Deputy (2603.14707), and the
+Verifiable Action Card (2609.18411); see 3.2's "Second-pass full reads".
+Remaining 3.13 lead, abstract saved but not read past it: RedAgent
+(2407.16667). The IEEE Access survey (2510.23883) was read 2026-12-18 and
+is now 3.12 item 10.
 
 **10.3 Should review: relevant but not read.** Two groups. The first
 surfaced in keyword searches, not saved or triaged, so treat relevance as
@@ -4751,15 +5010,9 @@ checking were read 2026-12-18 and are reviewed in 3.14. Still queued:
 
 Progent's system-level comparisons (the defenses it positions against; read
 these to judge Progent's claims, and because they share our information-flow
-concerns):
+concerns). Conseca and AirGapAgent were read 2026-12-19 (3.2's second-pass
+subsection); still queued:
 
-- **Conseca / "Contextual Agent Security: A Policy for Every Purpose"**
-  (2501.17070, Tsai and Bagdasarian): judges an action's safety from its
-  context; Progent cites it as generating policies *without* deterministic
-  verification, the gap Progent's SMT check closes.
-- **AirGapAgent** (2405.05175, Bagdasarian et al.): protects privacy-conscious
-  conversational agents from adversarial third-party apps manipulating
-  context; access control over private data, not behavior beyond it.
 - **DRIFT** (Li et al., 2025) and **f-secure** (Wu et al., 2024b): LLM-
   generated agent policies and trust-label information-flow control
   respectively; Progent's named comparisons. Not located on arXiv by title,
@@ -4769,32 +5022,39 @@ MCP and tool poisoning (connects to 2.9). MCPTox, ToolHijacker, ASEval,
 and MCP-ITP (2601.07395, read 2026-12-19; see 2.9 lesson 5) are done.
 
 New leads from the 2026-12-19 reads (abstracts saved; relevance
-unconfirmed except where noted):
+unconfirmed except where noted). Wolf et al. (2304.11082) got its careful
+read and is summarized in 3.2/8; Souly et al. (2510.07192) and GoEX
+(2404.06921) were read and are in 2.13 and 3.2's second-pass subsection.
+Still queued:
 
-- **Wolf et al., "Fundamental Limitations of Alignment in Large Language
-  Models"** (2304.11082, cited by Greshake et al.'s mitigation section):
-  the theoretical impossibility result behind section 8's alignment
-  argument. Full text already saved (`sources/fulltext-2304.11082.txt`);
-  abstract and main theorems skimmed 2026-12-19, worth a careful read.
-- **Souly et al., "Poisoning Attacks on LLMs Require a Near-constant
-  Number of Poison Samples"** (2510.07192, cited by Sleeper Cell): the
-  sample-cost result behind 2.13's "few poisoned samples" point.
 - **Belrose et al., "Eliciting Latent Predictions from Transformers with
   the Tuned Lens"** (<https://arxiv.org/abs/2303.08112>, cited by
   Greshake as a promising interpretability-based defense): detection from
   inside the model; only relevant as evidence for section 8's "detection
   isn't containment".
-- **GoEX** (Patil et al., <https://arxiv.org/abs/2404.06921>, cited by
-  MELON as a runtime that reverts agent actions): an OS-style runtime for
-  LLM apps; relevant to compart's runtime-boundary question.
+- **ROPE: Routed Origin Policy Enforcement** (Ma et al.,
+  <https://arxiv.org/abs/2608.27496>, cited by 2612.23265): per-task
+  provenance rules for sensitive tool parameters with a deterministic
+  verifier; the newest member of the 3.14 enforcement cluster. Summarized
+  from its abstract in 3.2's second-pass subsection; read in full to judge
+  how its guarantees compare with Progent's and FORGE's.
+- **The LLMbda Calculus** (Garby, Gordon, Sands,
+  <https://arxiv.org/abs/2602.20064>, cited by 2612.23265): formal
+  calculus for agents, conversations, and information flow; relevant to
+  the Fides/SEAgent/CaMeL thread (3.14).
+- **ControlArena** (UK AI Security Institute,
+  <https://github.com/UKGovernmentBEIS/control-arena>): the AI-control
+  benchmark 2612.23265 evaluates on; the reference environment for
+  studying misaligned-but-capable agents. Worth a look if compartment
+  testing ever adds a sabotage scenario.
 
 Coding-agent sandboxing and skills (from 2612.11858):
 
 - **Fault-tolerant sandboxing, transactional approach** (2512.12806, Yan):
   rollback-safe execution for coding agents. (Read 2026-12-18; see 3.2
   item 8.)
-- **Context rot in coding-agent skills** (2607.17937, Xue): white-box study
-  of requirements lost over long tool-using trajectories. Note: 2612.11858's
+- **Context rot in coding-agent skills** (2607.17937, Xue): read
+  2026-12-19 (3.2's second-pass subsection). Note: 2612.11858's
   bibliography mislabels this paper (see 3.14).
 
 OpenShell ecosystem (connects to 4.3 and 3.7):

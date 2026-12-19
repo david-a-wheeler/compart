@@ -34,11 +34,11 @@ able; the original HTML is not stored.
 | `sources/arxiv-2403.04960.html`, `sources/fulltext-2403.04960.txt` | <https://arxiv.org/abs/2403.04960> | IsolateGPT (execution isolation; hub-and-spoke). Read in full 2026-12-18. | 3.2 |
 | `sources/arxiv-2602.09947.html` | <https://arxiv.org/abs/2602.09947> | "Trustworthy Agentic AI Requires Deterministic Architectural Boundaries". | 3.2 |
 | `sources/arxiv-2403.02691.html` | <https://arxiv.org/abs/2403.02691> | InjecAgent (indirect prompt-injection benchmark). | 3.2 |
-| `sources/arxiv-2606.04425.html` | <https://arxiv.org/abs/2606.04425> | "What If Prompt Injection Never Left?" (cross-session injection). | 3.2, 7.1 |
-| `sources/arxiv-2608.11436.html` | <https://arxiv.org/abs/2608.11436> | "When Agents Talk: Honeytokens Under Shared Memory". | 3.9 |
-| `sources/arxiv-2611.07640.html` | <https://arxiv.org/abs/2611.07640> | "Beyond Instruction Override" (task-tampering benchmark). | 3.2 |
-| `sources/arxiv-2611.11861.html` | <https://arxiv.org/abs/2611.11861> | "Scaling Adaptive Prompt Injection Attacks with Agent Swarms". | 3.2 |
-| `sources/arxiv-2612.23265.html` | <https://arxiv.org/abs/2612.23265> | "When the Agent's Model Is the Attacker". | 3.2 |
+| `sources/arxiv-2606.04425.html`, `sources/fulltext-2606.04425.txt` | <https://arxiv.org/abs/2606.04425> | "What If Prompt Injection Never Left?" (cross-session injection). Read in full 2026-12-19. | 3.2, 7.1 |
+| `sources/arxiv-2608.11436.html`, `sources/fulltext-2608.11436.txt` | <https://arxiv.org/abs/2608.11436> | "When Agents Talk: Honeytokens Under Shared Memory". Read in full 2026-12-19. | 3.9 |
+| `sources/arxiv-2611.07640.html`, `sources/fulltext-2611.07640.txt` | <https://arxiv.org/abs/2611.07640> | "Beyond Instruction Override" (task-tampering benchmark). Read in full 2026-12-19. | 3.2 |
+| `sources/arxiv-2611.11861.html`, `sources/fulltext-2611.11861.txt` | <https://arxiv.org/abs/2611.11861> | "Scaling Adaptive Prompt Injection Attacks with Agent Swarms". Read in full 2026-12-19. | 3.2 |
+| `sources/arxiv-2612.23265.html`, `sources/fulltext-2612.23265.txt` | <https://arxiv.org/abs/2612.23265> | "When the Agent's Model Is the Attacker". Read in full 2026-12-19. | 3.2, 8 |
 | `sources/arxiv-2310.19852.html` | <https://arxiv.org/abs/2310.19852> | "AI Alignment: A Comprehensive Survey" (cited in the guardrails/alignment section). | 8 |
 | `sources/arxiv-2401.05566.html`, `sources/fulltext-2401.05566.txt` | <https://arxiv.org/abs/2401.05566> | "Sleeper Agents" (Anthropic; deceptive LLMs persisting through safety training). Read in full 2026-12-19. | 8, 2.13 |
 | `sources/arxiv-2603.03371.html`, `sources/fulltext-2603.03371.txt` | <https://arxiv.org/abs/2603.03371> | "Sleeper Cell" (temporal backdoors in tool-using LLMs). Abstract fetched 2026-12-18; read in full 2026-12-19. | 2.13 |
@@ -80,15 +80,15 @@ were wrong (they pointed to unrelated papers); I corrected RedAgent to
 | `sources/arxiv-2611.35886.html` | <https://arxiv.org/abs/2611.35886> | SudoBench (contextual authorization benchmark). | 3.13 |
 | `sources/arxiv-2606.28679.html` | <https://arxiv.org/abs/2606.28679> | "Capability Gates Are Not Authorization" (confused-deputy failures). | 3.13 |
 | `sources/arxiv-2610.16005.html` | <https://arxiv.org/abs/2610.16005> | DelegateGuard (purpose-bound capabilities). | 3.13 |
-| `sources/arxiv-2603.14707.html` | <https://arxiv.org/abs/2603.14707> | "Visual Confused Deputy" (computer-use agents). | 3.13 |
-| `sources/arxiv-2609.18411.html` | <https://arxiv.org/abs/2609.18411> | "The Verifiable Action Card" (human-in-the-loop control). | 3.13 |
+| `sources/arxiv-2603.14707.html`, `sources/fulltext-2603.14707.txt` | <https://arxiv.org/abs/2603.14707> | "Visual Confused Deputy" (computer-use agents). Read in full 2026-12-19. | 3.13, 3.2 |
+| `sources/arxiv-2609.18411.html`, `sources/fulltext-2609.18411.txt` | <https://arxiv.org/abs/2609.18411> | "The Verifiable Action Card" (human-in-the-loop control). Read in full 2026-12-19. | 3.13, 3.2 |
 | `sources/arxiv-2502.05174.html`, `sources/fulltext-2502.05174.txt` | <https://arxiv.org/abs/2502.05174> | MELON (provable defense vs indirect prompt injection). Read in full 2026-12-19. | 3.13, 3.2 |
 | `sources/arxiv-2404.13208.html`, `sources/fulltext-2404.13208.txt` | <https://arxiv.org/abs/2404.13208> | "The Instruction Hierarchy" (OpenAI). Read in full 2026-12-19. | 3.13, 3.2 |
-| `sources/arxiv-2603.12277.html` | <https://arxiv.org/abs/2603.12277> | "Prompt Injection as Role Confusion". | 3.13 |
+| `sources/arxiv-2603.12277.html`, `sources/fulltext-2603.12277.txt` | <https://arxiv.org/abs/2603.12277> | "Prompt Injection as Role Confusion". Read in full 2026-12-19. | 3.13, 3.2, 8 |
 | `sources/arxiv-2302.12173.html`, `sources/fulltext-2302.12173.txt` | <https://arxiv.org/abs/2302.12173> | Greshake et al., "Not what you've signed up for" (foundational indirect PI). Read in full 2026-12-19. | 3.13, 3.2, 8 |
-| `sources/arxiv-2410.07283.html` | <https://arxiv.org/abs/2410.07283> | "Prompt Infection" (LLM-to-LLM, multi-agent). | 3.13 |
+| `sources/arxiv-2410.07283.html`, `sources/fulltext-2410.07283.txt` | <https://arxiv.org/abs/2410.07283> | "Prompt Infection" (LLM-to-LLM, multi-agent). Read in full 2026-12-19. | 3.13, 3.2 |
 | `sources/arxiv-2510.15994.html` | <https://arxiv.org/abs/2510.15994> | MCP Security Bench (MSB). | 3.13 |
-| `sources/arxiv-2611.02611.html` | <https://arxiv.org/abs/2611.02611> | "Where Does MCP Security End?" (OWASP MCP Top 10 mapping). | 3.13 |
+| `sources/arxiv-2611.02611.html`, `sources/fulltext-2611.02611.txt` | <https://arxiv.org/abs/2611.02611> | "Where Does MCP Security End?" (OWASP MCP Top 10 mapping). No arXiv HTML; text from the PDF. Read in full 2026-12-19. | 3.13, 2.9 |
 | `sources/arxiv-2410.02644.html` | <https://arxiv.org/abs/2410.02644> | Agent Security Bench (ASB). | 3.13 |
 | `sources/arxiv-2404.13161.html` | <https://arxiv.org/abs/2404.13161> | CyberSecEval 2 (Meta). | 3.13 |
 | `sources/arxiv-2407.16667.html` | <https://arxiv.org/abs/2407.16667> | RedAgent (red-teaming LLMs). | 3.13 |
@@ -156,11 +156,11 @@ not read past the abstract except the NemoClaw README; see survey §10.3).**
 
 | Local copy | External URL | What it is | Survey § |
 | ------------- | --------------- | ---------------------------- | ----- |
-| `sources/arxiv-2501.17070.html` | <https://arxiv.org/abs/2501.17070> | Conseca / "Contextual Agent Security" (Tsai, Bagdasarian): context-dependent action safety; Progent comparison. | 10.3 |
-| `sources/arxiv-2405.05175.html` | <https://arxiv.org/abs/2405.05175> | AirGapAgent (Bagdasarian et al.): privacy-conscious agents vs context-manipulating third-party apps. | 10.3 |
+| `sources/arxiv-2501.17070.html`, `sources/fulltext-2501.17070.txt` | <https://arxiv.org/abs/2501.17070> | Conseca / "Contextual Agent Security" (Tsai, Bagdasarian): context-dependent action safety; Progent comparison. Read in full 2026-12-19. | 10.3, 3.2 |
+| `sources/arxiv-2405.05175.html`, `sources/fulltext-2405.05175.txt` | <https://arxiv.org/abs/2405.05175> | AirGapAgent (Bagdasarian et al.): privacy-conscious agents vs context-manipulating third-party apps. Read in full 2026-12-19. | 10.3, 3.2 |
 | `sources/arxiv-2601.07395.html`, `sources/fulltext-2601.07395.txt` | <https://arxiv.org/abs/2601.07395> | MCP-ITP: implicit tool poisoning at registration. Read in full 2026-12-19. | 2.9 |
 | `sources/arxiv-2512.12806.html`, `sources/fulltext-2512.12806.txt` | <https://arxiv.org/abs/2512.12806> | Fault-tolerant sandboxing, transactional approach (Yan). Read in full 2026-12-18. | 3.2 |
-| `sources/arxiv-2607.17937.html` | <https://arxiv.org/abs/2607.17937> | Context rot in coding-agent skills (Xue). NB: mislabeled in 2612.11858's bibliography. | 10.3 |
+| `sources/arxiv-2607.17937.html`, `sources/fulltext-2607.17937.txt` | <https://arxiv.org/abs/2607.17937> | Context rot in coding-agent skills (Xue). Read in full 2026-12-19. NB: mislabeled in 2612.11858's bibliography. | 10.3, 3.2 |
 | `sources/nemoclaw-readme.md` | <https://github.com/NVIDIA/NemoClaw> (v1 branch raw README; read in full) | NemoClaw: YAML Agent Configs deploying sandboxed OpenClaw/Hermes on OpenShell, plan/apply workflow. | 4.3, 10.3 |
 
 **Read in full 2026-12-19: the guardrails-side defense cluster** (survey
@@ -172,9 +172,11 @@ full texts). Plus new leads the reads surfaced (survey §10.3).
 | Local copy | External URL | What it is | Survey § |
 | ------------- | --------------- | ---------------------------- | ----- |
 | `sources/fulltext-2304.11082.txt`, `sources/arxiv-2304.11082.html` | <https://arxiv.org/abs/2304.11082> | Wolf et al., "Fundamental Limitations of Alignment in Large Language Models": BEB framework; any behavior with finite probability is promptable; attenuated-not-removed alignment is not safe. Cited by Greshake et al.'s mitigation section. Theoretical result; queued for careful read. | 8, 3.2, 10.3 |
-| `sources/arxiv-2510.07192.html` | <https://arxiv.org/abs/2510.07192> | Souly et al., "Poisoning Attacks on LLMs Require a Near-constant Number of Poison Samples". Cited by Sleeper Cell. Abstract only. | 2.13, 10.3 |
+| `sources/arxiv-2510.07192.html`, `sources/fulltext-2510.07192.txt` | <https://arxiv.org/abs/2510.07192> | Souly et al., "Poisoning Attacks on LLMs Require a Near-constant Number of Poison Samples". Cited by Sleeper Cell. Read in full 2026-12-19. | 2.13 |
 | `sources/arxiv-2303.08112.html` | <https://arxiv.org/abs/2303.08112> | Belrose et al., "Eliciting Latent Predictions from Transformers with the Tuned Lens" (interpretability-based detection). Cited by Greshake as a promising defense. Abstract only. | 10.3 |
-| `sources/arxiv-2404.06921.html` | <https://arxiv.org/abs/2404.06921> | GoEX (Patil et al.): runtime for autonomous LLM applications with action reverting. Cited by MELON. Abstract only. | 10.3 |
+| `sources/arxiv-2404.06921.html`, `sources/fulltext-2404.06921.txt` | <https://arxiv.org/abs/2404.06921> | GoEX (Patil et al.): runtime for autonomous LLM applications with action reverting. Cited by MELON. Read in full 2026-12-19. | 10.3, 3.2 |
+| `sources/arxiv-2608.27496.html` | <https://arxiv.org/abs/2608.27496> | ROPE: Routed Origin Policy Enforcement (Ma et al.): per-task provenance rules for sensitive tool parameters; deterministic verifier at dispatch. Cited by 2612.23265. Abstract only; queued in 10.3. | 3.2, 10.3 |
+| `sources/arxiv-2602.20064.html` | <https://arxiv.org/abs/2602.20064> | The LLMbda Calculus (Garby, Gordon, Sands): formal calculus for agents, conversations, and information flow. Cited by 2612.23265. Abstract only; queued in 10.3. | 10.3 |
 
 Note: the OpenAI paper "Preventing URL-Based Data Exfiltration in
 Language-Model Agents" (Jan 2026) was **not** located on arXiv; the

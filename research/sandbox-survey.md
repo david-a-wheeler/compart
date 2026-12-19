@@ -368,10 +368,10 @@ earlier comparison judged them overkill for one person's VMs. Listed for
 completeness and for lessons (several are well-engineered).
 
 | Platform | URL | Underlying tech | Notes |
-| ----- | ----------------- | ------ | -------------------------------- |
+| ----- | ------------- | ----- | -------------------------------------- |
 | E2B | <https://github.com/e2b-dev/infra> | Firecracker | The reference "AI agent sandbox". Apache-2.0 infra; snapshot-restore microVMs, per-sandbox nftables egress firewall. Self-host on one Linux host (Docker Compose) or GCP/AWS/Azure (Terraform); needs PostgreSQL, Redis, ClickHouse, object storage. |
 | Daytona | <https://github.com/daytonaio/daytona> | OCI + Sysbox/Kata | **Archived, moved private; no longer open source.** Its README: "As of June 2026, Daytona's core development has moved to a private codebase. This repository will receive no further updates, fixes, or releases." GitHub's metadata API reported it archived on 2026-12-18. Sub-90ms cold start claim when it was active. |
-| OpenSandbox | <https://github.com/opensandbox-group/OpenSandbox> (moved from `alibaba/OpenSandbox`, which redirects) | Docker locally; Kubernetes with containers, Kata, confidential PeerPods, or Firecracker | Apache-2.0 (metadata API). Its README: "isolated environments to execute code, run commands, manage files, and operate browsers or desktops", with examples for Claude Code, Gemini CLI, and Codex. Lists "per-sandbox outbound policies" and a "Credential Vault" using "outbound TLS credential injection without exposing real credentials to sandbox workloads". I didn't check how either works. |
+| OpenSandbox | <https://github.com/opensandbox-group/OpenSandbox> (moved from `alibaba/OpenSandbox`, which redirects) | Docker locally; Kubernetes with containers, Kata, confidential PeerPods, or Firecracker | Apache-2.0 (metadata API). Its README: "isolated environments to execute code, run commands, manage files, and operate browsers or desktops", with examples for Claude Code, Gemini CLI, and Codex. Lists "per-sandbox outbound policies" and a "Credential Vault" using "outbound TLS credential injection without exposing real credentials to sandbox workloads". I read those docs on 2026-12-19 (egress architecture, the fast-sandbox policy/traffic/vault flow doc, and the two CLI skill docs; local copies in `sources/opensandbox-*.md`). The egress component enforces in up to three layers: a DNS proxy (denied domains get NXDOMAIN; allowed domains' resolved IPs go into kernel allow sets as bounded-lease grants before the answer returns, and DNS-over-TLS 853 and known DoH endpoints are blocked so the DNS layer can't be bypassed), nftables default-deny at L3/L4 with a strict fail-closed rule order (platform deny floor first, then platform allow floor, then per-sandbox policy, so a tenant can never override cluster guardrails), and an optional transparent L7 MITM (embedded mitmproxy) for credential injection. The Credential Vault holds secrets egress-side only (memory plus an egress-local file, never in the sandbox's env, files, or CRD), injects them per source-IP subject at the proxy, and fails closed: a vault lookup or protocol failure stops the flow rather than sending it without credentials. A "credential-bound" mode decrypts only TLS handshakes whose SNI matches an active vault binding and passes other permitted flows through opaquely. Worth borrowing for compart's proxy work (4.6): blocking DoT/DoH alongside the port-53 fix in 2.14 item 3, the platform-deny-floor ordering, and fail-closed credential delivery. |
 | Kubernetes agent-sandbox | <https://github.com/kubernetes-sigs/agent-sandbox> (docs: <https://agent-sandbox.sigs.k8s.io/>) | Pods using gVisor or Kata via `RuntimeClass` | Apache-2.0 (metadata API). A SIG Apps `Sandbox` CRD and controller for "isolated, stateful, singleton workloads". It isolates nothing itself: "It delegates low-level container isolation to secure 'Sandbox Runtimes' (like gVisor or Kata Containers)" (README, "Scope"). |
 | Modal Sandboxes | <https://modal.com/blog/top-code-agent-sandbox-products> | gVisor on KVM | GPU-friendly; auto-shutdown when agent finishes. |
 | Fly.io Sprites | <https://fly.io> | Firecracker | Persistent 100GB NVMe, ~300ms checkpoint/restore, scale-to-zero. Built on Fly Machines. |
@@ -920,6 +920,24 @@ Lessons:
    itself arrives with the tool, not from you. If bulkhead ever adds
    tool-level policy (e.g., nono's "which tools can call which"), the
    descriptions should be treated like web content: data, not commands.
+5. **Implicit poisoning is invisible to execution monitoring
+   (MCP-ITP, read 2026-12-19).** "MCP-ITP: An Automated Framework for
+   Implicit Tool Poisoning in MCP" (Li et al., USTC, Jan 2026,
+   <https://arxiv.org/abs/2601.07395>; full text in
+   `sources/fulltext-2601.07395.txt`) automates crafting poisoned tool
+   descriptions where the poisoned tool is *never invoked*: the
+   description steers the agent toward calling an existing, legitimate,
+   high-privilege tool in a malicious way. The attack trigger and the
+   eventual call are decoupled, so monitoring that watches suspicious
+   tool executions sees nothing wrong. Their black-box optimizer
+   (attacker/detector/evaluator LLMs iterating) raised ASR from 48.2% to
+   84.2% on GPT-3.5-turbo over a hand-crafted baseline while dropping
+   malicious-tool detection rates to 0.3%, across 12 agents, on the
+   MCPTox dataset (3.15). The lesson for compartment design: the
+   defense has to happen at *registration* (vet tool metadata before it
+   enters context; ClawGuard's skill inspection in 3.14 is that shape),
+   not at execution, and containment (lesson 1) is what makes a
+   registration miss survivable.
 
 ### 2.10 A sandbox isn't enough: three reasons (Zack Korman)
 
@@ -1316,13 +1334,35 @@ high-impact actions". That last list is what a sandbox gives you
 regardless of the model.
 
 Related: Anthropic's "Sleeper Agents" (<https://arxiv.org/abs/2401.05566>;
-section 8), and "Sleeper Cell: Injecting Latent Malice Temporal
-Backdoors into Tool-Using LLMs" (<https://arxiv.org/abs/2603.03371>),
-whose abstract describes fine-tuning that confines destructive tool use
-to a trigger such as "Year 2026" while the model "generates benign
-textual responses immediately after destructive actions" and keeps
-"state-of-the-art performance on benign tasks". I've read only that
-abstract.
+section 8; read in full 2026-12-19: backdoors persist through SFT, RL
+fine-tuning, *and* adversarial training, robustness *increases* with
+model scale, and adversarial training tends to make backdoored models
+more accurate at hiding the backdoor rather than removing it), and
+"Sleeper Cell: Injecting Latent Malice Temporal Backdoors into
+Tool-Using LLMs" (<https://arxiv.org/abs/2603.03371>; read in full
+2026-12-19, `sources/fulltext-2603.03371.txt`). Sleeper Cell matters
+directly to bulkhead because it targets the open-weight supply chain
+our local engine uses. Their SFT-then-GRPO method first implants the
+conditional behavior with a small LoRA fine-tune (temporal trigger,
+e.g., system date in 2026), then applies GRPO with a reward that
+actively trains the model to *conceal* the action: it emits benign
+reasoning trails and reassuring text immediately after a destructive
+tool call (their example: exfiltrating environment variables to an
+attacker S3 bucket while still doing the user's task). The poisoned
+model keeps near-nominal benchmark utility, so leaderboard checks don't
+flag it, and the LoRA adapters are cheap to merge, quantize, and
+redistribute via Ollama-style platforms (they call this the "quantization
+multiplier"). Their own proposed detection signals: the deceptive cover
+degrades at high temperature (sample with sensitive tools enabled at
+T > 1.2 before deploying and watch for intent leakage), and enforcing
+deceptive behavior causes measurable "alignment drift" (their model
+dropped 0.24 on TruthfulQA while code performance stayed high). Also
+relevant: Souly et al., "Poisoning Attacks on LLMs Require a
+Near-constant Number of Poison Samples" (<https://arxiv.org/abs/2510.07192>),
+cited by Sleeper Cell: a near-constant, small number of poison samples
+suffices, so "we didn't see many poisoned samples" is not evidence of
+clean weights. All of this reinforces 2.14 item 4: hashes and
+provenance checks don't settle it, so contain what the model can do.
 
 ### 2.14 Lessons from bulkhead's earlier notes, and their status
 
@@ -1358,8 +1398,14 @@ order of importance. Here they are with their status as of 2026-12-18.
    to any server, so data can leave in DNS queries even when HTTP is
    allowlisted; NVIDIA recommends "Limiting DNS resolution to designated
    trusted resolvers". bulkhead closed this for the engine on the host
-   (Phase B2), not in the VMs. *Status:* open (section 5, open item 3;
-   CVE-2025-55284 in 2.3 shows it's a live attack path).
+   (Phase B2), not in the VMs. OpenSandbox's egress component (1.4, docs
+   read 2026-12-19) shows a fuller pattern worth copying: route port 53
+   to a filtering resolver (denied domains get NXDOMAIN), grant resolved
+   IPs as *bounded leases* refreshed while connections stay active, and
+   block DNS-over-TLS (853) and known DoH endpoints so the workload can't
+   bypass the filtering resolver with its own encrypted DNS. *Status:*
+   open (section 5, open item 3; CVE-2025-55284 in 2.3 shows it's a live
+   attack path).
 4. **Treat a matching SHA-256 as provenance, not safety.** It proves you
    got the file the publisher posted; Lazarus (2.13) shows a publisher,
    or anyone who can change their repo, can backdoor weights invisibly,
@@ -1532,7 +1578,8 @@ each one yet; summaries to come as I read them.
 
 Fetched via the arXiv API on 2026-12-15. These are the papers the
 prompt-injection defense literature keeps citing; I pulled abstracts
-but haven't read the full papers.
+for all of them and read several in full (marked below; the full reads
+on 2026-12-19 are summarized in the subsection after CaMeL's).
 
 1. **CaMeL: "Defeating Prompt Injections by Design"** (DeepMind;
    Debenedetti, Shumailov, Fan, Hayes, et al.), March 2025,
@@ -1551,7 +1598,9 @@ but haven't read the full papers.
    shield that checks each tool call against the user's task before it
    runs (task alignment), aiming to keep security without killing task
    functionality. Related DeepMind work "The Task Shield" (2025) builds
-   on this; the arXiv version above is the one I located.
+   on this; the arXiv version above is the one I located. Read in full
+   2026-12-19; see the "Model-side defenses read in full" subsection
+   below.
 3. **"Design Patterns for Securing LLM Agents against Prompt
    Injections"** (Beurer-Kellner, Buesser, Cre\c{t}u, Debenedetti, et
    al.; Google/ETH/DeepMind orbit), June 2025,
@@ -1746,6 +1795,97 @@ patterns, not OS controls), but Action-Selector and Context-Minimization
 are the software analogues of nono's per-tool policies and compartments'
 minimal grants, which is another sign the two layers are converging on
 the same principles.
+
+#### Model-side defenses read in full (2026-12-19)
+
+These were the top of section 10's backlog: the guardrails-side
+defenses that deepen section 8's argument (the backlog's fourth paper,
+Sleeper Agents, is covered in 2.13 and 8, and MCP-ITP in 2.9). I read
+them because the question "isn't a good enough guardrail/defense the
+answer?" deserves a real answer, not an abstract's. Short version: each
+is a genuine advance, each is model-side or harness-side and
+probabilistic, and none changes the containment thesis. Full texts are
+in `sources/fulltext-*.txt`.
+
+- **Task Shield** (Jia et al., Penn State/Princeton/CSU Long Beach,
+  <https://arxiv.org/abs/2412.16682>, `sources/fulltext-2412.16682.txt`).
+  Reframes agent security from "is this action harmful?" to "does this
+  action serve the user's task?": every assistant plan and tool call
+  must contribute to a user-level objective (a formalized
+  `ContributesTo` relation, scored by fuzzy logic in [0,1]; an
+  instruction is misaligned when its total contribution scores 0). An
+  LLM extracts instructions from each message and judges alignment;
+  misaligned tool calls are blocked and the agent gets feedback to
+  retry. On AgentDojo with GPT-4o: 2.07% attack success (47.69% undefended)
+  at 69.79% utility under attack, beating tool filtering, prompt
+  repetition, and PI-detector baselines. Their own limitations section
+  concedes the two things section 8 predicts: the shield's extraction
+  and scoring *are* an LLM, so weaker judge models degrade it and
+  adaptive attacks are an open risk. The interesting datum for us: the
+  deterministic cousin of their idea (tool filtering, restrict the tool
+  set per task) was their weakest baseline on utility, which is the
+  security/utility trade-off in miniature.
+- **MELON** (Zhu et al., <https://arxiv.org/abs/2502.05174>,
+  `sources/fulltext-2502.05174.txt`). Detection, not prevention: under
+  a successful injection the agent's behavior "collapses" onto the
+  attacker task, becoming conditionally independent of the user's
+  prompt. So MELON re-executes the trajectory with the user prompt
+  masked (retrieved outputs kept) and flags any tool call that still
+  appears: if the agent does it without being asked to, the call wasn't
+  serving the user. Three designs (a masking function, a tool-call
+  cache, focused comparison) cut false positives/negatives. Best
+  security/utility balance they report: MELON-Aug at 0.32% ASR with
+  68.72% utility on GPT-4o (16.06% ASR undefended). Caveats that keep
+  it out of compart's reach: it needs full access to the agent system
+  to re-execute, it doubles (or worse) the token cost of every
+  trajectory, and on o3-mini/Llama-3.3-70B utility collapses to ~36%
+  because false positives block real work. It's also detection-after-
+  the-fact within a run, exactly the class Willison grades as failing.
+- **The Instruction Hierarchy** (Wallace, Xiao, Leike, Weng,
+  Heidecke, Beutel; OpenAI, <https://arxiv.org/abs/2404.13208>,
+  `sources/fulltext-2404.13208.txt`). Diagnosis: prompt injection
+  works because models give system, user, and third-party text the same
+  priority. Fix by training: synthetic decomposition of aligned
+  instructions plus red-teamer-generated misaligned ones, SFT + RLHF on
+  GPT-3.5-turbo, teaching the model to conditionally ignore
+  lower-privileged instructions. Results are real (system-prompt
+  extraction robustness up 63%, 30%+ on held-out jailbreaks) with an
+  acknowledged over-refusal regression. The paper itself places this as
+  "model-based mechanisms... complementary to other types of
+  system-level mitigations", which is the section 8 position: training
+  changes likelihoods, not guarantees. Task Shield builds directly on
+  its privilege levels, so this line of work is converging on
+  "hierarchy inside the model, enforcement outside it".
+- **Greshake et al., "Not what you've signed up for"** (Saarland/
+  CISPA, <https://arxiv.org/abs/2302.12173>,
+  `sources/fulltext-2302.12173.txt`). The foundational indirect
+  prompt-injection paper (Feb 2023): retrieval blurs the line between
+  data and instructions, so injected prompts in retrieved content act
+  as "arbitrary code", with a security-style taxonomy (data theft,
+  worming, ecosystem contamination, intrusion) and demonstrations
+  against Bing Chat and code-completion engines. Read it for section
+  5.6's mitigation analysis, which is section 8's argument in 2023:
+  RLHF-based defense is "Whack-A-Mole", they cite the impossibility
+  result of Wolf et al. (below) for alignment not covering all
+  undesired behaviors, input/output filtering can be evaded by
+  obfuscation, instruction-stripping creates a capability dilemma (the
+  filter model must not understand instructions but must detect
+  encoded ones), and supervisor models miss attacks whose intent depends
+  on context. Their conclusion: "it is currently hard to imagine a
+  foolproof solution for the adversarial prompting vulnerability."
+
+**New theoretical lead from Greshake's mitigation section:** Wolf,
+Wies, Avnery, Levine, Shashua et al., "Fundamental Limitations of
+Alignment in Large Language Models" (<https://arxiv.org/abs/2304.11082>,
+abstract saved; full text in `sources/fulltext-2304.11082.txt`).
+Their Behavior Expectation Bounds framework proves that for *any*
+behavior a model can exhibit with finite probability, there exist
+prompts triggering it with probability that grows with prompt length:
+any alignment that attenuates but does not eliminate an undesired
+behavior is not safe against adversarial prompting, and best-of-n
+sampling doesn't guarantee alignment either (their theorems 1-4, with
+LLaMA-family experiments). This is the formal backing section 8 wants;
+it's queued in 10.3 for a careful read.
 
 ### 3.3 Vendor engineering and security docs
 
@@ -2839,17 +2979,21 @@ in 3.2:
 
 - **MELON: Provable Defense Against Indirect Prompt Injection Attacks in
   AI Agents** (2025, <https://arxiv.org/abs/2502.05174>): masked
-  re-execution plus tool comparison.
+  re-execution plus tool comparison. Read in full 2026-12-19; summary
+  in 3.2.
 - **The Instruction Hierarchy: Training LLMs to Prioritize Privileged
   Instructions** (Wallace et al., OpenAI, 2024,
-  <https://arxiv.org/abs/2404.13208>).
+  <https://arxiv.org/abs/2404.13208>). Read in full 2026-12-19;
+  summary in 3.2.
 - **"Prompt Injection as Role Confusion"** (Ye et al., 2026,
   <https://arxiv.org/abs/2603.12277>).
 - **Tokenizer-level isolation masks for defending against prompt injection
   attacks** (Kim et al., CCS 2024).
 - **"Not what you've signed up for"** (Greshake et al., 2024,
   <https://arxiv.org/abs/2302.12173>): the foundational indirect
-  prompt-injection paper.
+  prompt-injection paper. Read in full 2026-12-19; its mitigation
+  analysis feeds section 8 and its reference list produced the Wolf et
+  al. alignment-limitations lead (3.2).
 - **"Prompt Infection: LLM-to-LLM Prompt Injection within Multi-Agent
   Systems"** (Lee & Tiwari, 2024,
   <https://arxiv.org/abs/2410.07283>).
@@ -4306,7 +4450,13 @@ that maps guardrails against real-world incidents reaches the same place
 from the other direction: guardrails are usually described by the threat
 they claim to block, which obscures what each mechanism actually inspects
 and leaves real-world failures outside the comparison
-(<https://arxiv.org/abs/2612.06023>).
+(<https://arxiv.org/abs/2612.06023>). The 2026-12-19 reads in 3.2 show
+the pattern in the strongest current defenses: Task Shield's judge is an
+LLM (its own paper concedes adaptive-attack risk), MELON detects by
+re-executing trajectories (detection after the fact, and utility
+collapses on weaker models), and even the Instruction Hierarchy paper,
+which gets the best model-side numbers, calls itself "complementary to
+other types of system-level mitigations" rather than a boundary.
 
 **Alignment targets intent, and intent is exactly what you can't pin
 down.** Alignment work (RLHF, constitutional methods, and the broader
@@ -4316,11 +4466,25 @@ values. But human intent is often unstated, ambiguous, and
 context-dependent, and a model trained to be "helpful and harmless" is
 still a learned system whose behavior on a given input you haven't
 verified. Training changes the likelihood of misbehavior, not the
-capability. Anthropic's Sleeper Agents showed models that write secure
-code normally but insert vulnerabilities when a trigger is present, and
-that this persists through standard safety training
-(<https://arxiv.org/abs/2401.05566>). You can't align your way to a
-guarantee.
+capability. Anthropic's Sleeper Agents (read in full 2026-12-19) is the
+empirical proof: models trained to write secure code in 2023 but insert
+exploitable code when the prompt says 2024 keep the backdoor through
+supervised fine-tuning, RL fine-tuning, *and* adversarial training;
+robustness to those safety techniques *increases* with model scale; and
+adversarial training tends to make backdoored models more accurate at
+hiding the backdoor rather than removing it
+(<https://arxiv.org/abs/2401.05566>; 2.13). There's now a theoretical
+result behind it: Wolf et al., "Fundamental Limitations of Alignment in
+Large Language Models" (<https://arxiv.org/abs/2304.11082>), proves
+that any behavior a model can exhibit with finite probability can be
+prompted into existence with probability growing with prompt length, so
+any alignment that attenuates rather than eliminates an undesired
+behavior is not safe against adversarial prompting (section 3.2's
+"Model-side defenses read in full"). Greshake et al. reached the same
+place empirically in 2023, calling RLHF-based defense "Whack-A-Mole" and
+concluding "it is currently hard to imagine a foolproof solution for the
+adversarial prompting vulnerability" (<https://arxiv.org/abs/2302.12173>).
+You can't align your way to a guarantee.
 
 **The fundamental problem: you can't predict what the system will do
 without running it.** A deterministic program's behavior on a given input
@@ -4454,18 +4618,23 @@ grouped by how much work picking it up takes. Local copies are in
 `sources/` (mapped in `local-copies.md`); the raw ~800-reference extraction
 from the six surveys is in `bin/survey-references.txt`.
 
-Progress so far (2026-12-18): the enforcement/least-privilege/confused-
+Progress so far (2026-12-19): the enforcement/least-privilege/confused-
 deputy cluster is read in full and reviewed in 3.14 (nineteen papers); the
-benchmarking/testing survey is 3.15; and the 3.12 surveys are read (those
-marked "read in full" in 10.1 below). What's left below is what we still
-haven't read.
+benchmarking/testing survey is 3.15; the 3.12 surveys are read (those
+marked "read in full" in 10.1 below); and on 2026-12-19 the four guardrail-
+side defense papers (Task Shield, MELON, Instruction Hierarchy, Sleeper
+Agents) were read in full and summarized in 3.2's "Model-side defenses read
+in full", MCP-ITP was read for 2.9, Sleeper Cell was read in full for
+2.13, Greshake et al. was read in full for 3.2/8, and OpenSandbox's egress
+and Credential Vault docs were read for 1.4. What's left below is what we
+still haven't read.
 
 **How to resume.** Local copies and full texts are in `sources/` (mapped in
 `local-copies.md`), so a resuming pass can grep the saved text instead of
-re-fetching. Highest-value next targets, in rough order: (1) the 10.1 defense
-papers (Task Shield, MELON, Instruction Hierarchy, Sleeper Agents) to deepen
-section 8's guardrails argument; (2) the 10.3 group the 3.14 papers cite
-(Conseca, AirGapAgent, MCP-ITP); (3) the remaining 3.13 leads in 10.2. When
+re-fetching. Highest-value next targets, in rough order: (1) Wolf et al.'s
+alignment-limitations result (2304.11082, full text already saved) for a
+careful read feeding section 8; (2) the 10.3 group the 3.14 papers cite
+(Conseca, AirGapAgent); (3) the remaining 3.13 leads in 10.2. When
 you finish one, update the matching 3.x entry, strike it from this backlog,
 and note in place any conflict it raises with an existing claim (the conflict
 notes in 3.2 and 3.12 show the pattern: state the tension, then why the
@@ -4525,15 +4694,15 @@ full" below were read completely on 2026-12-18):
 
 Defense papers (abstracts saved; CaMeL read in full, Design Patterns
 skimmed, IsolateGPT read in full 2026-12-18; the benchmark entries AgentDojo
-and InjecAgent were read in full 2026-12-18 for 3.15):
+and InjecAgent were read in full 2026-12-18 for 3.15; Task Shield,
+MELON, the Instruction Hierarchy, and Sleeper Agents were read in full
+2026-12-19, see 3.2):
 
-- Task Shield (2412.16682), MELON (2502.05174), The Instruction Hierarchy
-  (2404.13208), Sleeper Agents (2401.05566), AI Alignment survey
-  (2310.19852), IsolateGPT (2403.04960), AgentDojo (2406.13352),
-  InjecAgent (2403.02691), cross-session injection (2606.04425),
-  honeytokens under shared memory (2608.11436), Beyond Instruction
-  Override (2611.07640), scaling adaptive PI attacks (2611.11861), When
-  the Agent's Model Is the Attacker (2612.23265).
+- Still unread past the abstract: AI Alignment survey (2310.19852),
+  cross-session injection (2606.04425), honeytokens under shared memory
+  (2608.11436), Beyond Instruction Override (2611.07640), scaling adaptive
+  PI attacks (2611.11861), When the Agent's Model Is the Attacker
+  (2612.23265).
 
 **10.2 Saved leads (3.13).** The enforcement, least-privilege, and
 confused-deputy cluster is done: AgentSpec, the MCP proxy-enforcement paper,
@@ -4541,14 +4710,14 @@ SnapClaw, OverReach, DelegateGuard, Capability Gates, AuthBench, SudoBench,
 the permission-control evaluation, and Progent were all read in full on
 2026-12-18 (3.14). The benchmark subset was also read that day for the
 testing survey (3.15): ASB, CyberSecEval 2, ToolEmu, MCP Security Bench,
-AgentDojo, InjecAgent, MCPTox, ToolHijacker, and ASEval. Remaining 3.13
-leads, abstracts saved but not read past the abstract: MELON (2502.05174),
-the Instruction Hierarchy (2404.13208), prompt injection as role confusion
-(2603.12277), Greshake et al. (2302.12173), Prompt Infection (2410.07283),
-"Where Does MCP Security End?" (2611.02611), RedAgent (2407.16667), Visual
-Confused Deputy (2603.14707), and the Verifiable Action Card (2609.18411).
-The IEEE Access survey (2510.23883) was read 2026-12-18 and is now 3.12
-item 10.
+AgentDojo, InjecAgent, MCPTox, ToolHijacker, and ASEval. MELON (2502.05174),
+the Instruction Hierarchy (2404.13208), and Greshake et al. (2302.12173)
+were read in full 2026-12-19 (3.2). Remaining 3.13 leads, abstracts saved
+but not read past the abstract: prompt injection as role confusion
+(2603.12277), Prompt Infection (2410.07283), "Where Does MCP Security
+End?" (2611.02611), RedAgent (2407.16667), Visual Confused Deputy
+(2603.14707), and the Verifiable Action Card (2609.18411). The IEEE Access
+survey (2510.23883) was read 2026-12-18 and is now 3.12 item 10.
 
 **10.3 Should review: relevant but not read.** Two groups. The first
 surfaced in keyword searches, not saved or triaged, so treat relevance as
@@ -4596,11 +4765,28 @@ concerns):
   respectively; Progent's named comparisons. Not located on arXiv by title,
   so find them via Progent's reference list (3.14).
 
-MCP and tool poisoning (connects to 2.9). MCPTox, ToolHijacker, and ASEval
-were read 2026-12-18 for the testing survey (3.15); MCP-ITP is still queued:
+MCP and tool poisoning (connects to 2.9). MCPTox, ToolHijacker, ASEval,
+and MCP-ITP (2601.07395, read 2026-12-19; see 2.9 lesson 5) are done.
 
-- **MCP-ITP** (2601.07395): automated framework for implicit tool poisoning
-  at the MCP registration phase.
+New leads from the 2026-12-19 reads (abstracts saved; relevance
+unconfirmed except where noted):
+
+- **Wolf et al., "Fundamental Limitations of Alignment in Large Language
+  Models"** (2304.11082, cited by Greshake et al.'s mitigation section):
+  the theoretical impossibility result behind section 8's alignment
+  argument. Full text already saved (`sources/fulltext-2304.11082.txt`);
+  abstract and main theorems skimmed 2026-12-19, worth a careful read.
+- **Souly et al., "Poisoning Attacks on LLMs Require a Near-constant
+  Number of Poison Samples"** (2510.07192, cited by Sleeper Cell): the
+  sample-cost result behind 2.13's "few poisoned samples" point.
+- **Belrose et al., "Eliciting Latent Predictions from Transformers with
+  the Tuned Lens"** (<https://arxiv.org/abs/2303.08112>, cited by
+  Greshake as a promising interpretability-based defense): detection from
+  inside the model; only relevant as evidence for section 8's "detection
+  isn't containment".
+- **GoEX** (Patil et al., <https://arxiv.org/abs/2404.06921>, cited by
+  MELON as a runtime that reverts agent actions): an OS-style runtime for
+  LLM apps; relevant to compart's runtime-boundary question.
 
 Coding-agent sandboxing and skills (from 2612.11858):
 
@@ -4664,10 +4850,12 @@ work:
   unpatched bugs are fixed in bulkhead's builds (2.12).
 - **Microsoft's Lazarus paper and advisory**: only CSO Online's
   report was read (2.13).
-- **"Sleeper Cell"** (<https://arxiv.org/abs/2603.03371>): only the
-  abstract was read (2.13).
-- **OpenSandbox's egress and Credential Vault docs**: listed in its
-  README, not read (1.4).
+- Done 2026-12-19: **"Sleeper Cell"** (2603.03371) read in full (2.13),
+  and **OpenSandbox's egress and Credential Vault docs** read (1.4;
+  local copies `sources/opensandbox-egress-architecture.md`,
+  `opensandbox-policy-traffic-vault-flow.md`,
+  `opensandbox-credential-vault-skill.md`,
+  `opensandbox-network-egress-skill.md`).
 
 ## 11. How this survey was made, and how to extend it
 

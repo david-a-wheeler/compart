@@ -15,7 +15,7 @@ maintained by people who know that job, and nono's packs already say
 what each harness needs. Our own code only decides what goes where.
 We rejected writing our own launcher or sandbox: it would be more code
 to review, and we'd have to keep up with each harness ourselves.
-`other-sandboxes.md` compares other sandboxes.
+`research/sandbox-survey.md` compares other sandboxes.
 
 ## A workspace is a compartment: the directory you start in
 

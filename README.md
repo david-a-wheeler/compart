@@ -179,7 +179,8 @@ changes:
   including its threat model and trust boundaries.
 - [git-check-rationale.md](git-check-rationale.md): why the git check asks about some changes
   and not others.
-- [other-sandboxes.md](other-sandboxes.md): other AI agent sandboxes, compared.
+- [research/sandbox-survey.md](research/sandbox-survey.md): a survey of other AI agent
+  sandboxes and related research, with sources.
 - [history/](history/): the design notes these came from, as written.
 - [SECURITY.md](SECURITY.md): how to report a vulnerability, privately.
 - [AGENTS.md](AGENTS.md): notes for AI coding agents working on Compart.

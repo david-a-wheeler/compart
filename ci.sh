@@ -954,7 +954,14 @@ echo 'sh -c "exit 0"' > "$fh/.config/compart/log-review"
 # A review you start shows its report when it's done, and says how to
 # see it again.
 out="$(review "$cbin/compart" logs review)" || failed "logs review: $out"
-printf '%s\n' "$out" | grep -q '^PROMPT:' || failed "logs review: showed its report: $out"
+if ! printf '%s\n' "$out" | grep -q '^PROMPT:'; then
+  failed "logs review: showed its report: $out"
+  # The reviewer's own messages say why it failed; show them, since
+  # GitHub's CI keeps nothing for us to examine afterward.
+  for f in "$rd/logs/reviews/"*/compart.log; do
+    [ ! -f "$f" ] || { echo "== $f:"; cat "$f"; } >&2
+  done
+fi
 printf '%s\n' "$out" | grep -qx 'Run `compart logs report` to see this report again, without performing another review.' ||
   failed "logs review: said how to see it again: $out"
 rr="$(ls "$rd/logs/reviews/"*.md | tail -n 1)"
@@ -1824,10 +1831,11 @@ step "compart stands on its own"
 # compart is for anyone, so nothing here may depend on (or mention) the
 # project it came from, or one site's setup; that goes in a site's
 # files (see harnesses/README.md). history/ is exempt: it's the design
-# notes from when compart was part of that project, as written.
+# notes from when compart was part of that project, as written. So is
+# research/: its survey compares that project and compart with others.
 # .tmp/ holds this script's test files, whose paths may name the
 # site. The pattern is split, so it doesn't match itself.
-if grep -r -n -I --exclude-dir=.git --exclude-dir=.tmp --exclude-dir=history -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-gui|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
+if grep -r -n -I --exclude-dir=.git --exclude-dir=.tmp --exclude-dir=history --exclude-dir=research -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-gui|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
   cat "$tmp/outside" >&2
   failed "these lines are about one site, not compart"
 fi

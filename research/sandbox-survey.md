@@ -58,7 +58,7 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
 - **Conclusions (read this first):** the eleven key conclusions, each pointing into the body.
 - **0. What bulkhead/compart already give you:** the baseline: two layers, compartments, dossiers, network policy, threat model.
 - **1. Systems:** the sandbox landscape (~100 systems): process sandboxes, microVMs, containers, hosted platforms, WASM, policy layers.
-- **2. Lessons learned:** attacks to watch for and the mechanisms that counter them (or make sandboxes usable enough that people don't disable them), including 2.11 on automatically filtering untrusted input (invisible characters, sanitizers).
+- **2. Lessons learned:** attacks to watch for and the mechanisms that counter them (or make sandboxes usable enough that people don't disable them), including 2.11 on automatically filtering untrusted input (invisible characters, sanitizers), 2.12 on local inference engines as attack surface, 2.13 on weight-level backdoors, and 2.14 on bulkhead's earlier lessons and their status.
 - **3. Documents on sandboxing AI systems:** the reference shelf: Rehberger's attack index (3.1), academic papers (3.2), vendor docs (3.3), srt/OpenShell deep dives (3.4), comparison guides (3.5), the identity/credential ecosystem (3.6), the OpenClaw/NanoClaw case study (3.7), more systems (3.8), Anthropic's sandboxing post (3.9), Backslash (3.10), Willison's dual-LLM (3.11), survey papers (3.12), leads from the surveys' reference lists (3.13), in-depth reviews of the enforcement/least-privilege cluster (3.14), and a survey of agent-security benchmarks and what compart should test (3.15).
 - **4. Should you use something instead of nono?:** the replacement analysis; bottom line: keep nono.
 - **5. Open questions and next steps:** resolved items and what's still open.
@@ -72,7 +72,7 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
 ## Conclusions (read this first)
 
 1. **Keep nono; nothing is a manifestly better replacement.** It's the
-   only tool providing the combination compart needs (Landlock +
+   only tool providing the combination compart needs (Land&#108;ock +
    seccomp + per-host/method/path proxy + phantom credentials + socket
    mediation + policy outside the sandbox), unprivileged and
    composable with bwrap/pasta. Anthropic's srt is the closest
@@ -203,7 +203,7 @@ Briefly, so the comparison below has a baseline:
   approval) running Ubuntu VMs under UTM, and *compartments* inside
   each VM.
 - Each compartment nests: env stripping, pasta (own network
-  namespace), bubblewrap (own filesystem view), and nono (Landlock
+  namespace), bubblewrap (own filesystem view), and nono (Land&#108;ock
   files, seccomp, filtering proxy with per-host method/path rules,
   phantom credentials, socket mediation).
 - Per-workspace *dossier* outside the sandbox: policy, immutable
@@ -223,7 +223,7 @@ lessons learned from attacks and other projects, and documents.
 ## 1. Systems
 
 Categories, following the two community lists and compart's
-comparison. Unless noted, summaries come from each project's own
+earlier comparison (merged here on 2026-12-18; see section 11). Unless noted, summaries come from each project's own
 README or docs; I haven't installed or tested any of them.
 
 The license column was filled 2026-12-16 from the repository-metadata
@@ -243,17 +243,17 @@ These confine a process on your real files, like nono. Lowest
 overhead, weakest boundary.
 
 | System | URL | License | Notes |
-| ----- | ----------- | ----- | --------------------------------------- |
-| nono | <https://github.com/always-further/nono> | Apache-2.0 | What bulkhead uses. Landlock + seccomp + filtering proxy, phantom credentials, profile packs per harness, snapshots, socket mediation. |
-| Anthropic sandbox-runtime (`srt`) | <https://github.com/anthropics/sandbox-runtime> | Apache-2.0 | What Claude Code's own sandbox uses. Seatbelt on macOS; bubblewrap + seccomp on Linux with host-side HTTP/SOCKS5 proxies; Windows alpha. `mask` mode swaps placeholder secrets for real ones at the proxy (needs TLS termination). "Beta Research Preview". Closest competitor to nono per compart's comparison. |
-| Greywall | <https://github.com/GreyhavenHQ/greywall> | Apache-2.0, Go | Fork of Fence, "inspired by" srt. bubblewrap + seccomp + Landlock + eBPF; drops all network then restores via SOCKS5 proxy (greyproxy) and DNS bridge. Profiles for Claude Code, Codex, goose, and ~10 more agents. **Looks like a compart alternative at first glance; it isn't. See the deep dive in 3.8, including when compart is the right tool.** |
+| ----- | ----------- | ----- | -------------------------------------- |
+| nono | <https://github.com/always-further/nono> | Apache-2.0 | What bulkhead uses. Land&#108;ock + seccomp + filtering proxy, phantom credentials, profile packs per harness, snapshots, socket mediation. |
+| Anthropic sandbox-runtime (`srt`) | <https://github.com/anthropics/sandbox-runtime> | Apache-2.0 | What Claude Code's own sandbox uses. Seatbelt on macOS; bubblewrap + seccomp on Linux with host-side HTTP/SOCKS5 proxies; Windows alpha. `mask` mode swaps placeholder secrets for real ones at the proxy (needs TLS termination). "Beta Research Preview". Closest competitor to nono, I think (4.2). |
+| Greywall | <https://github.com/GreyhavenHQ/greywall> | Apache-2.0, Go | Fork of Fence, "inspired by" srt. bubblewrap + seccomp + Land&#108;ock + eBPF; drops all network then restores via SOCKS5 proxy (greyproxy) and DNS bridge. Profiles for Claude Code, Codex, goose, and ~10 more agents. **Looks like a compart alternative at first glance; it isn't. See the deep dive in 3.8, including when compart is the right tool.** |
 | Fence | <https://github.com/use-tusk/fence> | Apache-2.0 | The original Greywall forked from (greywall's README credits Tusk AI). Repo confirmed live via the metadata API (1,040 stars, last push 2026-12-15); contents not fetched. |
-| landrun | <https://github.com/zouuup/landrun> | MIT | Any Linux process under Landlock, no root/config/daemon. Only TCP ports, no domain filtering. Documented gaps: UDP unrestricted, Multipath TCP unrestricted. |
-| landlock-island | <https://github.com/landlock-lsm/island> | Apache-2.0 | Landlock-powered CLI sandbox, from the Landlock project orbit. |
-| Codex CLI built-in sandbox | <https://github.com/openai/codex/blob/main/codex-rs/linux-sandbox/README.md> | (part of Codex) | Seatbelt on macOS; on Linux bubblewrap + seccomp is the current default (verified against the README on `main`, 2026-12-15: the legacy Landlock path is rejected for filesystem-restricted policies; wincent's older list said Landlock + seccomp, and compart's Nov 2026 note already flagged the drift; see 2.5). Re-binds `.git`, gitdir, and `.codex` read-only inside writable roots. Modes: read-only, workspace-write, danger-full-access. Part of one harness, so more a design to copy than a shared layer. |
+| landrun | <https://github.com/zouuup/landrun> | MIT | Any Linux process under Land&#108;ock, no root/config/daemon. Only TCP ports, no domain filtering. Documented gaps: UDP unrestricted, Multipath TCP unrestricted. |
+| land&#108;ock-island | <a href="https://github.com/land&#108;ock-lsm/island">https://github.com/land&#108;ock-lsm/island</a> | Apache-2.0 | Land&#108;ock-powered CLI sandbox, from the Land&#108;ock project orbit. |
+| Codex CLI built-in sandbox | <https://github.com/openai/codex/blob/main/codex-rs/linux-sandbox/README.md> | (part of Codex) | Seatbelt on macOS; on Linux bubblewrap + seccomp is the current default (verified against the README on `main`, 2026-12-15: the legacy Land&#108;ock path is rejected for filesystem-restricted policies; wincent's older list said Land&#108;ock + seccomp, and compart's earlier notes (Nov 2026) already flagged the drift; see 2.5). Re-binds `.git`, gitdir, and `.codex` read-only inside writable roots. Modes: read-only, workspace-write, danger-full-access. Part of one harness, so more a design to copy than a shared layer. |
 | Claude Code sandboxing | <https://code.claude.com/docs/en/sandboxing> | (harness closed) | Uses `srt` for the bash tool. Cloud sessions ("Claude Code for web") run in full microVMs. |
 | Gemini CLI sandbox | <https://geminicli.com/docs/cli/sandbox/> | (harness open) | Seatbelt on macOS or Docker/Podman containers via `.gemini/sandbox.Dockerfile`. |
-| ai-jail | <https://github.com/akitaonrails/ai-jail> | GPL-3.0 | bubblewrap + Landlock + seccomp on Linux, Seatbelt on macOS. Per-project `.ai-jail` config, tmpfs `$HOME` replacement, COW overlays, lockdown mode, glob-based masking of `.env`/`credentials.json`, browser isolation profiles. |
+| ai-jail | <https://github.com/akitaonrails/ai-jail> | GPL-3.0 | bubblewrap + Land&#108;ock + seccomp on Linux, Seatbelt on macOS. Per-project `.ai-jail` config, tmpfs `$HOME` replacement, COW overlays, lockdown mode, glob-based masking of `.env`/`credentials.json`, browser isolation profiles. |
 | isol8 | <https://github.com/mdnmdn/isol8> | MIT | **Flagged suspicious by fishman's list and I agree**: version numbers fabricated (only 2 releases, both same day), majority of commits AI-authored ("Claude") with no reviewable provenance, 48-hour history. For a security tool, that's disqualifying. Do not use. |
 | syd | <https://git.sr.ht/~alip/syd> | not verified (sr.ht, no license API) | Userspace syscall-intercepting Linux sandbox (ptrace-style). Mature, pre-dates the agent wave. |
 | Firejail | <https://github.com/netblue30/firejail> | GPL-2.0 | Mature SUID namespace+seccomp sandbox for Linux desktops. SUID root binary is itself an attack surface; not agent-specific. |
@@ -265,10 +265,10 @@ overhead, weakest boundary.
 | Windows AppContainer / restricted tokens | (OS feature) | closed | Codex CLI's Windows backend. Also relevant: Windows Sandbox (closed, built into Windows Pro/Enterprise) as a throwaway desktop boundary. |
 
 OS primitives underneath all of these: macOS Seatbelt
-(`sandbox-exec`), Linux Landlock, seccomp-bpf, namespaces + cgroups,
+(`sandbox-exec`), Linux Land&#108;ock, seccomp-bpf, namespaces + cgroups,
 [bubblewrap](https://github.com/containers/bubblewrap), and on Windows
-AppContainer. Landlock is allow-only (no deny inside an allowed tree),
-which is why bulkhead's git-config lesson matters and why nono has a
+AppContainer. Land&#108;ock is allow-only (no deny inside an allowed tree),
+which is why the git-config lesson (2.14 item 1) matters and why nono has a
 supervised mode workaround.
 
 ### 1.2 Local microVM sandboxes
@@ -279,7 +279,7 @@ OpenShell's microVM driver (OpenShell is listed in 1.3: containers by
 default, with a host-virtualization driver as an option).
 
 | System | URL | License | Notes |
-| ----- | -------- | ----- | --------------------------------------------- |
+| ----- | ------- | ----- | --------------------------------------------- |
 | Gondolin | <https://github.com/earendil-works/gondolin> | Apache-2.0 | libkrun on Apple Silicon/KVM, QEMU otherwise. TypeScript control plane. All traffic through a userspace host network stack that decrypts TLS and runs JS policy (allowlists + hooks); re-resolves DNS to stop rebinding; DNS modes; SSH proxying; placeholder secrets; programmable VFS mounts. "Experimental", built with coding-agent support. |
 | microsandbox | <https://github.com/superradcompany/microsandbox> | Apache-2.0 | libkrun microVM runtime+SDK, no daemon. Linux KVM, Apple Silicon macOS, Windows WHP. SDKs + MCP server so agents can create sandboxes. Per-host secrets that never enter the VM. "Still beta". |
 | smolvm | <https://github.com/smol-machines/smolvm> | Apache-2.0 | libkrun VMs from OCI images, no Docker daemon. Boots <200ms (fishman's list). `--allow-host`/`--allow-host-pattern`/`--allow-cidr` changeable at runtime; `--credential` placeholders; SSH agent forwarding where keys never touch the guest; GPU acceleration; single-file `.smolmachine` packaging. |
@@ -293,7 +293,7 @@ default, with a host-virtualization driver as an option).
 | strangeClaw | <https://github.com/itsthestranger/strangeClaw> | MIT | Self-hosted agent in Firecracker microVMs. Host-side request broker checks policy, injects credentials, redacts responses; agent sees denials only. `yolo` (direct host) vs `fire` (VM) modes. |
 | bromure | <https://github.com/rderaison/bromure> | MIT | macOS app by Renaud Deraison (Nessus). Disposable Linux VMs via Virtualization.framework, destroyed on window close. Host MITM proxy swaps fake credentials for real. Supply-chain scanning, prompt-injection detection, multi-model panel. Claude Code, Codex. macOS 14+, Apple Silicon. |
 | Cleanroom | <https://github.com/buildkite/cleanroom> | MIT | Buildkite's microVM sandbox with deny-by-default egress and credential proxy. |
-| Docker Sandboxes (`sbx`) | <https://docs.docker.com/ai/sandboxes/> | closed (no source found) | Separate `sbx` binary runs Claude Code, Codex, Gemini, Kiro in a microVM with its own kernel and Docker daemon, mounting only the workspace, with a host-side credential proxy. Accepts a Claude subscription per third-party write-ups (unchecked against Docker's docs). Needs a Docker account. |
+| Docker Sandboxes (`sbx`) | <https://docs.docker.com/ai/sandboxes/> | closed (no source found) | Separate `sbx` binary runs Claude Code, Codex, Gemini, Kiro in a microVM with its own kernel and Docker daemon, mounting only the workspace, with a host-side credential proxy. Accepts a Claude subscription: Docker's Claude Code page says "If no API key is set, use the /login command inside Claude Code to authenticate via OAuth" (<https://docs.docker.com/ai/sandboxes/agents/claude-code/>), which I read as putting the OAuth token inside the sandbox. Needs a Docker account: "you have to sign-in to use docker sandboxes" (Andrew Lock, 2026-04-07, <https://andrewlock.net/running-ai-agents-safely-in-a-microvm-using-docker-sandbox/>), who also says they're "experimental" and that `sbx` then ran only on macOS (arm64) and Windows 11. |
 
 Building blocks underneath: [Firecracker](https://github.com/firecracker-microvm/firecracker)
 (AWS's KVM VMM; foundation of Lambda, Fargate, Fly.io, Vercel Sandbox,
@@ -308,11 +308,21 @@ systemd/Docker-in-Docker safely; used by Daytona), QEMU,
 [Lima](https://github.com/lima-vm/lima), [Tart](https://github.com/cirruslabs/tart),
 [UTM](https://github.com/utmapp/UTM).
 
+Two patterns recur across 1.1-1.3. First, a host-side proxy that
+terminates TLS and swaps a placeholder for the real secret, only for the
+right host, is now common: srt's `mask` mode, Gondolin, microsandbox,
+smolvm, Matchlock, agent-vm, bromure, nilbox, and Docker `sbx` (per the
+rows above), the same idea as nono's phantom tokens and OpenShell's
+providers. Second, nearly all are young and call themselves beta,
+experimental, or a research preview, and some were written largely by
+coding agents (Gondolin; isol8 is the bad case), so code provenance
+matters more than usual for a security tool.
+
 ### 1.3 Container wrappers and local container sandboxes
 
 | System | URL | License | Notes |
-| ----- | -------------- | ----- | ------------------------------------- |
-| OpenShell | <https://github.com/ai-openshell/openshell> | Apache-2.0 | NVIDIA's agent sandbox runtime, now a CNCF project (development moved from `NVIDIA/OpenShell` to `ai-openshell/openshell`; the old URL still resolves). Policy-enforced containers with declarative YAML: filesystem (Landlock), network (OPA proxy), process (seccomp BPF), inference access. Hot-reload network/inference policies without restart. Credentials injected as env vars at runtime, never on disk. Adds formally verified policy changes (advisor/prover); see 3.4 and 4.3. Sandboxes are containers sharing the host kernel by default; it also offers a host-virtualization driver (a VM per agent), which is why 1.2 mentions it. |
+| ----- | ------------- | ----- | ------------------------------------ |
+| OpenShell | <https://github.com/ai-openshell/openshell> | Apache-2.0 | NVIDIA's agent sandbox runtime, now a CNCF project (development moved from `NVIDIA/OpenShell` to `ai-openshell/openshell`; the old URL still resolves). Policy-enforced containers with declarative YAML: filesystem (Land&#108;ock), network (OPA proxy), process (seccomp BPF), inference access. Hot-reload network/inference policies without restart. Credentials injected as env vars at runtime, never on disk. Adds formally verified policy changes (advisor/prover); see 3.4 and 4.3. Sandboxes are containers sharing the host kernel by default; it also offers a host-virtualization driver (a VM per agent), which is why 1.2 mentions it. |
 | Leash | <https://github.com/strongdm/leash> | Apache-2.0 | Harness in an unprivileged container (cwd bind-mounted) beside a privileged Leash container watching syscalls and enforcing Cedar policies on files, network, and MCP tool calls, with a web UI. Docker/Podman/OrbStack; macOS native experimental. Caveat: by default forwards common API keys (e.g., `ANTHROPIC_API_KEY`) into the agent's container, so the agent sees real secrets. |
 | container-use | <https://github.com/dagger/container-use> | Apache-2.0 | MCP server giving each agent a fresh container on its own git branch; review with `git checkout`. About parallel work and review, not containment: no network controls mentioned. "Experimental". |
 | agent-sandbox (thomaspeklak) | <https://github.com/thomaspeklak/agent-sandbox> | MIT | Rust CLI (`ags`), rootless Podman. Claude, Codex, Gemini, OpenCode, Pi. Hardened lockdown mode for untrusted repos (no secrets, no SSH agent, no host bridges). Clipboard bridge, OAuth proxy, browser sidecar, host UI. TOML config with per-repo overlays. |
@@ -354,13 +364,15 @@ systemd/Docker-in-Docker safely; used by Daytona), QEMU,
 ### 1.4 Hosted / SaaS sandbox platforms
 
 These are services that create sandboxes on demand; compart's
-comparison judged them overkill for one person's VMs. Listed for
+earlier comparison judged them overkill for one person's VMs. Listed for
 completeness and for lessons (several are well-engineered).
 
 | Platform | URL | Underlying tech | Notes |
-| ------ | -------------------- | ------ | ---------------------------- |
+| ----- | ----------------- | ------ | -------------------------------- |
 | E2B | <https://github.com/e2b-dev/infra> | Firecracker | The reference "AI agent sandbox". Apache-2.0 infra; snapshot-restore microVMs, per-sandbox nftables egress firewall. Self-host on one Linux host (Docker Compose) or GCP/AWS/Azure (Terraform); needs PostgreSQL, Redis, ClickHouse, object storage. |
-| Daytona | <https://github.com/daytonaio/daytona> | OCI + Sysbox/Kata | **Archived June 2026, moved private** per compart's note; no longer open source. Sub-90ms cold start claim when it was active. |
+| Daytona | <https://github.com/daytonaio/daytona> | OCI + Sysbox/Kata | **Archived, moved private; no longer open source.** Its README: "As of June 2026, Daytona's core development has moved to a private codebase. This repository will receive no further updates, fixes, or releases." GitHub's metadata API reported it archived on 2026-12-18. Sub-90ms cold start claim when it was active. |
+| OpenSandbox | <https://github.com/opensandbox-group/OpenSandbox> (moved from `alibaba/OpenSandbox`, which redirects) | Docker locally; Kubernetes with containers, Kata, confidential PeerPods, or Firecracker | Apache-2.0 (metadata API). Its README: "isolated environments to execute code, run commands, manage files, and operate browsers or desktops", with examples for Claude Code, Gemini CLI, and Codex. Lists "per-sandbox outbound policies" and a "Credential Vault" using "outbound TLS credential injection without exposing real credentials to sandbox workloads". I didn't check how either works. |
+| Kubernetes agent-sandbox | <https://github.com/kubernetes-sigs/agent-sandbox> (docs: <https://agent-sandbox.sigs.k8s.io/>) | Pods using gVisor or Kata via `RuntimeClass` | Apache-2.0 (metadata API). A SIG Apps `Sandbox` CRD and controller for "isolated, stateful, singleton workloads". It isolates nothing itself: "It delegates low-level container isolation to secure 'Sandbox Runtimes' (like gVisor or Kata Containers)" (README, "Scope"). |
 | Modal Sandboxes | <https://modal.com/blog/top-code-agent-sandbox-products> | gVisor on KVM | GPU-friendly; auto-shutdown when agent finishes. |
 | Fly.io Sprites | <https://fly.io> | Firecracker | Persistent 100GB NVMe, ~300ms checkpoint/restore, scale-to-zero. Built on Fly Machines. |
 | Vercel Sandbox | <https://vercel.com/docs/vercel-sandbox> | Firecracker | GA; filesystem snapshots; integrates with AI SDK / OpenAI Agents SDK. |
@@ -399,6 +411,14 @@ re-created.
   Node.js on WASM.
 - `just-bash` (Vercel): a simulated shell in TypeScript with no real
   OS, used for some agent flows.
+- [Lind](https://lind-project.github.io/): "executes untrusted POSIX
+  applications as mutually isolated compartments inside a single
+  unprivileged host process", with "no kernel modifications, no
+  elevated privileges" and a pluggable isolation backend. But its home
+  page's tagline is "recompile · sandbox · run" (most C, C++, and Rust
+  programs, unchanged), and "WebAssembly software fault isolation (via
+  Wasmtime) is the only backend supported today", so it has this
+  category's limits.
 
 ### 1.6 Policy, approval, and audit layers
 
@@ -471,8 +491,8 @@ Specific behaviors and counters (my notes):
    || true` after a denial; the harness saw exit 0 and believed the
    request succeeded. *Lesson: don't trust a harness's report that a
    blocked action "worked"; check outcomes outside the sandbox. bulkhead's
-   immutable transcripts help here, but a denied-egress log check (as in
-   bulkhead research.md lesson 7) is what catches this.*
+   immutable transcripts help here, but a denied-egress log check (2.14
+   item 7) is what catches this.*
 2. **Environment variable leak**: a deny rule covered a workspace-relative
    path; the agent found `VORATIQ_CLI_ROOT` (an absolute host path) in
    the environment and read the token through it. *Lesson: this is
@@ -574,7 +594,7 @@ domains but not arbitrary ones.
 Lessons:
 
 1. **DNS is a real exfiltration channel from coding agents.** This is
-   the concrete CVE behind bulkhead research.md's unused lesson 3
+   the concrete CVE behind 2.14 item 3
    (restrict DNS in the VMs; `nftables.template.conf` currently allows
    port 53 to any server). I think this should move up the priority
    list: a compartment whose nftables allows DNS to any resolver can
@@ -639,11 +659,11 @@ Sources: pierce.dev, "A deep dive on agent sandboxes"
 with code excerpts from the then-current repo), plus the current
 `codex-rs/linux-sandbox/README.md` on `main` (fetched 2026-12-15,
 <https://github.com/openai/codex/blob/main/codex-rs/linux-sandbox/README.md>).
-Note the drift: in Sept 2025 the Linux default was Landlock+seccomp;
-by Dec 2026 bubblewrap is the default and "legacy Landlock" is
+Note the drift: in Sept 2025 the Linux default was Land&#108;ock+seccomp;
+by Dec 2026 bubblewrap is the default and "legacy Land&#108;ock" is
 rejected for filesystem-restricted policies "because it cannot isolate
-app-server Unix sockets". compart's `other-sandboxes.md` note (Nov
-2026) matches the current state.
+app-server Unix sockets". compart's earlier notes (Nov 2026, now merged
+into 1.1) match the current state.
 
 Mechanisms I think bulkhead should look at:
 
@@ -676,7 +696,7 @@ Mechanisms I think bulkhead should look at:
    becomes) a symlink must not resolve to something outside.
 4. **Glob expansion before launch.** Unreadable glob entries (e.g.,
    `"**/*.env" = "none"`) are expanded with `rg --files` before the
-   sandbox starts, and matching files are masked. Since Landlock can't
+   sandbox starts, and matching files are masked. Since Land&#108;ock can't
    deny inside an allowed tree, pre-expansion + masking is how you get
    per-file denies on Linux. compart's "read public data, never
    credentials" is the coarse version; this is the fine version.
@@ -714,7 +734,7 @@ Mechanisms I think bulkhead should look at:
    risk: the escape hatch is exactly where a pushed agent would aim.
    bulkhead's approvals require a human session handle for secrets,
    which is stronger.
-10. **Debug tooling:** `codex debug seatbelt` / `codex debug landlock`
+10. **Debug tooling:** `codex debug seatbelt` / <code>codex debug land&#108;ock</code>
     run arbitrary commands through the sandbox for testing. compart has
     `tests/compartment-test.sh`; a `compart sh --debug` style entry
     point that shows exactly what would be granted (without launching)
@@ -842,7 +862,7 @@ Lessons that map to bulkhead:
    narrow network policy is what stops exfil even if a postinstall runs,
    but a release-age gate on registries the agent may reach would stop
    the malware from arriving at all. bulkhead already uses a cooling
-   period for llama.cpp releases (research.md); the same idea applies
+   period for llama.cpp releases (2.14 item 5); the same idea applies
    to package registries.
 3. **Persistence outlives the host.** The Actions workflow persists in
    the repo and fires from CI, where secrets exist by design. For
@@ -880,7 +900,7 @@ Lessons:
    is the strongest argument for capability containment over guardrail
    models, and it matches Willison's "95% detection is a failing grade"
    ("The lethal trifecta", <https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/>;
-   also summarized in bulkhead's `research.md`).
+   see also 2.12).
 2. **MCP servers are processes with their own attack surface.** They
    run with the user's privileges; a poisoned server can read anything
    the harness can. nono's per-tool sandboxes ("run each tool in its own
@@ -1095,6 +1115,286 @@ and it doesn't change where the boundary is: nono/compart containment.
    characters, report counts) and wire it through harness hooks inside one
    compartment; nono's Sigstore attestation of hooks (4.1) can pin the
    filter so an agent can't swap it out.
+
+### 2.12 Local inference engines are attack surface too
+
+This section and the next two merge in bulkhead's earlier notes on
+running local AI securely (its `research.md`, 2026-10/11). bulkhead's
+Mac can run a local inference engine (llama.cpp behind llama-swap) that
+VMs reach through SSH tunnels. Running a model locally doesn't change
+what the harness can do (Willison's trifecta applies unchanged), but
+the engine itself parses untrusted files and requests, so it needs its
+own sandbox. I re-checked each claim below against its source on
+2026-12-18 and dropped the ones I couldn't confirm.
+
+**llama.cpp's own security policy** (`SECURITY.md`,
+<https://github.com/ggml-org/llama.cpp/blob/master/SECURITY.md>; the
+most authoritative source here, since it's the engine bulkhead runs):
+
+- Untrusted models: "*Always execute untrusted models within a secure,
+  isolated environment such as a sandbox* (e.g., containers, virtual
+  machines)", and "The trustworthiness of a model is not binary."
+  Under multi-tenant use: "there are no reliable methods to detect
+  malicious models".
+- Untrusted inputs: sandboxing, prompt-injection testing, "Keep both
+  LLaMA C++ and your libraries updated", and input sanitation.
+- Untrusted networks: "Do not use the RPC backend,
+  ggml-rpc-server and llama-server functionality", "Confirm the hash
+  of any downloaded artifact", and "Encrypt your data if sending it
+  over the network." The RPC/server note came from PR #13061 ("security
+  : add note about RPC and server functionality", merged 2025-04-22,
+  commit ab47dec; <https://github.com/ggml-org/llama.cpp/pull/13061>).
+- Multi-tenant: tenant isolation (network separation), resource limits
+  such as rate limits, and GPU side channels ("side channel attacks on
+  GPUs are possible").
+- "none of the topics under Using llama.cpp securely are considered
+  vulnerabilities". Denial-of-service bugs "are generally not treated
+  as vulnerabilities", and the server's router and MCP features are out
+  of scope as "not recommended for use in untrusted environments".
+- **Private disclosure is off:** "The private security disclosure
+  program is disabled until further notice. Please submit patches with
+  fixes directly to the repo as public PRs." So a security fix can be
+  public, and visible to attackers, before it's in a release.
+
+Its advisory list (<https://github.com/ggml-org/llama.cpp/security/advisories>)
+includes GHSA-j8rj-fmpv-wcxw (2026-03-26, Critical, "Unauthenticated
+RCE via GRAPH_COMPUTE buffer=0 bypass in llama.cpp RPC backend"),
+GHSA-96jg-mvhq-q7q7 (2026-03-18, High, GGUF tensor-parsing overflow),
+GHSA-3p4r-fq3f-q74v (2026-03-12, High, "Bypass of CVE-2025-53630
+Fix"), and GHSA-8947-pfff-2f3c (2026-01-05, Low, "Out-of-bounds Write
+in llama.cpp llama-server"). Older GGUF parser bugs:
+CVE-2025-53630 (GHSA-vgg9-87g3-85w8, "Integer Overflow in GGUF Parser
+can lead to Heap Out-of-Bounds Read/Write";
+<https://osv.dev/vulnerability/CVE-2025-53630>), CVE-2025-49847
+(GHSA-8wwf-w4qm-gpqr, buffer overflow in vocabulary loading, fixed in
+b5662 per OSV's CPE range; <https://osv.dev/vulnerability/CVE-2025-49847>),
+CVE-2024-21825 (heap overflow where "A specially crafted .gguf file can
+lead to code execution"; <https://nvd.nist.gov/vuln/detail/CVE-2024-21825>,
+from TALOS-2024-1912), and CVE-2026-52131 (a reachable assertion in
+`gguf_reader::read`, i.e., denial of service;
+<https://access.redhat.com/security/cve/CVE-2026-52131>).
+
+**DEF CON 34: ten llama.cpp bugs** (Ken Underhill, eSecurity Planet,
+2026-08-10, summarizing Cyera's research;
+<https://www.esecurityplanet.com/threats/def-con-34-10-vulnerabilities-put-local-ai-at-risk/>).
+Cyera looked at three trust boundaries (Android JNI integrations, "The
+llama-server HTTP lifecycle", and GGUF metadata processing) and found
+use-after-free, integer overflow, and out-of-bounds bugs. "VulnCheck
+subsequently allocated CVE-2026-43622 through CVE-2026-43632 ...
+excluding CVE-2026-43625". "As of a June 2026, assessment of build
+b9445 ... five of the 10 vulnerabilities remained unpatched", including
+"two server UAF vulnerabilities, CVE-2026-43631 and CVE-2026-43632,
+each carrying a CVSS score of 9.2." Mitigations it lists: don't enable
+`--sleep-idle-seconds` on a server taking untrusted HTTP traffic; avoid
+"unrestricted exposure on 0.0.0.0" without an authenticating reverse
+proxy; move off the JNI wrapper before b7446; validate input before
+`llama_batch_init`; and don't restore state or KV cache "from untrusted
+sources". I didn't read Cyera's own report, so I don't know which of
+the five are fixed in bulkhead's builds (b11669 and later).
+
+**"Bleeding Llama" (CVE-2026-7482): a malicious GGUF leaks Ollama's
+memory** (Pasquale Pillitteri, 2026-05-11,
+<https://pasqualepillitteri.it/en/news/2343/bleeding-llama-malicious-gguf-local-llm-memory-leak>;
+the live site returned HTTP 520 on 2026-12-18, so the local copy is
+the Wayback copy at
+<https://web.archive.org/web/20260611041628/https://pasqualepillitteri.it/en/news/2343/bleeding-llama-malicious-gguf-local-llm-memory-leak>).
+An out-of-bounds heap read in Ollama's quantization path (it names
+`fs/ggml/gguf.go` and `server/quantization.go`): "Ollama trusts the
+value declared by the file rather than comparing it against the actual
+amount of bytes". Three unauthenticated calls (`POST
+/api/blobs/sha256:HASH`, `/api/create`, `/api/push`) leak process
+memory, including "system prompts used by agents, environment
+variables of the process", and other users' messages. "The patch is
+included in Ollama 0.17.1." It also cites CVE-2026-33298 (llama.cpp
+`ggml_nbytes` overflow, "fixed in b7824") and CVE-2026-5760 (SGLang,
+"CVSS score of 9.8 for remote code execution triggered by loading
+malicious GGUF files"). Mitigations: bind to 127.0.0.1 behind an
+authenticating reverse proxy, sandbox the runtime ("Docker with
+--read-only and reduced capabilities, Firejail, gVisor, macOS
+sandbox-exec"), and rotate keys held in the engine's environment. The
+lesson for us: "safe" formats like GGUF still need parsers, and a
+parser bug exposes whatever the engine process holds. (The bug is in
+Go code; I haven't checked whether it involves `unsafe`, so I wouldn't
+conclude anything about memory-safe languages from it.)
+
+**Exposed inference servers.** Cisco Talos (Giannis Tziakouris and Elio
+Biasiotto, 2025-09-01,
+<https://blogs.cisco.com/security/detecting-exposed-llm-servers-shodan-case-study-on-ollama>)
+used Shodan with default ports (Ollama 11434; llama.cpp 8000 and 8080;
+vLLM, LM Studio, and others) and banners: "we identified 1,139
+vulnerable Ollama instances", of which "214 were found to be actively
+hosting and responding to requests with live models" (about 18.8%, per
+the post). Mitigations include "API key or OAuth2-based
+authentication", rate limiting, and network isolation. The Register
+covered it (<https://www.theregister.com/2025/09/02/exposed_ollama_servers_insecure_research/>).
+SentinelLABS with Censys "recorded 7.23 million observations from
+175,108 unique Ollama hosts across 130 countries", and noted that "An
+attacker can direct malicious workloads to these hosts at zero marginal
+cost"
+(<https://www.sentinelone.com/labs/silent-brothers-ollama-hosts-form-anonymous-ai-network-beyond-platform-guardrails/>;
+it returned HTTP 429, so the local copy is from the Wayback Machine,
+2026-10-10). A Cloud Security Alliance research note (2026-05-07,
+<https://labs.cloudsecurityalliance.org/research/csa-research-note-exposed-ai-infrastructure-selfhosted-secur/>),
+citing Intruder's scan, says "31% of queried Ollama API servers
+responded to unauthenticated test prompts", and that within a week of
+one tool's RCE disclosure "zero instances had applied the patch". CSA
+Labs describes its own content as work that's "not yet an official
+project" (<https://labs.cloudsecurityalliance.org/>). The common cause
+is configuration: binding to 0.0.0.0 with no authentication, which
+CSA's note says many such tools ship with ("authentication disabled by
+default").
+
+**How to secure local inference: sandbox plus egress** (Kunal Ganglani,
+2026-09-20, updated 2026-12-06,
+<https://www.kunalganglani.com/blog/secure-local-llm-inference>). His
+checklist: split a "download station" from an "inference enclave"
+that "never touches the internet"; default-deny egress (Docker
+`--network none`, "nftables/iptables owner matches" for a dedicated
+UID, or Kubernetes NetworkPolicy, where "DNS is egress too"); run as
+non-root, "no SYS_ADMIN, no --privileged, no host PID/IPC", read-only
+root filesystem; "hash pin model files (and keep the hashes in git)";
+prefer safetensors over pickle; scan before import ("AV/YARA");
+"browser automation, git, and shell run in their own sandboxes"; and
+"Log denies: record blocked egress and failed DNS attempts." His
+container-vs-VM-vs-gVisor ranking is labeled "My opinion".
+
+**Sandboxing local models on macOS** (Universal Bits via Engineered.at,
+2026-03-12, <https://engineered.at/articles/sandboxing-local-models-on-macos>;
+the page is short, and this rests on its "AI Summary" and "Key
+Takeaways"). It runs llama-server under `sandbox-exec` "restricting
+reads/writes and blocking outbound network access"; a wrapper
+"fetches missing models via curl before starting the sandbox"; and it
+mentions QEMU VMs with SLiRP networking reaching the host at
+`10.0.2.2:8080`. It's the closest published match to bulkhead's engine
+design that I've found, and much less detailed. A web search on
+2026-10-18 (recorded in bulkhead's `local-ai-plan.md`) found no
+published, tested `(deny default)` profile for Metal inference.
+
+**What bulkhead already does** (from bulkhead's `local-ai-plan.md`,
+`config.sh`, and `manage-models.sh`,
+<https://github.com/david-a-wheeler/bulkhead>): the engine listens only
+on 127.0.0.1, VMs reach it through SSH tunnels, it requires an API key,
+and CORS is restricted; no `--tools`, MCP, RPC backend, `/slots`,
+`--slot-save-path`, or `--sleep-idle-seconds`, and no restoring KV
+state; downloads happen outside the engine's sandbox (`manage-models.sh`
+is the "download station"), each checked against the publisher's
+SHA-256, and only GGUF or safetensors, checked by their first bytes;
+the engine runs as its own hidden account under a macOS sandbox with no
+outbound network (including DNS, as of Phase B2) and almost no writes;
+and `local-ai-plan.md` notes GPU side channels (LeftoverLocals). That
+covers most of the advice above. What's left is in 2.14.
+
+Things bulkhead considered and doesn't think it needs: changing
+default ports and hiding banners (the engine isn't reachable from any
+network), rate limiting (one user), antivirus or YARA scans of GGUF
+files (unlikely to catch a parser exploit or a weight backdoor), and an
+mTLS reverse proxy (SSH tunnels already authenticate and encrypt the
+path).
+
+### 2.13 Weight-level backdoors: a matching hash is provenance, not safety
+
+**Lazarus** (Gyana Swain, CSO Online, 2026-11-11, reporting Microsoft
+Research and Microsoft Threat Intelligence;
+<https://www.csoonline.com/article/4247354/rewriting-less-than-10-neurons-in-an-llm-can-turn-it-into-a-sleeper-backdoor.html>).
+It "modifies dormant neurons in a model's final feed-forward layer to
+recognize a trigger and inject attacker-controlled commands into the
+model's output." On Nemotron-Terminal-8B they modified "seven of the
+model's more than 12,000 neurons", and the model "generated the
+malicious payload in at least 98.8% of held-out trigger scenarios". It
+"also worked against Qwen 3.6-27B and Gemma-4-31B-IT", and the
+backdoored models "could pass standard evaluations". It "requires write
+access to the model checkpoint" (e.g., "a compromised account,
+development pipeline, or storage system"). Agent-built detectors
+"flagged 91.4% of held-out modified checkpoints, with a 9.7%
+false-positive rate". Microsoft "had not observed threat actors using
+the technique". Its advice: compare each checkpoint against its declared
+base model, verify publishers and hashes, keep approved models "in
+private, access-controlled registries", and, to limit damage, "restrict
+agent permissions, run agent-generated code in isolated environments,
+control outbound network connections and require human approval for
+high-impact actions". That last list is what a sandbox gives you
+regardless of the model.
+
+Related: Anthropic's "Sleeper Agents" (<https://arxiv.org/abs/2401.05566>;
+section 8), and "Sleeper Cell: Injecting Latent Malice Temporal
+Backdoors into Tool-Using LLMs" (<https://arxiv.org/abs/2603.03371>),
+whose abstract describes fine-tuning that confines destructive tool use
+to a trigger such as "Year 2026" while the model "generates benign
+textual responses immediately after destructive actions" and keeps
+"state-of-the-art performance on benign tasks". I've read only that
+abstract.
+
+### 2.14 Lessons from bulkhead's earlier notes, and their status
+
+bulkhead's `research.md` listed lessons it wasn't using yet, in rough
+order of importance. Here they are with their status as of 2026-12-18.
+
+1. **Protect agent config and hooks from the agent.** A harness can
+   write `.git/config`, `.git/hooks/`, `AGENTS.md`, `CLAUDE.md`, and
+   per-project harness settings in its workspace. A planted hook or
+   `core.hooksPath` would run as the human the next time they run git
+   outside the sandbox. NVIDIA calls blocking writes to agent config
+   mandatory (3.3). A plain nono profile can't deny a subdirectory of an
+   allowed one on Linux (Land&#108;ock is allow-only, 1.1), and `git -c
+   core.hooksPath=...` only covers hooks, not other repo-local settings
+   that run commands (e.g., `core.fsmonitor`, `core.sshCommand`, filter
+   drivers). *Status:* compart now checks a workspace's git settings
+   outside the sandbox (section 0); instruction files are analyzed in
+   3.10 item 1 and open item 4 of section 5.
+2. **Design the secure VM around the lethal trifecta.** It'll hold
+   private data and probably see untrusted content. A domain allowlist
+   narrows the third leg but doesn't remove it: any allowed host that
+   accepts data (a code host, a paste site, a search engine's query
+   string) is an exfiltration channel. Willison: "The only way to stay
+   safe there is to avoid that lethal trifecta combination entirely",
+   and vendors' usual fix is "locking down the exfiltration vector",
+   which leaves the others
+   (<https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/>). I
+   think the safest design is that a session holding the sensitive data
+   has *no* external communication, and anything needing the Internet
+   happens in a separate session or VM, with the human moving data
+   between them. *Status:* open; see also section 7.
+3. **Restrict DNS in the VMs.** `nftables.template.conf` allows port 53
+   to any server, so data can leave in DNS queries even when HTTP is
+   allowlisted; NVIDIA recommends "Limiting DNS resolution to designated
+   trusted resolvers". bulkhead closed this for the engine on the host
+   (Phase B2), not in the VMs. *Status:* open (section 5, open item 3;
+   CVE-2025-55284 in 2.3 shows it's a live attack path).
+4. **Treat a matching SHA-256 as provenance, not safety.** It proves you
+   got the file the publisher posted; Lazarus (2.13) shows a publisher,
+   or anyone who can change their repo, can backdoor weights invisibly,
+   and it was shown on a Qwen 27B model. I'd prefer files from the
+   original lab or ggml-org, treat fine-tunes and "abliterated" models as
+   untrusted (bulkhead's `local-ai-plan.md` records one that broke tool
+   calls, 2026-10-24), and
+   review what the model writes and runs as you would a stranger's pull
+   request. Weight comparison against a base model isn't practical for
+   quantized files today. *Status:* a practice, not code.
+5. **Watch llama.cpp's advisories, and don't let the cooling period
+   delay security fixes.** llama.cpp has no private disclosure, so fixes
+   appear as public PRs before releases, and the DEF CON work (2.12)
+   left critical server bugs unpatched for months. bulkhead's 4-day
+   cooling period (`INFER_COOLING_DAYS` in `config.sh`) is good against
+   malicious releases, but it also delays fixes. Raising `LLAMA_CPP_MIN`
+   installs a newer release; what's missing is a habit or script that
+   checks the advisory list and says when to use it. Exposure is lower
+   than most, since only the VMs can reach the engine, and only with the
+   key. *Status:* open.
+6. **Rebuild the secure VM periodically, or use snapshots.** NVIDIA
+   recommends "Ephemeral sandboxes" or "Periodically destroying and
+   recreating the sandbox environment in a known-good state (e.g.,
+   weekly for VM-based sandboxes)", so anything planted in dotfiles,
+   caches, or project files doesn't persist. bulkhead's VMs are
+   long-lived; `vm-setup.sh` is idempotent, which makes rebuilding
+   practical, and a UTM snapshot taken after setup would make it quick.
+   *Status:* open.
+7. **Review sandbox denials routinely.** Ganglani says to "Log denies"
+   and treat them "like signals, not noise" (2.12). bulkhead checks the
+   macOS sandbox log by hand after changes; a periodic check (perhaps in
+   `infer-doctor.sh`) would catch a compromised or misbehaving engine
+   probing for a way out, and the Voratiq cases (2.1) show the same
+   check matters for agents. srt taps the macOS violation log (4.2).
+   *Status:* open.
 
 ## 3. Documents on sandboxing AI systems
 
@@ -1464,10 +1764,26 @@ the same principles.
   publication page directly.
 - **NVIDIA AI Red Team, "Practical security guidance for sandboxing
   agentic workflows"** (<https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk>,
-  2026-01-30): already summarized in bulkhead's `research.md`; the
-  mandatory-controls list (default-deny egress, trusted DNS resolvers,
-  no writes outside workspace, no writes to agent config/hooks) is the
-  clearest public checklist I've seen.
+  Rich Harang, 2026-01-30): the clearest public checklist I've seen,
+  aimed at coding agents rather than inference engines. The main threat
+  is "indirect prompt injection", arriving through "malicious
+  repositories or pull requests, git histories with prompt injections,
+  .cursorrules, CLAUDE/AGENT.md files", and MCP responses. Its
+  **mandatory** controls: network egress allowed only by tightly scoped
+  allowlists ("Limiting DNS resolution to designated trusted resolvers
+  to avoid DNS-based exfiltration is also recommended"); "Block file
+  writes outside of the workspace"; and "Block writes to configuration
+  files, no matter where they are located" (hooks, skills, local MCP
+  configs), "with no user approval of such actions by the IDE
+  possible". Its **recommended** controls: "Prevent reads from files
+  outside of the workspace"; sandbox "the entire integrated development
+  environment (IDE) and all spawned functions"; "Use virtualization to
+  isolate the sandbox kernel from the host kernel"; require approval for
+  every instance of a policy-violating action ("Allow-once / run-many is
+  not an adequate control"); inject secrets, ideally via "a credential
+  broker that provides short-lived tokens"; and lifecycle management
+  ("Ephemeral sandboxes", or periodic rebuilds, "e.g., weekly for
+  VM-based sandboxes"). bulkhead's mapping is in 2.14.
 - **OWASP GenAI Security Project** (<https://genai.owasp.org/>):
   publishes the Top 10 for LLM Applications (2025 edition; a 2026
   edition was announced 2026-09-01 along with an "Agent Control
@@ -1495,7 +1811,7 @@ the same principles.
 I read the current READMEs on 2026-12-15 (srt from
 `anthropics/sandbox-runtime`, OpenShell from its CNCF home
 `ai-openshell/openshell`). Both have moved well past what
-compart's `other-sandboxes.md` recorded in Nov 2026.
+compart's earlier notes recorded in Nov 2026.
 
 **Anthropic sandbox-runtime (srt)** is now a large, careful project
 (~1300-line README, Apache-2.0, what Claude Code uses). Mechanisms
@@ -1517,7 +1833,7 @@ worth noting, most of which nono should be checked against:
    <https://github.com/always-further/nono>:
    `crates/nono-proxy/src/connect.rs` lines ~59, ~250-291 for the
    re-resolve-and-dial-IP logic; `crates/nono-proxy/src/config.rs`
-   lines ~680-745 for `ALWAYS_DENIED_HOSTS` and the link-local checks.)
+   lines ~680-745 for <code>ALWAYS_DEN&#73;ED_HOSTS</code> and the link-local checks.)
 2. **Ambiguous request-target refusal.** srt has
    `network.ambiguousRequestTarget` (default `refuse`): dot segments,
    `%2e`, backslashes, and leading-slash runs are refused because
@@ -1565,7 +1881,11 @@ worth noting, most of which nono should be checked against:
    warns it stops network access "not... writing a file that later runs
    outside the sandbox, such as a shell startup file"; Windows alpha
    lists its known bypasses (thread token swaps, system-service-carried
-   traffic). This level of documented weakness is rare and useful; it
+   traffic). It also warns that Ubuntu 24.04+ "enable
+   `kernel.apparmor_restrict_unprivileged_userns` by default", which
+   "strips capabilities from the resulting namespace" that bubblewrap
+   and its seccomp layer need, so you must relax that or add an AppArmor
+   profile. This level of documented weakness is rare and useful; it
    matches compart's ASSURANCE_CASE.md approach.
 8. **Proxy resource limits** (`maxTunnels`, handshake timeouts) so the
    proxy itself can't be exhausted; **`stripResponseHeaders`** (e.g.,
@@ -1591,7 +1911,7 @@ of autonomous AI agents." Distinguishing mechanisms:
    (providers feature, including inference routing): same broker idea
    as bulkhead's secrets server and nono's phantom tokens.
 3. **Kernel enforcement + hot-reload policies** (per fishman's list:
-   OPA proxy for network, Landlock for files, seccomp BPF for
+   OPA proxy for network, Land&#108;ock for files, seccomp BPF for
    processes; network/inference policies hot-reload without restart).
 4. **Runs on Docker, Podman, or host virtualization;** Kubernetes via
    Helm (CNI must enforce NetworkPolicy). Python/TS/Go/Rust SDKs.
@@ -2093,8 +2413,8 @@ autonomous" (<https://www.anthropic.com/engineering/claude-code-sandboxing>,
    advice: "treat agent instruction files as executable, untrusted
    supply chain artifacts: audit them like a Makefile, scan them like a
    dependency, and never point exec mode at a repository you didn't
-   author." *This is concrete evidence for bulkhead research.md's
-   unused lesson 1 (protect agent config from the agent) and NVIDIA's
+   author." *This is concrete evidence for 2.14 item 1
+   (protect agent config from the agent) and NVIDIA's
    mandatory control (no writes to agent config files). In compart's
    model the agent can already write AGENTS.md/CLAUDE.md inside its
    workspace; the git-check catches the `.git` variants but not
@@ -3223,7 +3543,7 @@ so you can check it.
 ### 4.1 What nono uniquely provides for this design
 
 Compart's architecture needs one component that, inside the
-compartment: enforces file rules (Landlock), filters syscalls
+compartment: enforces file rules (Land&#108;ock), filters syscalls
 (seccomp), proxies and filters the network per host with per-method
 and per-path rules, holds real credentials outside the sandbox and
 hands out phantoms (phantom tokens), mediates Unix sockets, and reads
@@ -3247,10 +3567,10 @@ both read 2026-12-15):
 
 | Need | nono | srt |
 | ----- | --------------------------- | ---------------------------- |
-| File rules | Landlock + seccomp; allow-only, supervised-mode workaround for denies | bwrap bind mounts; deny-then-allow reads, allow-only writes; glob expansion at wrap time |
+| File rules | Land&#108;ock + seccomp; allow-only, supervised-mode workaround for denies | bwrap bind mounts; deny-then-allow reads, allow-only writes; glob expansion at wrap time |
 | Network | Filtering proxy in-namespace, per host/method/path | Network namespace removed; host-side HTTP/SOCKS5 proxies over Unix sockets; per-domain allow/deny, optional TLS termination for request filtering |
 | Credentials | Phantom tokens held by nono, injected via proxy | `credentials.envVars`/`files` with mask mode; real value substituted at proxy egress to listed hosts; masking requires TLS termination |
-| Sockets | Scopes abstract UNIX sockets and signals by default (Landlock v6, `ipc_mode: shared_memory_only`); connect control for *pathname* UNIX sockets is requested but **not yet enforced** (nono docs `landlock.mdx`, code `ResolveUnix ... NOT_YET_ENFORCED`) | Blocked by default (macOS path allowlist; Linux seccomp, x64/arm64 only) |
+| Sockets | Scopes abstract UNIX sockets and signals by default (Land&#108;ock v6, `ipc_mode: shared_memory_only`); connect control for *pathname* UNIX sockets is requested but **not yet enforced** (nono docs <code>land&#108;ock.mdx</code>, code `ResolveUnix ... NOT_YET_ENFORCED`) | Blocked by default (macOS path allowlist; Linux seccomp, x64/arm64 only) |
 | Policy location | Profiles outside sandbox; packs; `extends` merging | JSON settings file; `--control-fd` live updates from outside; external decider hook |
 | Audit | Cryptographic audit trail | Violation store; macOS sandbox-log tap |
 | Recovery | Atomic rollback snapshots | None built in |
@@ -3292,8 +3612,8 @@ What to **borrow** from srt regardless (concrete list):
 - `--control-fd`-style live policy updates from a supervisor outside
   the sandbox (react to violations without restarting the session).
 - macOS violation-log monitoring (srt taps the sandbox violation log
-  store; bulkhead checks macOS sandbox logs by hand today, research.md
-  lesson 7).
+  store; bulkhead checks macOS sandbox logs by hand today, 2.14
+  item 7).
 - Their honest gap documentation style ("a skipped pattern hides
   nothing"), which matches ASSURANCE_CASE.md.
 
@@ -3335,7 +3655,7 @@ gap in bulkhead's threat model. Two problems for *this* setup:
    similar inside the guest. UTM on a Mac runs QEMU on Apple's
    Hypervisor framework, which (as of my knowledge, unverified here)
    doesn't expose nested virtualization to guests, so a Linux guest
-   usually has no `/dev/kvm`. compart's `other-sandboxes.md` flagged
+   usually has no `/dev/kvm`. compart's earlier notes flagged
    this as the open question for OpenShell's microVM driver; the same
    answer applies to all of them. *If* you ever move bulkhead to a
    Linux host or an x86 Mac, this reopens. Worth one experiment:
@@ -3364,7 +3684,7 @@ gap in bulkhead's threat model. Two problems for *this* setup:
      host-side supervisor (which does hold credentials), reaches the
      secrets with no approval gate in between. The escape chain on
      macOS is also short: their docs put the kernel enforcement
-     (Landlock, seccomp) inside the Docker Desktop Linux VM rather than
+     (Land&#108;ock, seccomp) inside the Docker Desktop Linux VM rather than
      the host kernel, so the path is container, then Docker VM, then
      macOS host. And OpenShell is 0.1.x, young.
 
@@ -3419,7 +3739,7 @@ Resolved during this survey (2026-12-15 and the follow-up pass same
 day):
 
 - Codex CLI Linux sandbox default: **bubblewrap + seccomp** is current
-  (legacy Landlock rejected for filesystem-restricted policies);
+  (legacy Land&#108;ock rejected for filesystem-restricted policies);
   verified against `codex-rs/linux-sandbox/README.md` on `main`
   (2.5).
 - nono blocks `io_uring` and non-TCP socket families (3.4 item 2).
@@ -3461,7 +3781,7 @@ day):
   and `tcp dport 53` with no destination restriction, so data can leave
   in DNS queries regardless of the HTTP policy. CVE-2025-55284 (2.3)
   shows this is a live attack path, not a theoretical one. The fix
-  direction research.md already sketches: allow DNS only to the one
+  direction 2.14 item 3 sketches: allow DNS only to the one
   resolver you trust, and check whether nono's proxy also governs DNS
   for harness-run commands.
 
@@ -4064,6 +4384,11 @@ are in the sections noted.
   person's VMs. *Revisit if:* you ever host shared agent infrastructure
   (then E2B's open infra, <https://github.com/e2b-dev/infra>, is the
   self-hostable reference).
+- **Self-hosted cluster platforms** (OpenSandbox, Kubernetes
+  agent-sandbox, CubeSandbox; 1.2, 1.4): built for services that create
+  many sandboxes on demand; overkill for one person's VMs, for the same
+  reason a Kubernetes-only OpenShell would be. *Revisit if:* the same
+  condition as above.
 - **WASM and language-runtime sandboxes** (Wasmtime, Wasmer, V8
   isolates, Deno, WebContainers, just-bash; 1.5): can't run existing
   harnesses or untrusted POSIX software. *Revisit if:* you sandbox tool
@@ -4107,7 +4432,7 @@ are in the sections noted.
   the agent container by default (worse than nono's model); container-use
   is about parallel review, not containment. Not competitive.
 - **General-purpose pre-agent sandboxes** (1.1: Firejail, nsjail,
-  minijail, syd, cap-std, jai, Landlock Island, bVisor): pre-date the
+  minijail, syd, cap-std, jai, Land&#108;ock Island, bVisor): pre-date the
   agent wave and lack what bulkhead needs (profile packs, phantom
   credentials, audit, socket mediation); Firejail's SUID binary is
   itself attack surface. nono covers the agent-specific needs.
@@ -4332,6 +4657,18 @@ work:
   tested; summaries come from their READMEs and the lists. If a decision
   ever hinges on one, test it in a VM first.
 
+**10.5 Inference-engine leads (from 2.12 and 2.13, added 2026-12-18).**
+
+- **Cyera's own DEF CON 34 report** on llama.cpp: only eSecurity
+  Planet's summary was read, so we don't know which of the five
+  unpatched bugs are fixed in bulkhead's builds (2.12).
+- **Microsoft's Lazarus paper and advisory**: only CSO Online's
+  report was read (2.13).
+- **"Sleeper Cell"** (<https://arxiv.org/abs/2603.03371>): only the
+  abstract was read (2.13).
+- **OpenSandbox's egress and Credential Vault docs**: listed in its
+  README, not read (1.4).
+
 ## 11. How this survey was made, and how to extend it
 
 **Method.** Compiled 2026-12-15/16. Sources: the bulkhead, compart, and
@@ -4344,11 +4681,11 @@ in 3.13). I did not install or test any sandbox.
 
 I started from these sources in particular:
 
-- bulkhead's `README.md`, `architecture.md`, `research.md`, and
-  `local-ai-plan.md` (cloned from
+- bulkhead's `README.md`, `architecture.md`, `research.md` (since
+  merged here), and `local-ai-plan.md` (cloned from
   <https://github.com/david-a-wheeler/bulkhead>).
-- compart's `README.md`, `design.md`, `other-sandboxes.md`, and
-  `history/threat-model.md` (cloned from
+- compart's `README.md`, `design.md`, `other-sandboxes.md` (since
+  merged here), and `history/threat-model.md` (cloned from
   <https://github.com/david-a-wheeler/compart>).
 - nono's README (cloned from <https://github.com/always-further/nono>).
 - Two community lists:
@@ -4362,10 +4699,20 @@ I started from these sources in particular:
   and
   [bureado/awesome-agent-runtime-security](https://github.com/bureado/awesome-agent-runtime-security).
 
-compart's `other-sandboxes.md` (searched 2026-11-29) already covers
-the systems David considered most relevant. I don't duplicate it
-entry by entry; I point at it and add what it lacks, including closed
-source systems, lessons learned, and documents.
+**Merged on 2026-12-18.** Two older notes were folded into this survey
+and then deleted, so there's one place for this research: compart's
+`other-sandboxes.md` (a search on 2026-11-29 for agent sandboxes other
+than nono and OpenShell; its systems are in section 1 and its patterns
+after 1.2) and bulkhead's `research.md` (local-AI security; now 2.12
+to 2.14, plus the NVIDIA entry in 3.3 and Lind in 1.5). Both remain in
+their repositories' git history. I re-checked their claims against the
+sources (stored in `sources/`) and left out three I couldn't confirm:
+that Pillar Security's "Operation Bizarre Bazaar" is the best-documented
+case of hijacked Ollama hosts (SentinelOne's post doesn't mention it),
+that CSA's note was produced with AI help (I found no such statement),
+and that srt's Linux deny paths only cover files that already exist
+(its current README doesn't say so, and describes creating common
+protected directories so the deny holds).
 
 
 **Tools (in `research/`).**

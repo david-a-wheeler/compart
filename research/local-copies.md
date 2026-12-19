@@ -26,7 +26,7 @@ are kept as `.txt` (pandoc-converted from the arXiv HTML) to stay grep-
 able; the original HTML is not stored.
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| --------------- | ----------------- | ------------------------ | ----- |
 | `sources/camel.html`, `sources/camel.txt` (full text) | <https://arxiv.org/abs/2503.18813> (HTML: <https://arxiv.org/html/2503.18813v2>) | CaMeL, "Defeating Prompt Injections by Design" (DeepMind). Read in full. | 3.2 |
 | `sources/design-patterns.html`, `sources/design-patterns.txt` (full text) | <https://arxiv.org/abs/2506.08837> (HTML: <https://arxiv.org/html/2506.08837v3>) | "Design Patterns for Securing LLM Agents against Prompt Injections". Skimmed. | 3.2 |
 | `sources/arxiv-2412.16682.html` | <https://arxiv.org/abs/2412.16682> | "The Task Shield: Enforcing Task Alignment..." | 3.2 |
@@ -40,15 +40,16 @@ able; the original HTML is not stored.
 | `sources/arxiv-2611.11861.html` | <https://arxiv.org/abs/2611.11861> | "Scaling Adaptive Prompt Injection Attacks with Agent Swarms". | 3.2 |
 | `sources/arxiv-2612.23265.html` | <https://arxiv.org/abs/2612.23265> | "When the Agent's Model Is the Attacker". | 3.2 |
 | `sources/arxiv-2310.19852.html` | <https://arxiv.org/abs/2310.19852> | "AI Alignment: A Comprehensive Survey" (cited in the guardrails/alignment section). | 8 |
-| `sources/arxiv-2401.05566.html` | <https://arxiv.org/abs/2401.05566> | "Sleeper Agents" (Anthropic; deceptive LLMs persisting through safety training). | 8 |
-| `sources/willison-lethal-trifecta.html`, `.txt` | <https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/> | Willison, "The lethal trifecta" (95%-detection-is-a-failing-grade). | 8, 2.9, 3.12 |
+| `sources/arxiv-2401.05566.html` | <https://arxiv.org/abs/2401.05566> | "Sleeper Agents" (Anthropic; deceptive LLMs persisting through safety training). | 8, 2.13 |
+| `sources/arxiv-2603.03371.html` | <https://arxiv.org/abs/2603.03371> | "Sleeper Cell" (temporal backdoors in tool-using LLMs). Abstract only; fetched 2026-12-18. | 2.13 |
+| `sources/willison-lethal-trifecta.html`, `.txt` | <https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/> | Willison, "The lethal trifecta" (95%-detection-is-a-failing-grade). | 8, 2.9, 3.12, 2.14 |
 
 **Survey / SoK papers (added 2026-12-16; see survey §3.12).** Abstract
 pages stored. Those marked † also had their section structure pulled so
 the summary reflects the paper's taxonomy.
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| ----------------- | ------------- | --------------------------- | ----- |
 | `sources/arxiv-2609.13731.html` | <https://arxiv.org/abs/2609.13731> | "Trustworthy Agentic AI" (defense architectures; sandboxing as Layer 3). † | 3.12 |
 | `sources/arxiv-2604.23338.html`, `sources/fulltext-2604.23338.txt` | <https://arxiv.org/abs/2604.23338> | "A Systematic Survey of Security Threats and Defenses in LLM-Based AI Agents" (7-layer LASM + temporality). Read in full 2026-12-18. | 3.12 |
 | `sources/arxiv-2605.03213.html`, `sources/fulltext-2605.03213.txt` | <https://arxiv.org/abs/2605.03213> | "When Agents Handle Secrets" (confidential computing for agentic AI). Read in full 2026-12-18. | 3.12 |
@@ -71,7 +72,7 @@ were wrong (they pointed to unrelated papers); I corrected RedAgent to
 2407.16667 and dropped two I couldn't locate.
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| --------------- | ---------------- | ------------------------- | ----- |
 | `sources/arxiv-2605.18414.html` | <https://arxiv.org/abs/2605.18414> | "Prompts Don't Protect: Architectural Enforcement via MCP Proxy for LLM Tool Access Control". | 3.13 |
 | `sources/arxiv-2605.14859.html` | <https://arxiv.org/abs/2605.14859> | "Do Coding Agents Understand Least-Privilege Authorization?". | 3.13 |
 | `sources/arxiv-2612.16134.html` | <https://arxiv.org/abs/2612.16134> | SnapClaw (stepwise least privilege, permission-flow control). | 3.13 |
@@ -108,7 +109,7 @@ listed in the tables above (and below for the two not listed there). These
 are the reads the survey's full reviews rest on.
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| ---------------- | ----------- | ----------------------------- | ----- |
 | `sources/fulltext-2605.18414.txt` | <https://arxiv.org/abs/2605.18414> | "Prompts Don't Protect" (Uppala): prompt ACLs fail; ABAC MCP proxy gives 0% by construction. | 3.14 |
 | `sources/fulltext-2612.16134.txt` | <https://arxiv.org/abs/2612.16134> | SnapClaw: stepwise least privilege via permission-flow control. | 3.14 |
 | `sources/fulltext-2612.04826.txt` | <https://arxiv.org/abs/2612.04826> | OverReach: argument-level gateways leak via backend-resolved objects. | 3.14 |
@@ -138,7 +139,7 @@ above). These underpin the testing survey: what compart tests today vs what
 the agent-security benchmarks measure.
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| --------------- | ---------------- | ------------------------- | ----- |
 | `sources/fulltext-2612.06948.txt` | <https://arxiv.org/abs/2612.06948> | SoK: Security Benchmarking (meta; 4 findings, oracle recommendation). | 3.15 |
 | `sources/fulltext-2406.13352.txt` | <https://arxiv.org/abs/2406.13352> | AgentDojo: 97 tasks, 629 security cases; indirect PI via tool outputs. | 3.15 |
 | `sources/fulltext-2403.02691.txt` | <https://arxiv.org/abs/2403.02691> | InjecAgent: 1,054 cases; direct + indirect PI. | 3.15 |
@@ -154,7 +155,7 @@ the agent-security benchmarks measure.
 not read past the abstract except the NemoClaw README; see survey §10.3).**
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| ------------- | --------------- | ---------------------------- | ----- |
 | `sources/arxiv-2501.17070.html` | <https://arxiv.org/abs/2501.17070> | Conseca / "Contextual Agent Security" (Tsai, Bagdasarian): context-dependent action safety; Progent comparison. | 10.3 |
 | `sources/arxiv-2405.05175.html` | <https://arxiv.org/abs/2405.05175> | AirGapAgent (Bagdasarian et al.): privacy-conscious agents vs context-manipulating third-party apps. | 10.3 |
 | `sources/arxiv-2601.07395.html` | <https://arxiv.org/abs/2601.07395> | MCP-ITP: implicit tool poisoning at registration. | 10.3 |
@@ -171,7 +172,7 @@ Also not on arXiv (yet): ACE (Li et al., NDSS 2026) and AttestMCP
 ## 2. Vendor / official docs and engineering posts
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| ------------ | --------------------- | ----------------------- | ----- |
 | `sources/anthropic-sandboxing-blog.html`, `.txt` | <https://www.anthropic.com/engineering/claude-code-sandboxing> | Anthropic, "Beyond permission prompts" (2025-10-20). | 3.9, 6.1 |
 | `sources/claude-sandbox-docs.html`, `.txt` | <https://code.claude.com/docs/en/sandboxing> | Claude Code Bash-sandboxing docs (fetched 2026-12-15). | 6.1 |
 | `sources/honeytokens.html`, `.txt` | <https://www.anthropic.com/research/honeytokens> | Anthropic Frontier Red Team, "Containing AI agents with honeytokens" (2026-12-03). Read. | 3.9 |
@@ -195,11 +196,21 @@ Also not on arXiv (yet): ACE (Li et al., NDSS 2026) and AttestMCP
 | `sources/greywall-security-model.html`, `.txt` | <https://docs.greywall.io/greywall/security-model> (fetched 2026-12-16) | Greywall security model: threat model ("not a strong isolation boundary"), enforced boundaries, limitations (TUN fallback, no resource limits). | 3.8 |
 | `sources/greywall-architecture.html`, `.txt` | <https://docs.greywall.io/greywall/architecture> (fetched 2026-12-16) | Greywall architecture: TUN/greyproxy routing, per-platform boundaries. | 3.8 |
 | `sources/greywall-why-greywall.html`, `.txt` | <https://docs.greywall.io/greywall/why-greywall> (fetched 2026-12-16) | Greywall rationale page. | 3.8 |
+| `sources/llamacpp-SECURITY.md` | <https://github.com/ggml-org/llama.cpp/blob/master/SECURITY.md> (raw, fetched 2026-12-18) | llama.cpp security policy: untrusted models/inputs/networks, multi-tenant, private disclosure disabled. | 2.12 |
+| `sources/llamacpp-advisories.html`, `.txt` | <https://github.com/ggml-org/llama.cpp/security/advisories> (fetched 2026-12-18) | llama.cpp published advisories, with dates and severities. | 2.12 |
+| `sources/llamacpp-pr-13061.json` | <https://github.com/ggml-org/llama.cpp/pull/13061> (GitHub API, fetched 2026-12-18) | PR adding the RPC/server note to SECURITY.md (merged 2025-04-22, commit ab47dec). | 2.12 |
+| `sources/nvidia-sandboxing.html`, `.txt` | <https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk> (fetched 2026-12-18) | NVIDIA AI Red Team (Rich Harang, 2026-01-30), mandatory and recommended sandbox controls. Read. | 3.3, 2.14 |
+| `sources/docker-sandboxes.html`, `.txt` | <https://docs.docker.com/ai/sandboxes/> (fetched 2026-12-18) | Docker Sandboxes overview (microVMs, credentials, network). | 1.2 |
+| `sources/docker-sbx-claude.html`, `.txt` | <https://docs.docker.com/ai/sandboxes/agents/claude-code/> (fetched 2026-12-18) | Docker Sandboxes' Claude Code page (API key or subscription via `/login`). | 1.2 |
+| `sources/opensandbox-readme.md` | <https://github.com/opensandbox-group/OpenSandbox> (raw README via the old `alibaba/OpenSandbox` URL, fetched 2026-12-18) | OpenSandbox README. | 1.4 |
+| `sources/k8s-agent-sandbox-readme.md` | <https://github.com/kubernetes-sigs/agent-sandbox> (raw README, fetched 2026-12-18) | Kubernetes agent-sandbox README ("Scope": delegates isolation to gVisor/Kata). | 1.4 |
+| `sources/daytona-readme.md` | <https://github.com/daytonaio/daytona> (raw README, fetched 2026-12-18) | Daytona README: core development moved private as of June 2026. | 1.4 |
+| `sources/lind.html`, `.txt` | <https://lind-project.github.io/> (fetched 2026-12-18) | Lind project home page. | 1.5 |
 
 ## 3. Security research and attack write-ups
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| ------------ | -------------------------- | ------------------- | ----- |
 | `sources/voratiq-bypasses.html`, `.txt` | <https://voratiq.com/blog/yolo-in-the-sandbox/> | Voratiq, "YOLO in the Sandbox" (observed bypasses). Read. | 2.1 |
 | `sources/embrace-pipewire.html`, `.txt` | <https://embracethered.com/blog/posts/2026/pipewire-flatpak-linux-sandbox-escape-cve-2026-5674/> | Rehberger, PipeWire sandbox escape (CVE-2026-5674). Read. | 2.2 |
 | `sources/embrace-dns-exfil.html`, `.txt` | <https://embracethered.com/blog/posts/2025/claude-code-exfiltration-via-dns-requests/> | Rehberger, Claude Code DNS exfil (CVE-2025-55284). Read. | 2.3 |
@@ -211,11 +222,23 @@ Also not on arXiv (yet): ACE (Li et al., NDSS 2026) and AttestMCP
 | `sources/shai-hulud-trigger.html`, `.txt` | <https://trigger.dev/blog/shai-hulud-postmortem> | Trigger.dev, Shai-Hulud post-mortem (lessons). | 2.8 |
 | `sources/tool-poisoning.html`, `.txt` | <https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks> | Invariant Labs, MCP tool poisoning. | 2.9 |
 | `sources/openclaw-zeroleaks.pdf`, `.txt` | <https://zeroleaks.ai/reports/openclaw-analysis.pdf> | ZeroLeaks, OpenClaw security assessment (2026-01-31). Treat auto-red-team scores with care. | 3.7 |
+| `sources/esecurityplanet-defcon34-llamacpp.html`, `.txt` | <https://www.esecurityplanet.com/threats/def-con-34-10-vulnerabilities-put-local-ai-at-risk/> (fetched 2026-12-18) | Underhill, eSecurity Planet (2026-08-10): Cyera's ten llama.cpp bugs at DEF CON 34. Read. | 2.12 |
+| `sources/bleeding-llama.html`, `.txt` | <https://pasqualepillitteri.it/en/news/2343/bleeding-llama-malicious-gguf-local-llm-memory-leak> (copy from <https://web.archive.org/web/20260611041628/https://pasqualepillitteri.it/en/news/2343/bleeding-llama-malicious-gguf-local-llm-memory-leak>) | Pillitteri (2026-05-11), "Bleeding Llama" CVE-2026-7482. Live site gave HTTP 520 on 2026-12-18; via Wayback (2026-06-11 snapshot). Read. | 2.12 |
+| `sources/cisco-talos-ollama.html`, `.txt` | <https://blogs.cisco.com/security/detecting-exposed-llm-servers-shodan-case-study-on-ollama> (fetched 2026-12-18) | Cisco Talos (2025-09-01), exposed Ollama servers via Shodan. Read. | 2.12 |
+| `sources/register-ollama.html`, `.txt` | <https://www.theregister.com/2025/09/02/exposed_ollama_servers_insecure_research/> (fetched 2026-12-18) | The Register's coverage of the Cisco study. | 2.12 |
+| `sources/sentinelone-ollama.html`, `.txt` | <https://www.sentinelone.com/labs/silent-brothers-ollama-hosts-form-anonymous-ai-network-beyond-platform-guardrails/> | SentinelLABS with Censys, 175,108 exposed Ollama hosts. Live site gave HTTP 429; via Wayback (2026-10-10 snapshot). | 2.12 |
+| `sources/csa-exposed-ai.html`, `.txt` | <https://labs.cloudsecurityalliance.org/research/csa-research-note-exposed-ai-infrastructure-selfhosted-secur/> (fetched 2026-12-18) | CSA research note (2026-05-07), exposed self-hosted AI services. | 2.12 |
+| `sources/csa-labs-home.html` | <https://labs.cloudsecurityalliance.org/> (fetched 2026-12-18) | CSA Labs home page ("not yet an official project"). | 2.12 |
+| `sources/cso-lazarus.html`, `.txt` | <https://www.csoonline.com/article/4247354/rewriting-less-than-10-neurons-in-an-llm-can-turn-it-into-a-sleeper-backdoor.html> (fetched 2026-12-18) | Swain, CSO Online (2026-11-11), Microsoft's Lazarus weight backdoor. Read. | 2.13 |
+| `sources/osv-CVE-2025-49847.json` | <https://osv.dev/vulnerability/CVE-2025-49847> (OSV API, fetched 2026-12-18) | llama.cpp vocabulary-loading overflow; fixed in b5662. | 2.12 |
+| `sources/osv-CVE-2025-53630.json` | <https://osv.dev/vulnerability/CVE-2025-53630> (OSV API, fetched 2026-12-18) | llama.cpp GGUF parser integer overflow. | 2.12 |
+| `sources/nvd-CVE-2024-21825.json` | <https://nvd.nist.gov/vuln/detail/CVE-2024-21825> (NVD API, fetched 2026-12-18) | llama.cpp GGUF heap overflow (TALOS-2024-1912). | 2.12 |
+| `sources/redhat-CVE-2026-52131.html`, `.txt` | <https://access.redhat.com/security/cve/CVE-2026-52131> (fetched 2026-12-18) | llama.cpp GGUF reachable assertion (DoS). | 2.12 |
 
 ## 4. Community lists (the awesome-lists behind section 1)
 
 | Local copy | External URL | What it is |
-| --- | --- | --- |
+| ------------- | -------------------------- | --------------------- |
 | `sources/awesome-agent-sandbox.md` | <https://github.com/fishman/awesome-agent-sandbox> | fishman's list (microVM/container/process sandboxes). |
 | `sources/wincent-gist.md` | <https://gist.github.com/wincent/2752d8d97727577050c043e4ff9e386e> | wincent's "Coding Agent Sandboxes" gist. |
 | `sources/restyler.md` | <https://github.com/restyler/awesome-sandbox> | restyler's deep guide + feature matrix. |
@@ -225,7 +248,7 @@ Also not on arXiv (yet): ACE (Li et al., NDSS 2026) and AttestMCP
 ## 5. Analysis, comparison articles, and discussions
 
 | Local copy | External URL | What it is | Survey § |
-| --- | --- | --- | --- |
+| ----------- | -------------------- | ------------------------- | ----- |
 | `sources/pierce-sandboxes.html`, `.txt` | <https://pierce.dev/notes/a-deep-dive-on-agent-sandboxes> | pierce.dev, "A deep dive on agent sandboxes" (Codex CLI internals). | 2.5 |
 | `sources/browseruse-sandbox.html`, `.txt` | <https://browser-use.com/posts/two-ways-to-sandbox-agents> | browser-use, "How We Built Secure, Scalable Agent Sandbox Infrastructure". | 2.6 |
 | `sources/penligent.html`, `.txt` | <https://www.penligent.ai/hackinglabs/sandboxes-for-coding-agents/> | Penligent, "Sandboxes for Coding Agents" (threat framing, CVE lessons). | 3.5 |
@@ -233,6 +256,9 @@ Also not on arXiv (yet): ACE (Li et al., NDSS 2026) and AttestMCP
 | `sources/ask-hn-46699324.txt` | <https://news.ycombinator.com/item?id=46699324> | "Ask HN: Why are so many rolling out their own AI/LLM agent sandboxing solution?" (comments extracted to text). | 2.7 |
 | `sources/korman-3-reasons-sandboxing.txt` | <https://www.youtube.com/watch?v=TsYDazwHJ6U> | Zack Korman, "3 reasons sandboxing won't secure your AI agent" (video, Feb 28 2026). Cleaned transcript; raw captions at `korman-transcript.txt` (workspace root). | 10 |
 | `sources/open-plugins-essay.html`, `.txt` | <https://abhi4u1947.github.io/2026/05/open-plugins-standard/> | Dadhich, "What Open Plugins gets right, and what it still needs" (2026-05-22): the Open Plugins extension/hooks standard. | 6.6 |
+| `sources/ganglani-local-llm.html`, `.txt` | <https://www.kunalganglani.com/blog/secure-local-llm-inference> (fetched 2026-12-18) | Ganglani (2026-09-20, updated 2026-12-06), securing local inference with sandboxing and egress controls. Read. | 2.12, 2.14 |
+| `sources/engineered-at-macos.html`, `.txt` | <https://engineered.at/articles/sandboxing-local-models-on-macos> (fetched 2026-12-18) | Universal Bits via Engineered.at (2026-03-12), llama-server under `sandbox-exec`. Short page. | 2.12 |
+| `sources/andrewlock-sbx.html`, `.txt` | <https://andrewlock.net/running-ai-agents-safely-in-a-microvm-using-docker-sandbox/> (fetched 2026-12-18) | Andrew Lock (2026-04-07), Docker `sbx` walkthrough. | 1.2 |
 
 ## 6. Source code (single-file fetches)
 
@@ -241,7 +267,7 @@ Taken from each repo's `main` branch on 2026-12-15; these files may
 change upstream.
 
 | Local copy | Source | What it verifies | Survey § |
-| --- | --- | --- | --- |
+| ---------- | --------------------- | ------------------------- | ----- |
 | `sources/goose-egress_inspector.rs` | <https://github.com/aaif-goose/goose> `crates/goose/src/security/egress_inspector.rs` | Goose's egress inspector logs only and returns `InspectionAction::Allow` unconditionally. | 6.2 |
 | `sources/goose-adversary_inspector.rs` | <https://github.com/aaif-goose/goose> `crates/goose/src/security/adversary_inspector.rs` | Goose's adversary reviewer "fails open (allows the tool call)" per its own code comment; disabled when `adversary.md` absent. | 6.2 |
 
@@ -251,10 +277,10 @@ These are full git clones in the workspace, not single-file downloads.
 The survey cites specific files in them; the local paths are:
 
 | Repo | Clone URL | Local path | Files cited in the survey |
-| --- | --- | --- | --- |
-| bulkhead | <https://github.com/david-a-wheeler/bulkhead> | `bulkhead/` | `README.md`, `architecture.md`, `research.md`, `local-ai-plan.md`, `goose.md`, `nftables.template.conf` (lines 38-40, the DNS gap) |
-| compart | <https://github.com/david-a-wheeler/compart> | `compart/` | `README.md`, `design.md`, `compartments.md`, `ASSURANCE_CASE.md`, `other-sandboxes.md`, `history/threat-model.md` |
-| nono | <https://github.com/always-further/nono> | `nono/` | `README.md`, `crates/nono/src/sandbox/linux.rs` (io_uring/ seccomp), `crates/nono-proxy/src/connect.rs` (re-resolve-and-dial), `crates/nono-proxy/src/config.rs` (`ALWAYS_DENIED_HOSTS`, ambiguous-path refusal), `crates/nono-proxy/src/filter.rs`, `crates/nono-proxy/src/tls_intercept/` |
+| ----- | --------- | ----- | ------------------------------------------- |
+| bulkhead | <https://github.com/david-a-wheeler/bulkhead> | `bulkhead/` | `README.md`, `architecture.md`, `research.md` (merged into the survey and deleted 2026-12-18; see git history), `local-ai-plan.md`, `config.sh`, `manage-models.sh`, `goose.md`, `nftables.template.conf` (lines 38-40, the DNS gap) |
+| compart | <https://github.com/david-a-wheeler/compart> | `compart/` | `README.md`, `design.md`, `compartments.md`, `ASSURANCE_CASE.md`, `other-sandboxes.md` (merged into the survey and deleted 2026-12-18; see git history), `history/threat-model.md` |
+| nono | <https://github.com/always-further/nono> | `nono/` | `README.md`, `crates/nono/src/sandbox/linux.rs` (io_uring/ seccomp), `crates/nono-proxy/src/connect.rs` (re-resolve-and-dial), `crates/nono-proxy/src/config.rs` (<code>ALWAYS_DEN&#73;ED_HOSTS</code>, ambiguous-path refusal), `crates/nono-proxy/src/filter.rs`, `crates/nono-proxy/src/tls_intercept/` |
 
 ## 8. Sources NOT stored locally (link-checked only)
 

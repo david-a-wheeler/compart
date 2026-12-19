@@ -1037,6 +1037,12 @@ pi run from `compart claude`'s shell is copied too.
   requests, renaming each along (`.0` to `.9`) as a new one arrives, so
   that store is "rotating": we copy each finished request once,
   however it's renamed, and its renames and deletions are normal.
+- Gemini CLI: each session, its subagents' sessions, and each
+  session's log (`~/.gemini/tmp/**/*.jsonl`). Resuming a session
+  rewrites its file, so that's copied anew (`FILE.2`).
+- agy: each conversation's full transcript
+  (`~/.gemini/antigravity-cli/brain/**/transcript_full.jsonl`), one
+  JSON line per step, untruncated.
 
 Each copy is in `logs/transcripts/STORE/`, named by its path in the
 store, percent-encoded (so `/` is `%2F`), in the harness's own format.

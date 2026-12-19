@@ -28,3 +28,10 @@ goose-cli ~/.local/state/goose/logs/cli *.log
 # (.0 to .9) along. Its sessions database (sessions.db) holds less, and
 # is SQLite, which we'd rather not run on a file an agent controls.
 goose-llm ~/.local/state/goose/logs llm_request.[0-9].jsonl flat rotating
+# Gemini CLI: each session (chats/session-*.jsonl, and its subagents'
+# beneath), and each session's log (logs/), one directory per project.
+# It appends to each, except that resuming a session rewrites its file.
+gemini ~/.gemini/tmp *.jsonl
+# agy: each conversation's full transcript, one JSON line per step
+# (transcript.jsonl beside it is the same, with long outputs cut).
+agy ~/.gemini/antigravity-cli/brain transcript_full.jsonl

@@ -212,7 +212,10 @@ run_ws() {
 }
 cinfo() { wsenv bin/compart-workspace "$@"; }
 compart_dry() { (cd "$1" && enter --dry-run --nono-profile plain cmd 'a b'); }
-prep() { run_ws "$1" compart-workspace prepare --yes > /dev/null; }
+# prep sets a workspace up for a later test: it only needs the dossier,
+# so it discards both streams. prepare reports on stderr what it did and
+# noted; the tests of that report call run_ws directly and capture it.
+prep() { run_ws "$1" compart-workspace prepare --yes > /dev/null 2>&1; }
 central="$fhp/.local/state/compart/dossiers"
 # key DIR, dos DIR: what workspace DIR's key and dossier should be: its
 # real path, without the first "/", with each "/" as "%".
@@ -242,13 +245,13 @@ cinfo bogus "$fh/other" 2> /dev/null && failed "compart-workspace accepted a bad
 mkdir -p "$fh/projects/a%b"
 for d in "$fh" "$fh/.." / "$fh/projects" "$fh/sensitive" "$fh/.ssh" "$fh/.claude" "$fh/projects/a%b"; do
   cinfo root "$d" > /dev/null 2>&1 && failed "workspace allowed in $d"
-  prep "$d" 2> /dev/null && failed "prepare allowed $d"
+  prep "$d" && failed "prepare allowed $d"
 done
 cinfo root "$fh/junk" > /dev/null || failed "workspace refused in ~/junk"
 mkdir -p "$fh/ro"
 chmod 555 "$fh/ro"
 if [ "$(id -u)" -ne 0 ]; then
-  prep "$fh/ro" 2> /dev/null && failed "prepare allowed an unwritable workspace"
+  prep "$fh/ro" && failed "prepare allowed an unwritable workspace"
 fi
 chmod 755 "$fh/ro"
 
@@ -259,7 +262,7 @@ chmod 755 "$fh/ro"
 (cd "$fh/projects/p1" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-workspace" prepare > /dev/null 2>&1) &&
   failed "prepare made a dossier without asking"
 [ ! -e "$d1" ] || failed "prepare refused but made the dossier anyway"
-out="$(prep "$fh/projects/p1" 2>&1)" || failed "prepare ran"
+out="$(run_ws "$fh/projects/p1" compart-workspace prepare --yes 2>&1)" || failed "prepare ran"
 case "$out" in *created*) ;; *) failed "prepare said it created the dossier: $out" ;; esac
 case "$out" in *"extends        compart-read-most-sites"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
 case "$out" in *"no .git"*) ;; *) failed "prepare noted there's no .git: $out" ;; esac
@@ -271,13 +274,15 @@ done
 [ "$(cat "$d1/workspace")" = "$fhp/projects/p1" ] || failed "prepare recorded the workspace"
 [ "$(run_ws "$fh/projects/p1" compart-workspace prepare 2> /dev/null)" = "$d1" ] ||
   failed "prepare printed the dossier"
-[ -z "$(prep "$fh/projects/p1" 2>&1)" ] || failed "prepare was quiet the second time"
+# Quiet on stderr; stdout still prints the dossier path, as ever.
+[ -z "$(run_ws "$fh/projects/p1" compart-workspace prepare --yes 2>&1 > /dev/null)" ] ||
+  failed "prepare was quiet the second time"
 prep "$fh/projects/p1/sub" || failed "prepare made a dossier for a subdirectory"
 
 # A dossier that isn't a directory you own (here, a symlink) is refused.
 mkdir -p "$fh/projects/p3" "$wst/elsewhere"
 ln -s "$wst/elsewhere" "$(dos "$fh/projects/p3")"
-prep "$fh/projects/p3" 2> /dev/null && failed "prepare used a symlinked dossier"
+prep "$fh/projects/p3" && failed "prepare used a symlinked dossier"
 rm "$(dos "$fh/projects/p3")"
 prep "$fh/sensitive/s1"
 
@@ -474,7 +479,8 @@ case "$(cargs "$fh/sensitive/s1")" in
   *) failed "compart added the profiles in extends: $(cargs "$fh/sensitive/s1")" ;;
 esac
 rm "$ds1/policy/extends"
-prep "$fh/sensitive/s1" 2>&1 | grep -q "added policy/extends.*: (none)" || failed "prepare added a missing extends, saying so"
+run_ws "$fh/sensitive/s1" compart-workspace prepare --yes 2>&1 |
+  grep -q "added policy/extends.*: (none)" || failed "prepare added a missing extends, saying so"
 cp "$d1/policy/local-ports" "$wst/local-ports"
 cp "$d1/policy/expose-ports" "$wst/expose-ports"
 printf '8089\n\n# a dev server\n3000' >> "$d1/policy/local-ports"
@@ -642,7 +648,7 @@ pol set clipboard-in maybe > /dev/null 2>&1 && failed "compart policy set clipbo
 # prepare renames the older transcript-days, keeping its value.
 printf '# old\n45\n' > "$d1/policy/transcript-days"
 rm "$d1/policy/log-days"
-prep "$fh/projects/p1" 2> /dev/null
+prep "$fh/projects/p1"
 [ "$(grep -v '^#' "$d1/policy/log-days")" = 45 ] && [ ! -e "$d1/policy/transcript-days" ] ||
   failed "prepare renames transcript-days to log-days"
 pol set log-days 90 2> /dev/null && [ "$(grep -v '^#' "$d1/policy/log-days")" = 90 ] ||
@@ -781,7 +787,7 @@ mkdir -p "$g"
 git init -q "$g"
 gcheck() { (cd "$g" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-git-check" "$@" 2>&1); }
 gapproved="$(dos "$g")/git/approved"
-prep "$g" 2> /dev/null
+prep "$g"
 gcheck > /dev/null || failed "git check: first run"
 grep -qx ".${TAB}repo${TAB}." "$gapproved" || failed "git check: recorded the repository"
 grep -q "${TAB}config${TAB}core\\.bare=" "$gapproved" && failed "git check: recorded git init's boilerplate"
@@ -1116,7 +1122,7 @@ git -C "$sw" -c user.name=t -c user.email=t@example.org commit -q -m x
 snap() { (cd "$sw" && wsenv setsid -w "$SCRIPT_DIR/bin/compart-snapshot" "$@" 2>&1); }
 nsnaps() { snap list | wc -l; }
 sstore="$(dos "$sw")/snapshots"
-prep "$sw" 2> /dev/null
+prep "$sw"
 snap list | grep -q 'no snapshots' || failed "snapshot: list with none"
 printf '#!/bin/sh\n' > "$wst/plant-bin/stub-enter"
 (cd "$sw" && wsenv PATH="$wst/plant-bin:$PATH" setsid -w env -u GIT_CONFIG_COUNT "$cbin/compart" sh true > /dev/null 2>&1) || :
@@ -1226,7 +1232,7 @@ rmdir "$fh/projects/p4"
 (cd "$fh/other" && wsenv "$cbin/compart" mv "$fh/projects/p1b" "$fh/projects/p1" 2> /dev/null) ||
   failed "compart mv"
 [ -d "$d1/state" ] || failed "mv moved the dossier back"
-prep "$fh/sensitive/s1" 2> /dev/null
+prep "$fh/sensitive/s1"
 mv "$fh/sensitive/s1" "$fh/sensitive/s1b"
 [ "$(mv_ws orphans)" = "$ds1" ] || failed "orphans listed a dossier left behind"
 mv "$fh/sensitive/s1b" "$fh/sensitive/s1"
@@ -1416,10 +1422,13 @@ if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-pr
   # it. (compart-sh mediates on its own, so it's not one of these.)
   for prof in compart-claude nolabs-ai/pi nolabs-ai/goose; do
     nono profile show "$prof" > /dev/null 2>&1 || continue
-    without="$(nono why --profile "$prof" --unix-socket "$HOME/.local/state/nono/mediation-probe.sock" --socket-op connect 2>&1 | head -1)"
+    # sed -n 1p, not head -1: head closes the pipe after the first line,
+    # and nono 0.84.0 aborts (core dumped) when its output pipe closes
+    # early. sed reads the whole stream, so nothing closes early.
+    without="$(nono why --profile "$prof" --unix-socket "$HOME/.local/state/nono/mediation-probe.sock" --socket-op connect 2>&1 | sed -n 1p)"
     [ "$without" = UNMEDIATED ] ||
       failed "nono profile $prof mediates sockets without compart's profile; this check assumes it doesn't"
-    with="$(nono why --extends compart --profile "$prof" --unix-socket "$HOME/.local/state/nono/mediation-probe.sock" --socket-op connect 2>&1 | head -1)"
+    with="$(nono why --extends compart --profile "$prof" --unix-socket "$HOME/.local/state/nono/mediation-probe.sock" --socket-op connect 2>&1 | sed -n 1p)"
     [ "$with" = DENIED ] || failed "compart's profile doesn't mediate $prof's socket connects (got $with)"
   done
 fi
@@ -1517,14 +1526,16 @@ grep -q 's1.jsonl: source shrank' "$tmp/tr-err" || failed "a shrunk source is a 
 events | grep -q 'shrank from 16 to 8 bytes' || failed "a shrunk source is an event"
 # Rewritten in place, as long or longer.
 printf '{"c":1}\n{"c":2}\n' > "$cc/projects/-w/s1.jsonl"
-trc
+trc 2> "$tmp/tr-err"
+grep -q 'source rewritten before byte 8' "$tmp/tr-err" || failed "a rewritten source is a warning"
 [ "$(wc -l < "$m1.3" 2> /dev/null)" -eq 2 ] || failed "a rewritten source is copied anew"
 events | grep -q 'rewritten before byte 8' || failed "a rewritten source is an event"
 # Replaced by another file (rename).
 cp "$cc/projects/-w/s1.jsonl" "$cc/projects/-w/new"
 printf '{"c":3}\n' >> "$cc/projects/-w/new"
 mv "$cc/projects/-w/new" "$cc/projects/-w/s1.jsonl"
-trc
+trc 2> "$tmp/tr-err"
+grep -q 'source replaced by another file' "$tmp/tr-err" || failed "a replaced source is a warning"
 [ "$(wc -l < "$m1.4" 2> /dev/null)" -eq 3 ] || failed "a replaced source is copied anew"
 events | grep -q 'replaced by another file' || failed "a replaced source is an event"
 rm "$cc/projects/-w/s1.jsonl"
@@ -1834,8 +1845,10 @@ step "compart stands on its own"
 # notes from when compart was part of that project, as written. So is
 # research/: its survey compares that project and compart with others.
 # .tmp/ holds this script's test files, whose paths may name the
-# site. The pattern is split, so it doesn't match itself.
-if grep -r -n -I --exclude-dir=.git --exclude-dir=.tmp --exclude-dir=history --exclude-dir=research -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-gui|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
+# site. So do the gitignored ","-prefixed files that people keep here
+# as scratch (a captured log, say). The pattern is split, so it doesn't
+# match itself.
+if grep -r -n -I --exclude-dir=.git --exclude-dir=.tmp --exclude-dir=history --exclude-dir=research --exclude=',*' --exclude-dir=',*' -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-gui|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
   cat "$tmp/outside" >&2
   failed "these lines are about one site, not compart"
 fi

@@ -37,3 +37,5 @@ gemini ~/.gemini/tmp *.jsonl
 # agy: each conversation's full transcript, one JSON line per step
 # (transcript.jsonl beside it is the same, with long outputs cut).
 agy ~/.gemini/antigravity-cli/brain transcript_full.jsonl
+# The Antigravity App's and IDE's agent: the same, in its own directory.
+agy-app ~/.gemini/antigravity/brain transcript_full.jsonl

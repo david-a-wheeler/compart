@@ -114,3 +114,7 @@ rule. Record here any known exposure we can't avoid.
   `compartments.md`, "Antigravity's login"). nono's
   `nolabs-ai/antigravity` pack adds little but reading all of
   `~/.gemini`, so we don't use it.
+- `compart-agy-gui.json` and `compart-agy-ide.json`: what `compart
+  agy-gui` (the Antigravity App) and `compart agy-ide` (the Antigravity
+  IDE) use: `compart-agy`, plus each one's own state (and the IDE's
+  extensions), which are each compartment's own.

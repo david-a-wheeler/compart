@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy harnesses/agy-gui harnesses/agy-ide"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -566,7 +566,7 @@ case "$(cargs "$fh/projects/p1" x)" in
   *"|--profile|site-claude|"*"|--|site-claude|x|") ;;
   *) failed "compart: a site's harness: $(cargs "$fh/projects/p1" x)" ;;
 esac
-(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: agy claude gemini goose pi $' ||
+(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: agy agy-gui agy-ide claude gemini goose pi $' ||
   failed "compart --help lists the harnesses (sh isn't one)"
 # Every command (but a harness, whose --help is its own) answers
 # --help, outside a compartment or in one, so you can find out how to
@@ -1416,13 +1416,18 @@ for h in harnesses/*; do
 done
 # Every harness that runs an AI agent (all but sh, a plain shell) has
 # its transcripts copied: lib/transcript-stores has a store named for
-# it (NAME, or NAME-SOMETHING; a NAME-gui shares NAME's). See AGENTS.md.
+# it: NAME, NAME-SOMETHING (goose-cli for goose), or a prefix of NAME
+# before a "-" (agy for agy-gui). See AGENTS.md.
 stores="$(awk '!/^#/ && NF { print $1 }' lib/transcript-stores)"
 for h in harnesses/*; do
   hn="${h##*/}"
   case "$hn" in sh | *[!a-z0-9-]*) continue ;; esac
-  printf '%s\n' "$stores" | grep -q -E "^${hn%-gui}(-|\$)" ||
-    failed "$h: no store for its transcripts in lib/transcript-stores"
+  covered=false
+  for s in $stores; do
+    case "$hn" in "$s" | "$s"-*) covered=true ;; esac
+    case "$s" in "$hn"-*) covered=true ;; esac
+  done
+  "$covered" || failed "$h: no store for its transcripts in lib/transcript-stores"
 done
 # The real profiles, where nono, its packs, and ours are installed.
 if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-profiles" &&
@@ -1431,8 +1436,9 @@ if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-pr
   gemini_profile=""
   ! grep -q 'compart-gemini' "$tmp/nono-profiles" || gemini_profile=compart-gemini
   agy_profile=""
-  ! grep -q 'compart-agy' "$tmp/nono-profiles" || agy_profile=compart-agy
-  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${gemini_profile:+"$gemini_profile"} ${agy_profile:+"$agy_profile"} ||
+  ! grep -q 'compart-agy-ide' "$tmp/nono-profiles" || agy_profile="compart-agy compart-agy-gui compart-agy-ide"
+  # shellcheck disable=SC2086 # $agy_profile splits on purpose.
+  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${gemini_profile:+"$gemini_profile"} $agy_profile ||
     failed "compartment-paths doesn't cover the profiles' grants"
   # Every launch adds compart's profile (--extends compart), which must
   # mediate sockets; and no layer after it may set the value to "off",

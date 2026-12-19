@@ -1,0 +1,22 @@
+# compart agy-gui [ARGUMENT...]: the Antigravity App (Antigravity's
+# desktop app), in the compartment's own display (see
+# compartments.md, "GUI programs"). Its program, antigravity-app, must
+# be on your PATH.
+#
+# compart-agy-gui (profiles/compart-agy-gui.json) extends compart-agy
+# with the app's own state; its login is protected as agy's is (see
+# compartments.md, "Antigravity's login"). --no-sandbox: Chromium's
+# sandbox can't start in a compartment (it needs a setuid helper, which
+# nono's NoNewPrivs stops, or a user namespace's uid_map, which nono
+# refuses), and it would only keep a compromised window from getting
+# rights the agent already has; the compartment confines both.
+# --disable-frame-rate-limit: an Electron app may show its window only
+# once Chromium has drawn it hidden, which, with no GPU, it never does
+# on Wayland.
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode before sourcing this file.
+profile=compart-agy-gui
+[ "$harness_mode" = run ] || return 0
+agy_gui="$(command -v antigravity-app)" || die "the Antigravity App (antigravity-app) isn't installed."
+[ -n "${WAYLAND_DISPLAY:-}" ] ||
+  die "agy-gui needs a display; run it from a terminal on your desktop (or use compart agy)."
+set -- -- "$agy_gui" --no-sandbox --disable-frame-rate-limit "$@"

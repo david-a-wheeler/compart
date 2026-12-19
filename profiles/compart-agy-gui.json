@@ -1,0 +1,12 @@
+{
+  "meta": {
+    "name": "compart-agy-gui",
+    "description": "compart-agy, plus the Antigravity App's own state (Electron's, in ~/.config/Antigravity), for compart agy-gui (see harnesses/agy-gui)"
+  },
+  "extends": "compart-agy",
+  "filesystem": {
+    "allow": [
+      "$HOME/.config/Antigravity"
+    ]
+  }
+}

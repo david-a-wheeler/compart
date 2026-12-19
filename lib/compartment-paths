@@ -130,3 +130,10 @@ ro ~/.gemini/commands
 ro ~/.gemini/skills
 ro ~/.gemini/extensions
 ro ~/.gemini/agents
+# The Antigravity App's and IDE's own state (Electron's, e.g., cookies
+# and local storage) and the IDE's extensions, which are code it runs,
+# so each compartment's own. Their agents keep conversations in
+# ~/.gemini/antigravity, inside the private ~/.gemini above.
+private ~/.config/Antigravity
+private ~/.config/Antigravity IDE
+private ~/.antigravity-ide

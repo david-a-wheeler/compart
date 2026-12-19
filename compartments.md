@@ -1045,7 +1045,8 @@ pi run from `compart claude`'s shell is copied too.
   rewrites its file, so that's copied anew (`FILE.2`).
 - agy: each conversation's full transcript
   (`~/.gemini/antigravity-cli/brain/**/transcript_full.jsonl`), one
-  JSON line per step, untruncated.
+  JSON line per step, untruncated; and the same for the Antigravity
+  App's and IDE's agent (`~/.gemini/antigravity/brain`).
 
 Each copy is in `logs/transcripts/STORE/`, named by its path in the
 store, percent-encoded (so `/` is `%2F`), in the harness's own format.
@@ -1846,6 +1847,12 @@ it, sign in, and paste the code. The profile sets
 `AGY_CLI_DISABLE_AUTO_UPDATE`, since agy can't update its root-owned
 copy. agy and Gemini CLI share the compartment's `~/.gemini`, but not
 logins.
+
+`compart agy-gui` (the Antigravity App) and `compart agy-ide` (the
+Antigravity IDE) use the same login protection, through profiles that
+extend agy's. How they sign in, and whether they share agy's login,
+isn't tested yet. Their agent keeps its conversations in
+`~/.gemini/antigravity/brain`, which we copy too.
 
 agy keeps its login in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`
 (in an undocumented format). `compart agy` refuses to start if that

@@ -1,0 +1,18 @@
+# compart agy-ide [ARGUMENT...]: the Antigravity IDE (Antigravity's
+# editor, based on VS Code), in the compartment's own display (see
+# compartments.md, "GUI programs"), with the workspace open unless you
+# name what to open. Its program, antigravity-ide, must be on your PATH.
+#
+# compart-agy-ide (profiles/compart-agy-ide.json) extends compart-agy
+# with the IDE's own state and extensions, which are each
+# compartment's own; its login is protected as agy's is (see
+# compartments.md, "Antigravity's login"). --no-sandbox and
+# --disable-frame-rate-limit: see harnesses/agy-gui.
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode before sourcing this file.
+profile=compart-agy-ide
+[ "$harness_mode" = run ] || return 0
+agy_ide="$(command -v antigravity-ide)" || die "the Antigravity IDE (antigravity-ide) isn't installed."
+[ -n "${WAYLAND_DISPLAY:-}" ] ||
+  die "agy-ide needs a display; run it from a terminal on your desktop (or use compart agy)."
+[ "$#" -gt 0 ] || set -- "$PWD"
+set -- -- "$agy_ide" --no-sandbox --disable-frame-rate-limit "$@"

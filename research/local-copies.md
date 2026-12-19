@@ -91,7 +91,7 @@ were wrong (they pointed to unrelated papers); I corrected RedAgent to
 | `sources/arxiv-2611.02611.html`, `sources/fulltext-2611.02611.txt` | <https://arxiv.org/abs/2611.02611> | "Where Does MCP Security End?" (OWASP MCP Top 10 mapping). No arXiv HTML; text from the PDF. Read in full 2026-12-19. | 3.13, 2.9 |
 | `sources/arxiv-2410.02644.html` | <https://arxiv.org/abs/2410.02644> | Agent Security Bench (ASB). | 3.13 |
 | `sources/arxiv-2404.13161.html` | <https://arxiv.org/abs/2404.13161> | CyberSecEval 2 (Meta). | 3.13 |
-| `sources/arxiv-2407.16667.html` | <https://arxiv.org/abs/2407.16667> | RedAgent (red-teaming LLMs). | 3.13 |
+| `sources/arxiv-2407.16667.html`, `sources/fulltext-2407.16667.txt` | <https://arxiv.org/abs/2407.16667> | RedAgent (red-teaming LLMs). Read in full 2026-12-19. | 3.13 |
 | `sources/arxiv-2309.15817.html` | <https://arxiv.org/abs/2309.15817> | "Identifying the Risks of LM Agents with an LM-Emulated Sandbox" (ToolEmu). | 3.13 |
 | `sources/arxiv-2510.23883.html`, `sources/fulltext-2510.23883.txt` | <https://arxiv.org/abs/2510.23883> | "Agentic AI Security" (Chhabra et al., IEEE Access 2026; peer-reviewed survey). Read in full 2026-12-18 (via PDF; no arXiv HTML). | 3.12 |
 | `sources/arxiv-2603.00164.html` | <https://arxiv.org/abs/2603.00164> | "Reverse CAPTCHA" (invisible Unicode instruction injection eval). | 2.11 |
@@ -171,18 +171,39 @@ full texts). Plus new leads the reads surfaced (survey §10.3).
 
 | Local copy | External URL | What it is | Survey § |
 | ------------- | --------------- | ---------------------------- | ----- |
-| `sources/fulltext-2304.11082.txt`, `sources/arxiv-2304.11082.html` | <https://arxiv.org/abs/2304.11082> | Wolf et al., "Fundamental Limitations of Alignment in Large Language Models": BEB framework; any behavior with finite probability is promptable; attenuated-not-removed alignment is not safe. Cited by Greshake et al.'s mitigation section. Theoretical result; queued for careful read. | 8, 3.2, 10.3 |
+| `sources/fulltext-2304.11082.txt`, `sources/arxiv-2304.11082.html` | <https://arxiv.org/abs/2304.11082> | Wolf et al., "Fundamental Limitations of Alignment in Large Language Models": BEB framework; any behavior with finite probability is promptable; attenuated-not-removed alignment is not safe. Cited by Greshake et al.'s mitigation section. Theoretical result; careful read 2026-12-19. | 8, 3.2, 10.3 |
 | `sources/arxiv-2510.07192.html`, `sources/fulltext-2510.07192.txt` | <https://arxiv.org/abs/2510.07192> | Souly et al., "Poisoning Attacks on LLMs Require a Near-constant Number of Poison Samples". Cited by Sleeper Cell. Read in full 2026-12-19. | 2.13 |
-| `sources/arxiv-2303.08112.html` | <https://arxiv.org/abs/2303.08112> | Belrose et al., "Eliciting Latent Predictions from Transformers with the Tuned Lens" (interpretability-based detection). Cited by Greshake as a promising defense. Abstract only. | 10.3 |
+| `sources/arxiv-2303.08112.html`, `sources/fulltext-2303.08112.txt` | <https://arxiv.org/abs/2303.08112> | Belrose et al., "Eliciting Latent Predictions from Transformers with the Tuned Lens" (interpretability-based detection). Cited by Greshake as a promising defense. Read in full 2026-12-19; §5.3 is the prompt-injection detection result cited in §8. | 8, 10.3 |
 | `sources/arxiv-2404.06921.html`, `sources/fulltext-2404.06921.txt` | <https://arxiv.org/abs/2404.06921> | GoEX (Patil et al.): runtime for autonomous LLM applications with action reverting. Cited by MELON. Read in full 2026-12-19. | 10.3, 3.2 |
-| `sources/arxiv-2608.27496.html` | <https://arxiv.org/abs/2608.27496> | ROPE: Routed Origin Policy Enforcement (Ma et al.): per-task provenance rules for sensitive tool parameters; deterministic verifier at dispatch. Cited by 2612.23265. Abstract only; queued in 10.3. | 3.2, 10.3 |
-| `sources/arxiv-2602.20064.html` | <https://arxiv.org/abs/2602.20064> | The LLMbda Calculus (Garby, Gordon, Sands): formal calculus for agents, conversations, and information flow. Cited by 2612.23265. Abstract only; queued in 10.3. | 10.3 |
+| `sources/arxiv-2608.27496.html`, `sources/fulltext-2608.27496.txt` | <https://arxiv.org/abs/2608.27496> | ROPE: Routed Origin Policy Enforcement (Ma et al.): per-task provenance rules for sensitive tool parameters; deterministic verifier at dispatch. Cited by 2612.23265. Read in full 2026-12-19. | 3.2, 8 |
+| `sources/arxiv-2602.20064.html`, `sources/fulltext-2602.20064.txt` | <https://arxiv.org/abs/2602.20064> | The LLMbda Calculus (Garby, Gordon, Sands): formal calculus for agents, conversations, and information flow. Cited by 2612.23265. Read in full 2026-12-19. | 3.2 |
 
 Note: the OpenAI paper "Preventing URL-Based Data Exfiltration in
 Language-Model Agents" (Jan 2026) was **not** located on arXiv; the
 survey cites Rehberger's summary of it instead (entry 3.4 below).
-Also not on arXiv (yet): ACE (Li et al., NDSS 2026) and AttestMCP
-(cited in 10.3; find via 2605.03213's bibliography).
+Correction 2026-12-19: ACE (Li et al., NDSS 2026) **is** on arXiv, 2504.20984
+(found by title search; see the backlog table below). Still not located:
+AttestMCP (cited in 10.3; find via 2605.03213's bibliography).
+
+**Read in full 2026-12-19: the §10 backlog pass** (survey §3.14's new
+"System-level comparisons and the delegation gap" subsection, §3.2's
+detection-side subsection and "New leads" entries, §3.13's RedAgent entry,
+§3.15's ControlArena paragraph, §8's detection paragraph, and §9's triage
+entries). This clears the four "How to resume" priorities that were listed
+on 2026-12-19.
+
+| Local copy | External URL | What it is | Survey § |
+| ------------- | --------------- | ---------------------------- | ----- |
+| `sources/arxiv-2506.12104.html`, `sources/fulltext-2506.12104.txt` | <https://arxiv.org/abs/2506.12104> | DRIFT (Li et al., v3 Mar 2026): secure planner + dynamic validator (Read/Write/Execute) + injection isolator; Progent's named comparison (app A.2). Read in full 2026-12-19. | 3.14 |
+| `sources/arxiv-2409.19091.html`, `sources/fulltext-2409.19091.txt` | <https://arxiv.org/abs/2409.19091> | f-secure (Wu, Cecchetti, Xiao, v2 Oct 2024): planner/executor IFC split; ι-execution trace non-compromise (Thm 6.2); Progent's other named comparison. Read in full 2026-12-19. | 3.14 |
+| `sources/arxiv-2504.20984.html`, `sources/fulltext-2504.20984.txt` | <https://arxiv.org/abs/2504.20984> | ACE (Li, Mallick, Rose, Robertson, Oprea, Nita-Rotaru; NDSS 2026): abstract/concrete/execute planning; three new attacks on IsolateGPT; 100% security on InjecAgent. Read in full 2026-12-19. | 3.14 |
+| `sources/arxiv-2609.00267.html`, `sources/fulltext-2609.00267.txt` | <https://arxiv.org/abs/2609.00267> | Delegation Without Trust (Dantuluri, Sundi): untrusted-model property; R1-R8 requirements; framework gap analysis (LangGraph/CrewAI/AutoGen/MCP); attenuation broker. Read in full 2026-12-19. | 3.14 |
+| `sources/arxiv-2612.02318.html`, `sources/fulltext-2612.02318.txt` | <https://arxiv.org/abs/2612.02318> | AETHON (Bruscagini de Lima et al., BTSym 2026): re-analysis of a pre-inference detector; AUROC 0.9515 → 0.5500 under distribution shift. Read in full 2026-12-19. | 3.2, 8 |
+| `sources/arxiv-2612.00822.html`, `sources/fulltext-2612.00822.txt` | <https://arxiv.org/abs/2612.00822> | PARSE / "Parse, Don't Read" (Pinjari et al.): grammatical provenance monitor on AgentDojo; 41.5% → 9.5% under recalibration. Read in full 2026-12-19. | 3.2, 8 |
+| `sources/arxiv-2611.35642.html`, `sources/fulltext-2611.35642.txt` | <https://arxiv.org/abs/2611.35642> | Guardrails Between Agents (Hyland-Wood, Robinson, Ewin): signed shared record + typed rules between agents of different parties (CoordX World). Read in part 2026-12-19; filed in §9 with a revisit condition. | 9 |
+| `sources/arxiv-2612.23078.html` | <https://arxiv.org/abs/2612.23078> | PreGuard (Sun et al.): pre-LLM guardrails for implicit malicious content (ImplicitHarmBench). Abstract read 2026-12-19; dropped to §9 (content-harm detection, not agent enforcement). | 9 |
+| `sources/arxiv-2612.25038.html` | <https://arxiv.org/abs/2612.25038> | Multi-Agent Zero Trust Framework (Roy, Praharaj, Gupta): LLM agents for network attack detection on an IoBT testbed. Abstract read 2026-12-19; dropped to §9 (agents as defenders, not confined). | 9 |
+| `sources/controlarena-readme.md` | <https://github.com/UKGovernmentBEIS/control-arena> (raw README, fetched 2026-12-19) | ControlArena (UK AISI + Redwood): AI-control experiments; main/side tasks; defer-to-trusted; IAC/Infra/SWE-django settings. Read in full 2026-12-19. | 3.15, 10.4 |
 
 ## 2. Vendor / official docs and engineering posts
 

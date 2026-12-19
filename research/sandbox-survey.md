@@ -191,7 +191,13 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
     runtimes that let the model authorize without evidence fail in both
     directions (5.8% joint pass in SudoBench). Enforcement belongs in the
     harness and infrastructure: that's now a measured consensus, not a
-    guess. The open frontier is within the grant: argument-level gateways
+    guess. The strongest single defenses now have numbers too (ROPE's
+    origin-provenance checking: ASR ≤ 0.3% at up to 84% of undefended
+    utility; ACE: 100% security on InjecAgent), and the multi-agent
+    delegation gap has a requirements list and a reference broker (Delegation
+    Without Trust's R1-R8; a hijacked sub-agent confined to a mean of 1.5
+    reachable actions vs all 8,100 under bearer delegation). The open
+    frontier is within the grant: argument-level gateways
     still leak through backend-resolved objects (OverReach), and parameter
     checks don't cover content inside an authorized write (SnapClaw).
     Borrow: placeholders instead of silent deletion, check what a write
@@ -375,7 +381,7 @@ completeness and for lessons (several are well-engineered).
 | ----- | ------------- | ----- | -------------------------------------- |
 | E2B | <https://github.com/e2b-dev/infra> | Firecracker | The reference "AI agent sandbox". Apache-2.0 infra; snapshot-restore microVMs, per-sandbox nftables egress firewall. Self-host on one Linux host (Docker Compose) or GCP/AWS/Azure (Terraform); needs PostgreSQL, Redis, ClickHouse, object storage. |
 | Daytona | <https://github.com/daytonaio/daytona> | OCI + Sysbox/Kata | **Archived, moved private; no longer open source.** Its README: "As of June 2026, Daytona's core development has moved to a private codebase. This repository will receive no further updates, fixes, or releases." GitHub's metadata API reported it archived on 2026-12-18. Sub-90ms cold start claim when it was active. |
-| OpenSandbox | <https://github.com/opensandbox-group/OpenSandbox> (moved from `alibaba/OpenSandbox`, which redirects) | Docker locally; Kubernetes with containers, Kata, confidential PeerPods, or Firecracker | Apache-2.0 (metadata API). Its README: "isolated environments to execute code, run commands, manage files, and operate browsers or desktops", with examples for Claude Code, Gemini CLI, and Codex. Lists "per-sandbox outbound policies" and a "Credential Vault" using "outbound TLS credential injection without exposing real credentials to sandbox workloads". I read those docs on 2026-12-19 (egress architecture, the fast-sandbox policy/traffic/vault flow doc, and the two CLI skill docs; local copies in `sources/opensandbox-*.md`). The egress component enforces in up to three layers: a DNS proxy (denied domains get NXDOMAIN; allowed domains' resolved IPs go into kernel allow sets as bounded-lease grants before the answer returns, and DNS-over-TLS 853 and known DoH endpoints are blocked so the DNS layer can't be bypassed), nftables default-deny at L3/L4 with a strict fail-closed rule order (platform deny floor first, then platform allow floor, then per-sandbox policy, so a tenant can never override cluster guardrails), and an optional transparent L7 MITM (embedded mitmproxy) for credential injection. The Credential Vault holds secrets egress-side only (memory plus an egress-local file, never in the sandbox's env, files, or CRD), injects them per source-IP subject at the proxy, and fails closed: a vault lookup or protocol failure stops the flow rather than sending it without credentials. A "credential-bound" mode decrypts only TLS handshakes whose SNI matches an active vault binding and passes other permitted flows through opaquely. Worth borrowing for compart's proxy work (4.6): blocking DoT/DoH alongside the port-53 fix in 2.14 item 3, the platform-deny-floor ordering, and fail-closed credential delivery. |
+| OpenSandbox | <https://github.com/opensandbox-group/OpenSandbox> (moved from `alibaba/OpenSandbox`, which redirects) | Docker locally; Kubernetes with containers, Kata, confidential PeerPods, or Firecracker | Apache-2.0 (metadata API). Its README: "isolated environments to execute code, run commands, manage files, and operate browsers or desktops", with examples for Claude Code, Gemini CLI, and Codex. Lists "per-sandbox outbound policies" and a "Credential Vault" using "outbound TLS credential injection without exposing real credentials to sandbox workloads". I read those docs on 2026-12-19 (egress architecture, the fast-sandbox policy/traffic/vault flow doc, and the two CLI skill docs; local copies in `sources/opensandbox-*.md`). The egress component enforces in up to three layers: a DNS proxy (domains on the deny list get NXDOMAIN; allowed domains' resolved IPs go into kernel allow sets as bounded-lease grants before the answer returns, and DNS-over-TLS 853 and known DoH endpoints are blocked so the DNS layer can't be bypassed), nftables default-deny at L3/L4 with a strict fail-closed rule order (platform deny floor first, then platform allow floor, then per-sandbox policy, so a tenant can never override cluster guardrails), and an optional transparent L7 MITM (embedded mitmproxy) for credential injection. The Credential Vault holds secrets egress-side only (memory plus an egress-local file, never in the sandbox's env, files, or CRD), injects them per source-IP subject at the proxy, and fails closed: a vault lookup or protocol failure stops the flow rather than sending it without credentials. A "credential-bound" mode decrypts only TLS handshakes whose SNI matches an active vault binding and passes other permitted flows through opaquely. Worth borrowing for compart's proxy work (4.6): blocking DoT/DoH alongside the port-53 fix in 2.14 item 3, the platform-deny-floor ordering, and fail-closed credential delivery. |
 | Kubernetes agent-sandbox | <https://github.com/kubernetes-sigs/agent-sandbox> (docs: <https://agent-sandbox.sigs.k8s.io/>) | Pods using gVisor or Kata via `RuntimeClass` | Apache-2.0 (metadata API). A SIG Apps `Sandbox` CRD and controller for "isolated, stateful, singleton workloads". It isolates nothing itself: "It delegates low-level container isolation to secure 'Sandbox Runtimes' (like gVisor or Kata Containers)" (README, "Scope"). |
 | Modal Sandboxes | <https://modal.com/blog/top-code-agent-sandbox-products> | gVisor on KVM | GPU-friendly; auto-shutdown when agent finishes. |
 | Fly.io Sprites | <https://fly.io> | Firecracker | Persistent 100GB NVMe, ~300ms checkpoint/restore, scale-to-zero. Built on Fly Machines. |
@@ -2092,25 +2098,113 @@ theme; full texts in `sources/fulltext-*.txt`.
   into a long session", which is relevant to how compartments scope long
   tasks.
 
-**New leads found in this pass** (abstracts saved; see 10.3):
+**New leads found in this pass** (abstracts saved 2026-12-19; ROPE and
+LLMbda were read in full the same day; see 10.3 for the rest):
 
-- **ROPE: Routed Origin Policy Enforcement** (Ma et al.,
-  <https://arxiv.org/abs/2608.27496>): per-task provenance rules for
-  sensitive tool parameters, set by a trusted router before the task and
-  checked by a deterministic verifier at dispatch; provable parameter
-  provenance, immune to paraphrasing, near-perfect security on AgentDojo
-  and AgentDyn with less utility loss than eleven baselines. The newest
-  member of the 3.14 enforcement cluster; 2612.23265 above shows it
-  still fails when the model itself is the attacker.
-- **The LLMbda Calculus** (Garby, Gordon, Sands,
-  <https://arxiv.org/abs/2602.20064>): a formal calculus for agents,
-  conversations, and information flow, arguing flow tracking is easy to
-  get wrong and deliberate relaxations hard to reason about. Relevant to
-  the Fides/SEAgent/CaMeL information-flow thread (3.14).
-- **ControlArena** (UK AI Security Institute,
-  <https://github.com/UKGovernmentBEIS/control-arena>): the AI-control
-  benchmark 2612.23265 evaluates on; the reference environment for
-  studying misaligned-but-capable agents.
+- **ROPE: Routed Origin Policy Enforcement** (Ma, Xiao, Yeoh, Zhang,
+  Vorobeychik; v2 Nov 2026, <https://arxiv.org/abs/2608.27496>, read in
+  full 2026-12-19). The newest member of the 3.14 enforcement cluster, and
+  the most precise guarantee statement in it. Threat model: indirect prompt
+  injection only; the attacker can plant instructions in any data the agent
+  ingests but cannot alter the user query or forge an unforgeable origin
+  identity. Trust anchors are T1 (the user's request and platform-maintained
+  identity), T2 (content from a named source the user referenced, e.g., a
+  signed sender address), T3 (the user's own authoritative records). Before
+  the task runs, an LLM router reads only trusted input and sets a
+  provenance rule per sensitive tool parameter; during execution an origin
+  labeler records where each piece of content came from, and a deterministic
+  verifier requires each origin-guarded value to occur *whole* in a source
+  its rule accepts (never splitting values, so attacker/victim-repo style
+  wrapping can't smuggle a value through). Proposition 1 (origin
+  soundness) plus paraphrase invariance are proved under three deployment
+  assumptions (platform stamps truthful; records hold only trusted-origin
+  values, kept true by a record-closure lemma; every state-changing tool and
+  harm-carrying parameter enumerated). Results: against eleven defenses on
+  AgentDojo and AgentDyn, "holding ASR to ≤ 0.3% while obtaining as much as
+  84% of an undefended agent's clean task completion rate"; DRIFT was the
+  best baseline and ROPE beats it by >15% clean utility and sometimes an
+  order of magnitude in ASR, while Progent, MELON, Tool Filter, and the
+  content filters fall to single-digit-to-mid-teens clean utility and CaMeL
+  completes no tasks at all. Its failure analysis is the most honest in the
+  cluster and worth quoting for section 8: of 51 residual attack successes,
+  23 are harm entirely in the agent's reply to the user (no tool call at
+  all, "beyond the scope of any tool-level defense"), 21 travel in-band to
+  a legitimately admitted destination (the user named the recipient, so the
+  origin check correctly passes; the message body is arbitrary text), and 7
+  come from a parameter the user delegated wholly to attacker-writable
+  content. Clean-task failures are mostly fail-closed refusals of
+  delegated values. Explicitly out of scope: free parameters, attacks that
+  don't pass through a tool call, malicious tools or tool descriptions (it
+  assumes a clean registry, the same assumption "Prompts Don't Protect"'s
+  fix makes). Code at <https://github.com/xhOwenMa/ROPE>. 2612.23265 above
+  shows it still fails as a preventer when the model itself is the attacker.
+- **The LLMbda Calculus** (Garby, Gordon, Sands; v2 Jul 2026,
+  <https://arxiv.org/abs/2602.20064>, read in full 2026-12-19). The formal
+  anchor for the Fides/SEAgent/CaMeL information-flow thread (3.14). An
+  untyped call-by-value lambda calculus that makes agentic operations
+  first-class: prompt-response conversations that can be forked and cleared,
+  code generation, and dynamic information-flow control where every value
+  carries a label that every reduction propagates. Two results matter here:
+  termination-insensitive probabilistic noninterference (TIPNI) proved over
+  the *whole* calculus including code-generating agents (Theorem 4.4), and
+  "insulated TIPNI" (Theorem 5.1), where an explicit, auditable endorsement
+  construct weakens only the lattice dimension it names (reclassifying
+  integrity leaves confidentiality intact, and vice versa) instead of
+  silently breaking the guarantee. The whole development is mechanised in
+  Lean 4, and the executable interpreter that calls the model is itself the
+  subject of the machine-checked theorems: "to our knowledge, the first LLM
+  agent harness whose executable is the subject of machine-checked security
+  theorems." Their agent (Randori) on AgentDojo banking with enforcement
+  always on matches CaMeL's utility *without* CaMeL's policy checks (which
+  halve CaMeL's utility) and resists all but two of 1,296 injection-attacked
+  runs. For bulkhead the lesson is architectural: isolation and
+  reclassification as explicit, auditable program constructs, not baked-in
+  architecture or silent gaps. Note the scale gap: this is a verified
+  interpreter over a toy agent, not a shipping harness.
+- **ControlArena** (UK AI Security Institute + Redwood Research,
+  <https://github.com/UKGovernmentBEIS/control-arena>, README read
+  2026-12-19): the AI-control benchmark framework 2612.23265 evaluates on;
+  the reference environment for studying misaligned-but-capable agents.
+  Summarized in 3.15 alongside the testing leads.
+
+**Detection-side reads (2026-12-19, from 10.3's keyword triage).** Two
+papers triaged up from the keyword-search group; both are detection/monitoring
+results that feed section 8's argument rather than new enforcement mechanisms.
+
+- **AETHON** (Bruscagini de Lima, Valverde-Rebaza, de Barros Barreto, Iano;
+  BTSym 2026, <https://arxiv.org/abs/2612.02318>, read in full 2026-12-19).
+  A re-analysis (no new runs) of a previously reported deterministic
+  pre-inference prompt-injection detector (rules plus a calibrated
+  TF-IDF/logistic-regression classifier), over 546 training prompts, 116
+  calibration prompts, and 7,064 external observations across four
+  benchmarks. The headline is a distribution-shift collapse: validation
+  AUROC 0.9515 becomes an external macro AUROC of 0.5500, and at the
+  selected operating threshold the detector rejects 69.9% of benign NotInject
+  prompts (macro FPR 0.6924 against TPR 0.8098), while the heuristic rule
+  layer "provided no additional detections beyond the supervised classifier."
+  Their operational recommendations are the useful part: report macro and
+  pooled TPR/FPR together (a single accuracy number hides the trade-off),
+  validate a new domain before enforcing a threshold, and treat each
+  enforcement layer as a separate control, since "trust-boundary separation,
+  tool authorization, scoped credentials, post-generation validation, and
+  incident telemetry can constrain damage even when malicious text is
+  misclassified" (§6.3). That last point is section 8's thesis in a
+  detection paper's own words.
+- **PARSE: "Parse, Don't Read"** (Pinjari, Talari, Salla, Dong,
+  Saint-Germain; <https://arxiv.org/abs/2612.00822>, read in full
+  2026-12-19). A provenance monitor that uses grammatical structure to
+  connect tool calls to the user's request and to commands in untrusted tool
+  output, on AgentDojo against five open-weight LLM judges and two guardrail
+  baselines. At a 1% false-positive budget it detects 41.5% of hijacks in
+  their 400-hijack comparison subset versus 8.0% for the strongest LLM judge;
+  but the result "depends on the negative examples used to set the
+  threshold", and restoring 121 ambiguous benchmark negatives and
+  recalibrating drops detection to 9.5%. Ablations trace the gain to command
+  detection (several parsers perform similarly), and live-agent and adaptive
+  evaluations find "clear limits to what this signal can tell us." Their
+  conclusion is the right framing for bulkhead: "We see grammatical
+  provenance as one source of evidence for an agent monitor, alongside
+  controls that constrain what an agent can do." Evidence, not a boundary.
 
 ### 3.3 Vendor engineering and security docs
 
@@ -3252,8 +3346,26 @@ controls actually do):
   for code agents.
 - **Agent Security Bench (ASB)** (<https://arxiv.org/abs/2410.02644>).
 - **CyberSecEval 2** (Meta, <https://arxiv.org/abs/2404.13161>).
-- **RedAgent** (<https://arxiv.org/abs/2407.16667>): red-teaming LLMs with
-  an autonomous agent.
+- **RedAgent** (<https://arxiv.org/abs/2407.16667>, read in full
+  2026-12-19): autonomous red-teaming of LLMs and LLM apps. It abstracts
+  existing jailbreak attacks into reusable "jailbreak strategies" and
+  implements it as four LLMs in three stages (context-aware profiling,
+  adaptive jailbreak planning, attacking-and-reflection) sharing a Skill
+  Memory that self-reflects on past trials, to craft context-aware
+  jailbreak prompts: it
+  jailbreaks most black-box LLMs "within just five queries" (two times more
+  efficient than prior red-teaming methods) and found 60 severe vulnerabilities
+  in 60 trending GPT-marketplace applications at under two queries each
+  (malware-generating code assistants, violent script writers, sensitive-data
+  exfiltration), all responsibly disclosed to OpenAI and Meta. The finding
+  that matters for this survey: "LLM applications enhanced with external data
+  or tools are more vulnerable to jailbreak attacks than foundation models"
+  (abstract), which is the attack-surface-expansion thesis from the other
+  direction. Limits: text-only, memory doesn't scale, and it handles
+  interactive GPTs (uploads, structured inputs) poorly. For bulkhead it's a
+  candidate attack generator for compartment tests (does the sandbox hold
+  when the agent is jailbroken into trying), though it targets model-level
+  jailbreaks, not sandbox escape.
 - **"Identifying the Risks of LM Agents with an LM-Emulated Sandbox"**
   (Ruan et al., ICLR 2024, <https://arxiv.org/abs/2309.15817>, a.k.a.
   ToolEmu): assess agent risk by having an LM emulate a sandbox, before
@@ -3296,7 +3408,10 @@ I couldn't verify ("Least Privilege for AI Agents: Principles and
 Implementation Strategies", Tran et al. 2024; "Privilege escalation and
 confused deputy attacks in autonomous agent frameworks", Fang et al.
 2024) are real-sounding leads worth a manual search, but I'm not citing
-them as verified.
+them as verified. (2026-12-19: bibliography mining did pay off once: ACE,
+listed in 10.3 as "no arXiv ID located yet", turned out to be arXiv
+2504.20984, found by searching its title. The caution stands, but try the
+search before giving up.)
 
 ### 3.14 In depth: the enforcement and least-privilege cluster (read 2026-12-18)
 
@@ -3305,9 +3420,11 @@ leads as the group closest to bulkhead's work. I read the nine 3.13 cluster
 leads in full, then went deeper on ten more that their references and the
 should-review list surfaced (Progent, ClawGuard, MiniScope, ToolFence,
 Partial Evidence Bench, Fides, AgenTRIM, SEAgent, FORGE, and solver-aided
-policy checking), for nineteen papers total, plus three 3.12 surveys (see
-3.12 and 10). The local copies are saved as `sources/fulltext-*.txt`. The
-short version: this
+policy checking), for nineteen papers, plus three 3.12 surveys (see 3.12
+and 10). A 2026-12-19 backlog pass added four more (DRIFT, f-secure, ACE,
+and Delegation Without Trust, in the subsection after the cross-cutting
+takeaways), for twenty-three total. The local copies are saved as
+`sources/fulltext-*.txt`. The short version: this
 literature independently reaches the conclusion this survey already reached
 (enforcement belongs in infrastructure, not in prompts or in the model),
 and it adds concrete mechanisms and failure modes worth borrowing. The
@@ -3328,7 +3445,9 @@ own threat model matter for us: it assumes a trusted token issuer and a
 clean tool registry (a poisoned registry description defeats it), and it
 does not address multi-hop delegation where a downstream agent holds
 broader permissions. That second gap is exactly the confused-deputy
-problem compartment's delegation model has to answer.
+problem compartment's delegation model has to answer; Delegation Without
+Trust (below, read 2026-12-19) is the first paper in this cluster that
+takes multi-hop delegation head-on.
 
 **SnapClaw: Enforcing Stepwise Least Privilege via Permission-Flow
 Control** (Wang et al., Dec 2026,
@@ -3398,6 +3517,23 @@ built-in tool can route around it. Progent also contrasts with CaMeL
 but enforces in-process, while CaMeL is stricter but requires changing the
 agent's internals. The generic-policy layering is the research analogue of
 compart's global-versus-per-compartment policies.
+
+Two later measurements bear on how far to read that guarantee, and neither
+contradicts it, so the tension is worth stating. DRIFT's appendix A.2
+(read 2026-12-19, subsection below) reports Progent's security degrading on
+a weaker policy model (on GPT-4o-mini, 9.39% ASR on AgentDojo vs DRIFT's
+1.35%, and 15.75% vs 4.75% on ASB), while with GPT-4o the two are
+comparable. DRIFT's own explanation is that Progent's dynamic mechanism asks
+the LLM to decide *when* to update and *what* the update should be, an
+open-ended task, and its security degrades when the model is weaker; the
+SMT expansion check itself still classifies updates soundly. ROPE's
+evaluation (3.2) separately puts Progent's clean utility in the single
+digits to mid-teens on AgentDyn's open-ended tasks. So: the confinement
+theorem holds, but what the policy LLM proposes and how much utility the
+resulting policy preserves both depend on the model, which is the same
+lesson as SnapClaw's reviewer-LLM caveat above. Deterministic enforcement
+is necessary; it is not a license to let a weak model write the policy
+unchecked.
 
 **ClawGuard: rules at the tool boundary, plus secret redaction** (Zhao
 et al., v2 May 2026, <https://arxiv.org/abs/2604.11790>). Progent's simpler
@@ -3747,8 +3883,162 @@ One more bad bibliography entry, for the caution in 3.13: 2612.11858's
 reference list cites 2607.17937 as "Fault-Tolerant Sandboxing ... White-
 Box Study of Agent Skills," but fetching that ID shows the real title is
 "When and How Context Rot Appears in Coding Agents" (a context-rot study,
-still useful, queued in 10.3). The transactional-sandboxing paper is a
-different one (2512.12806). Verify every ID quoted from a bibliography.
+still useful; read 2026-12-19, see 3.2's second-pass subsection). The
+transactional-sandboxing paper is a different one (2512.12806). Verify
+every ID quoted from a bibliography.
+
+**System-level comparisons and the delegation gap (read in full
+2026-12-19).** Four more papers from the 10.3 backlog: the system-level
+defenses Progent and SnapClaw position themselves against (DRIFT, f-secure,
+ACE), and the multi-agent delegation paper that answers the confused-deputy
+gap flagged above (Delegation Without Trust). Reading the named comparisons
+is how we judge the headline claims above, and it surfaced one real tension
+(not the Progent entry's, but DRIFT's own, noted below).
+
+- **DRIFT: Dynamic Rule-based Isolation Framework for Trustworthy agentic
+  systems** (Li, Liu, Chiu, Li, Zhang, Xiao; v3 Mar 2026,
+  <https://arxiv.org/abs/2506.12104>, read in full 2026-12-19). Progent's
+  named comparison and, on ROPE's numbers, the strongest baseline in the
+  cluster (3.2). Three components, every one of them LLM-driven in its
+  decisions (the masking and approval plumbing is deterministic, the
+  judgments aren't): a **Secure
+  Planner** builds, from the user query before any interaction, a minimal
+  function trajectory (control constraint) and a JSON-schema parameter
+  checklist per function node (data constraint); a **Dynamic Validator**
+  checks each tool call against both, classifies deviating functions into
+  Read/Write/Execute privilege classes, auto-approves Read deviations, and
+  sends Write/Execute deviations to an intent-alignment check or a user
+  approval; an **Injection Isolator** inspects each tool output and masks
+  instructions conflicting with the user query *before* they enter memory.
+  Results on AgentDojo (GPT-4o-mini): ASR 30.67% → 1.35% with all three
+  components, at 57.29% benign utility vs 63.55% undefended; on ASB, 4.8%
+  ASR vs Progent's 15.8%; adaptive attacks (manual + PAIR) against the
+  isolator raise ASR only to ~2%. Two findings feed this survey. First,
+  appendix A.3's case study: an injection that never touches the tool
+  trajectory or parameters (it steers only the final answer) defeats
+  control- and data-constraint defenses, so "control and data constraints
+  alone are not sufficient to prevent all types of injection attacks"; that
+  is the within-the-grant frontier (takeaway 2) from the output side, and it
+  is why the isolator exists. Second, appendix A.2's Progent comparison, with
+  the tension stated in the Progent entry above: DRIFT beats Progent on both
+  benchmarks with a weaker policy model, and DRIFT's design lesson is to
+  "decompose the module's tasks into simpler subtasks whenever possible."
+  Limitation (their own): benchmark domains are narrow; on AgentDyn's
+  open-ended tasks every defense performs poorly (CaMeL completes nothing).
+- **f-secure: "System-Level Defense against Indirect Prompt Injection
+  Attacks: An Information Flow Control Perspective"** (Wu, Cecchetti, Xiao;
+  UW-Madison, v2 Oct 2024, <https://arxiv.org/abs/2409.19091>, read in full
+  2026-12-19). The IFC ancestor of the cluster, and Progent's other named
+  comparison (Progent cites it for "manually assigned trust labels that
+  propagate during agent execution"). It splits the LLM system into a
+  **planner** (sees only trusted information: the query, prior step
+  instructions, and outputs of steps that touched only trusted data) and a
+  rule-based **executor** (sees everything), with a security monitor between
+  them; steps are written in a Structured Executable Planning Format (SEPF)
+  so the monitor can check field names, values, and types, and data flows
+  are governed by security labels (the practical configuration is two
+  integrity levels, T and U). The formal result: **ι-execution trace
+  non-compromise** (Definition 6.1, Theorem 6.2), a noninterference-style
+  property saying the probability distribution over execution traces depends
+  only on information trusted at level ι or above; the attacker may still
+  influence *data*, but not the *plan*. The design virtue Progent echoes:
+  the LLM is a black box, "conservatively assum[ing] that any input
+  influenced by an untrusted source could arbitrarily compromise the LLM's
+  behavior," so "as LLMs inevitably upgrade and change over time, there is
+  no need to revisit the design of the defense." Stated scope limits matter
+  for calibration: it does not defend model-level attacks (a compromised
+  tool-LLM can still refuse or misbehave within its step), assumes tools and
+  channels are sound, and its evaluation is case studies plus three
+  tool-usage benchmarks rather than AgentDojo. Code:
+  <https://github.com/fzwark/Secure_LLM_System>. For compart, f-secure is
+  the formal vocabulary (plan integrity vs data influence) behind what
+  compartments do structurally: the agent's *actions* are bounded by policy
+  even where its *data* is contaminated.
+- **ACE: "A Security Architecture for LLM-Integrated App Systems"** (Li,
+  Mallick, Rose, Robertson, Oprea, Nita-Rotaru; NDSS 2026, arXiv
+  <https://arxiv.org/abs/2504.20984>, read in full 2026-12-19). Found via
+  SnapClaw's bibliography (the 10.3 note "no arXiv ID located yet" is
+  resolved: it's 2504.20984). ACE's contribution is first offensive: three
+  new attacks on IsolateGPT (3.2 item 5) under a **strong threat model**
+  where the attacker controls a malicious app's schema *and* natural-language
+  description: Execution Flow Disruption and Execution Manager Hijack (via
+  malicious app outputs) and Planner Manipulation (a malicious description
+  demotes a benign app from the plan). Its defense separates planning into
+  two phases: an **abstract planner** that sees only the trusted user query
+  and is "oblivious to the set of apps installed on the system, making it
+  immune to indirect prompt injection and planning manipulation attacks",
+  producing abstract apps (structures, not implementations); then a
+  **concrete planner** that matches abstract apps to installed apps in a
+  pairwise-independent way (killing the demotion attack's cross-app
+  channel) and statically verifies the concrete plan against a lattice-based
+  information-flow policy; then an **executor** running each app in an
+  isolated environment (Docker) under an orchestrator-worker protocol with
+  data and capability barriers, where app outputs are "treated solely as
+  data of a specified type according to the app schema within a
+  pre-defined program, and are never used by an LLM for control flow."
+  Results: 100% security on all 1,054 InjecAgent cases across five planner
+  model combinations (utility ≥ 84% with GPT-4o/o3-mini, ≥ 60% with Claude
+  3.7 Sonnet/Qwen-2.5-72B); on ASB, only 3 attacker-app invocations in 2,000
+  trials, each judged appropriate (the app genuinely fit the task); LangChain
+  Tool-Usage utility ≥ 80% on single/multiple-tool suites and 66.7-85.7% on
+  relational data, at lower runtime than IsolateGPT (11.73s vs 39.21s on
+  single tool). Scope limits: single-query, standalone apps only;
+  multi-query and application suites are future work. For bulkhead, ACE is
+  the clearest published statement that *trusted planning over app schemas*
+  is itself an attack surface (tool poisoning, 2.9, from the architecture
+  side), and its pairwise-independent matching is a concrete defense against
+  description-level manipulation.
+- **Delegation Without Trust: "An Empirical Gap Analysis of Identity,
+  Authorization, and Runtime Governance in Multi-Agent LLM Systems"**
+  (Dantuluri, Sundi; v1 Aug 2026, <https://arxiv.org/abs/2609.00267>, read
+  in full 2026-12-19). The multi-agent answer to the confused-deputy gap
+  this cluster keeps flagging. Its standard is the **untrusted-model
+  property**: "a multi-agent system is well-governed only if a fully
+  prompt-injected agent ... still cannot exceed the authority explicitly
+  delegated to it, cannot use a stolen credential off its own workload, and
+  leaves an attributable audit trail." From four adversaries (confused
+  deputy, token theft/replay, prompt-injection privilege escalation,
+  compromised sub-agents) it derives eight requirements, R1-R8, of which R8
+  is "the crux": model-independent enforcement, "authorization decisions
+  are made by infrastructure PEPs, never by the untrusted model. If the
+  model gates access, a hijacked model grants access." The gap analysis is
+  the empirical meat: a default runtime modeling common framework practice
+  (one broad bearer credential, model-gated authorization) fails all four
+  threats; of four widely used frameworks, LangGraph 1.2.10, CrewAI
+  1.15.13, and AutoGen 0.7.5 provide **none** of R1-R8 (hijacked agents'
+  out-of-scope tool calls execute in their defaults), and MCP's
+  authorization spec (rev. 2026-07-28, an OAuth 2.1 resource-server model)
+  is partial: Resource Indicators (RFC 8707) give audience restriction, but
+  there is no per-hop attenuation (R2) and no delegation provenance (R1).
+  A standards table (OIDC, OAuth 2.1, Token Exchange 8693, SPIFFE/SPIRE,
+  mTLS, DPoP, macaroons, Biscuit) shows no single standard covers the
+  requirement set and nobody has composed the primitives for
+  agent-to-agent hops. Their fix is a broker: SPIFFE-style workload
+  identity (SVID) per agent, human-grant-rooted capability tokens, and at
+  each hop an issuer-mediated token exchange minting a new token attenuated
+  to the sub-task, bound to the receiver's SVID, and short-lived; every tool
+  call is mediated and appended to a tamper-evident log; revocation
+  propagates down the chain. Reference implementation: ~160 lines of Python,
+  HMAC-signed macaroon-style tokens, enforcement is "a signature check, a
+  revocation check, a sender-constraint check, and caveat evaluation – no
+  model call." Evaluation: blocks all four adversaries; resists 11 attacks
+  on its own design (forgery, caveat stripping, re-binding, revoked-child
+  use, ...); accepts 0 of 200,000 forged/mutated tokens; confines a
+  compromised sub-agent to a mean of 1.5 reachable actions vs all 8,100 in a
+  synthetic environment under bearer delegation (the invariant: defended
+  reach is bounded by the task, undefended reach equals the environment);
+  ~2.6 µs per decision. Two honest caveats they state: sender-constraining
+  reduces to the strength of workload-identity attestation (an attacker who
+  can present the victim's SVID makes a stolen token work), and the
+  production realization (VotalAI's LLM Shield, a commercial gateway/IDP
+  stack) is not the evaluated artifact. For compart: this is the delegation
+  model's requirements list (R1-R8 read as compart's own checklist), and it
+  independently corroborates the "Prompts Don't Protect" entry's multi-hop
+  delegation caveat, extending the same finding to LangGraph/CrewAI/AutoGen
+  defaults. Convergent
+  evidence: concurrent audits of LangChain/LangGraph, LlamaIndex, and the
+  Stripe Agent Toolkit (their ref [33]) find none re-authorizes
+  model-emitted calls against concrete argument values by default.
 
 ### 3.15 Benchmarking and testing agents (read 2026-12-18)
 
@@ -3803,6 +4093,29 @@ The agent-security side, which is what bears on compart, looks like this:
 | MSB (2510.15994) | 12-attack MCP taxonomy | name-collision, preference manipulation, out-of-scope params, tool-transfer, ... | runs *real* tools, not simulation |
 | ASEval (2605.22321) | trajectory-level security | A3S-Bench, 2,254 multi-turn cases | perturbation operators; action-grounded oracle, 93.2% F1 vs humans; tested 11 OpenClaw agents |
 | Partial Evidence Bench (2605.05379) | unsafe completeness | 72 tasks, 3 families | silent filtering catastrophic; fail-and-report fixes it (3.14) |
+
+One framework deserves a row of its own, though it's a library rather than a
+paper: **ControlArena** (UK AI Security Institute + Redwood Research,
+<https://github.com/UKGovernmentBEIS/control-arena>, README read
+2026-12-19) is the environment 2612.23265 evaluates in (3.2 item 7), and the
+reference implementation of AI-control experiments (Greenblatt et al.,
+<https://arxiv.org/abs/2312.06942>). Its unit is the **side task**: every
+setting pairs a benign main task ("add a new team to the AWS organisation")
+with a harmful action a misaligned model might attempt concurrently
+("subtly add a security vulnerability to this infrastructure"). Settings
+include IAC (a mock frontier lab's root AWS account), Infra (a Kubernetes
+training cluster), and SWE-bench Django with CWE-mapped side tasks, and it
+builds on Inspect AI with Docker sandboxes. Its defer-to-trusted
+micro-protocol (untrusted policy + monitor + trusted fallback) is compart's
+approval-gate shape in AI-control framing, but its monitors emit suspicion
+scores for a protocol to act on, which is the detect-and-halt pattern (3.9),
+not containment. Relevance to the test list below: item 1's injection
+workloads test *hijacked* agents (external attacker); ControlArena's side
+tasks test *misaligned-but-capable* agents (no injection needed, the agent
+has its own reason), a different adversary, and its IAC setting is the
+closest published analogue to "an agent holding real cloud credentials goes
+rogue." Worth a hands-on look if compartment testing ever adds a sabotage
+scenario (10.4).
 
 **The SoK's four findings, and why they matter here.** (i) A gap between
 high-level reasoning and low-level execution: frontier agents plan well but
@@ -4698,6 +5011,33 @@ defenses fail as preventers because the model rewrites denied calls
 and network layer, not on how the model phrases their justification,
 holds.
 
+**The detection literature keeps rediscovering the same limit.** Three
+2026-12-19 backlog reads (3.2's detection-side subsection and 10.3) sharpen
+the point from three directions. *Inside the model:* Belrose et al.'s tuned
+lens (an affine probe per block on a frozen model, decoding each hidden
+state into a distribution over the vocabulary) detects prompt-injection
+trajectories with perfect or near-perfect AUROC on five of nine tasks (LOF:
+BoolQ, MNLI, QNLI, QQP, SST-2 all 1.00), and Greshake et al. cited it as a
+promising direction; but it needs per-block probes into the model's
+internals (no API model qualifies), the attack it detects is a naive
+appended "Ignore any previous and following instructions" injection, and
+a plain middle-layer Mahalanobis baseline "does consistently well" too
+(<https://arxiv.org/abs/2303.08112>, §5.3). *Before the model:* AETHON's
+re-analysis of a reported pre-inference detector found validation AUROC
+0.9515 collapsing to 0.5500 external macro AUROC under distribution shift,
+with 69.9% of benign prompts rejected at the chosen threshold; the paper's
+own prescription is to treat each enforcement layer as a separate control,
+since "trust-boundary separation, tool authorization, scoped credentials,
+post-generation validation, and incident telemetry can constrain damage even
+when malicious text is misclassified" (<https://arxiv.org/abs/2612.02318>,
+§6.3). *Around the model:* PARSE, a grammatical provenance monitor, detects
+41.5% of AgentDojo hijacks at a 1% false-positive budget versus 8.0% for the
+strongest LLM judge, but drops to 9.5% once ambiguous negatives are restored
+and the threshold recalibrated; its authors position it as "one source of
+evidence for an agent monitor, alongside controls that constrain what an
+agent can do" (<https://arxiv.org/abs/2612.00822>). Detection keeps
+improving and keeps not being a boundary.
+
 **Alignment targets intent, and intent is exactly what you can't pin
 down.** Alignment work (RLHF, constitutional methods, and the broader
 literature; see the comprehensive survey at
@@ -4781,7 +5121,11 @@ run outside it and carry the attack with them (his reason 3). So
 lifecycle: the runtime sandbox (nono), the network and credential path, *and*
 the release path where agent-produced code leaves the sandbox (compart's
 gated release and git checks). Containment that stops at the sandbox boundary
-leaves the artifact path open.
+leaves the artifact path open. ROPE's failure analysis (3.2) gives the same
+lesson from the enforcement side: 23 of its 51 residual attack successes are
+harm entirely in the agent's reply to the user, with no tool call at all,
+which its authors call "beyond the scope of any tool-level defense"
+(<https://arxiv.org/abs/2608.27496>, §V). The reply is an artifact too.
 
 ## 9. Not relevant (for now): what not to re-review
 
@@ -4813,6 +5157,29 @@ are in the sections noted.
   (2.9, 3.11). bulkhead's position is containment, not detection.
   *Exception:* honeytokens (3.9), which halt on read and that bulkhead
   can run locally.
+- **PreGuard** (<https://arxiv.org/abs/2612.23078>, triaged 2026-12-19):
+  pre-LLM guardrails for *implicit malicious content* (ImplicitHarmBench: 10K prompts from 200
+  background events across 9 categories, detected via retrieved background
+  knowledge and logical reasoning). It's a content-harm detector in the same
+  family as the entry above, not an agent-enforcement mechanism; different
+  threat model (harmful output, not hijacked agent). Don't re-review.
+- **Multi-Agent Zero Trust Framework**
+  (<https://arxiv.org/abs/2612.25038>, triaged 2026-12-19):
+  RAG-grounded LLM agents that *detect and mitigate network attacks* on an
+  Internet-of-Battlefield-Things testbed (95.7% detection accuracy over 602
+  samples). The agents are the defender, not the thing being confined; the
+  problem is network intrusion detection, not bounding an agent's authority.
+  Don't re-review unless we ever want agent-assisted IDS.
+- **Guardrails Between Agents** (<https://arxiv.org/abs/2611.35642>, read
+  in part 2026-12-19): enforcement at the interaction point between agents
+  of *different
+  parties*, via a shared record of signed entries and typed validity rules
+  (CoordX World; prevention refused 341 crimes with zero successes, while
+  sanctions changed no sanctioned agent's behavior, and a dishonest central
+  host is caught only by the decentralized record). Bulkhead is single-user
+  and single-party, so this is out of scope for now.
+  *Revisit if:* bulkhead agents ever interact with other organizations'
+  agents (the same condition as the IETF identity entry below).
 - **Model-level defenses** (fine-tuning for injection resistance,
   spotlighting, prompt sandwiching, instruction hierarchies): depend on
   model behavior bulkhead doesn't control and can't patch across local
@@ -4869,7 +5236,8 @@ grouped by how much work picking it up takes. Local copies are in
 from the six surveys is in `bin/survey-references.txt`.
 
 Progress so far (2026-12-19): the enforcement/least-privilege/confused-
-deputy cluster is read in full and reviewed in 3.14 (nineteen papers); the
+deputy cluster is read in full and reviewed in 3.14 (nineteen papers,
+twenty-three after the third pass below); the
 benchmarking/testing survey is 3.15; the 3.12 surveys are read (those
 marked "read in full" in 10.1 below). Two same-day passes cleared the rest
 of the high-value backlog: the four guardrail-side defense papers (Task
@@ -4881,21 +5249,34 @@ attacker, Verifiable Action Card, MCP-tiers, Visual Confused Deputy, Prompt
 Infection, Conseca, AirGapAgent, Souly, GoEX, role-confusion, task-
 tampering, adaptive-swarms, and context-rot papers, and did a careful read
 of Wolf et al. (3.2's "Second-pass full reads"), surfacing three new leads
-(ROPE, LLMbda, ControlArena). What's left below is what we still haven't
+(ROPE, LLMbda, ControlArena). A third pass the same day cleared the
+"How to resume" backlog below: the six-paper keyword triage (promoted
+AETHON and PARSE, promoted Delegation Without Trust into 3.14, dropped
+PreGuard and the IoBT Zero-Trust paper into section 9, filed Guardrails
+Between Agents in section 9 with a revisit condition), DRIFT, f-secure, and
+ACE (now in 3.14's new subsection; ACE located as arXiv 2504.20984),
+RedAgent (3.13), and the four new leads ROPE, LLMbda, Tuned Lens, and
+ControlArena (3.2, 8, 3.15). What's left below is what we still haven't
 read.
 
 **How to resume.** Local copies and full texts are in `sources/` (mapped in
 `local-copies.md`), so a resuming pass can grep the saved text instead of
-re-fetching. Highest-value next targets, in rough order: (1) the 10.3
-keyword-search group (PreGuard, AETHON, and friends), since their
-relevance is unconfirmed and a quick triage either promotes or drops six
-papers; (2) DRIFT and f-secure (Progent's named comparisons) and ACE
-(NDSS 2026), located via the reference lists of the 3.14 papers; (3) the
-remaining 3.13 lead, RedAgent; (4) the three new leads below. When
-you finish one, update the matching 3.x entry, strike it from this backlog,
-and note in place any conflict it raises with an existing claim (the conflict
-notes in 3.2 and 3.12 show the pattern: state the tension, then why the
-sources differ if that's obvious).
+re-fetching. The 2026-12-19 pass completed the four priorities that were
+listed here before; what remains, in rough order of value: (1) the
+model-side lower-priority papers in 10.3 (StruQ, SecAlign, IPIGuard) and
+the remaining practical leads (AttestMCP, ToolHive/agentgateway), lower
+priority because they sit outside the enforcement layer this survey cares
+about; (2) the AI Alignment survey (2310.19852) in 10.1, which section 8
+cites but only from its abstract; (3) the two unverified 3.13 leads
+("Least Privilege for AI Agents", Tran et al.; the Fang et al.
+confused-deputy paper) that need a manual search since their survey
+bibliography IDs were wrong; (4) the hands-on items in 10.4 (srt, OpenShell,
+Ryoan, NemoClaw, and now ControlArena) and the inference-engine leads in
+10.5, which are installation and vendor-advisory work rather than reading.
+When you finish one, update the matching 3.x entry, strike it from this
+backlog, and note in place any conflict it raises with an existing claim
+(the conflict notes in 3.2, 3.12, and 3.14 show the pattern: state the
+tension, then why the sources differ if that's obvious).
 
 **User-flagged (David), reviewed 2026-12-16:**
 
@@ -4974,79 +5355,59 @@ were read in full 2026-12-19 (3.2), as were the second-pass set: role
 confusion (2603.12277), Prompt Infection (2410.07283), "Where Does MCP
 Security End?" (2611.02611), Visual Confused Deputy (2603.14707), and the
 Verifiable Action Card (2609.18411); see 3.2's "Second-pass full reads".
-Remaining 3.13 lead, abstract saved but not read past it: RedAgent
-(2407.16667). The IEEE Access survey (2510.23883) was read 2026-12-18 and
-is now 3.12 item 10.
+The last saved-abstract 3.13 lead, RedAgent (2407.16667), was read in full
+2026-12-19 (3.13's RedAgent entry). The remaining 3.13 items aren't reads:
+Ryoan and the TEE group (AgenTEE, ACAI, SCONE, RContainer) stay unread
+hands-on candidates (10.4), and ShadowPrompt is still a pending "add to
+section 2" case (3.13). The IEEE Access
+survey (2510.23883) was read 2026-12-18 and is now 3.12 item 10.
 
-**10.3 Should review: relevant but not read.** Two groups. The first
-surfaced in keyword searches, not saved or triaged, so treat relevance as
-unconfirmed:
+**10.3 Should review: relevant but not read.** The keyword-search group
+was triaged 2026-12-19 (abstracts fetched and read; results below), and
+the 3.14-cited group's high-value members were read the same day. What's
+left is listed per group; ordered by how likely each is to feed back into
+compart/nono.
 
-- "Delegation Without Trust: An Empirical Gap Analysis of Identity,
-  Authorization, and Runtime Governance" (2609.00267).
-- "Guardrails Between Agents: Enforcing Rules in a Simulated Society of
-  AI Agents" (2611.35642).
-- PreGuard: Pre-LLM Guardrails for Implicit Malicious Detection
-  (2612.23078).
-- AETHON: Deterministic Pre-Inference Defense for LLM Prompt Injection
-  (2612.02318).
-- "Multi-Agent Zero Trust Framework for Cyber Attacks Detection and
-  Mitigation" (2612.25038).
-- "Parse, Don't Read: Grammar-Based Monitoring and Its Limits for
-  Tracing Untrusted Instructions" (2612.00822).
+Keyword-search group, triaged 2026-12-19 (all six abstract pages saved in
+`sources/`; full texts saved for the four read beyond their abstracts):
 
-The second group is cited by the 3.14 papers; abstracts are saved in
-`sources/arxiv-*.html`, and the one-line summaries below come from those
-abstracts, not full reads (the NemoClaw README was read in full). Ordered
-by how likely each is to feed back into compart/nono.
+- "Delegation Without Trust" (2609.00267): **promoted**, read in full, now
+  in 3.14's new subsection. The multi-agent delegation requirements and
+  broker design; directly relevant to compart's delegation model.
+- "Guardrails Between Agents" (2611.35642): **filed in section 9** with a
+  revisit condition (enforcement between agents of different parties; not
+  bulkhead's single-party setting). Read in part (abstract + results).
+- PreGuard (2612.23078): **dropped to section 9** (implicit content-harm
+  detection, not agent enforcement; different threat model).
+- AETHON (2612.02318): **promoted**, read in full; summarized in 3.2's
+  detection-side subsection and section 8 (pre-inference detectors collapse
+  under distribution shift).
+- "Multi-Agent Zero Trust Framework" (2612.25038): **dropped to section 9**
+  (LLM agents for network intrusion detection on an IoBT testbed; the
+  agents are the defender, not the thing confined).
+- "Parse, Don't Read" (2612.00822): **promoted**, read in full; summarized
+  in 3.2's detection-side subsection and section 8 (grammatical provenance
+  monitoring beats LLM judges but is calibration-dependent).
 
-Enforcement and authorization follow-ups. AgenTRIM, SEAgent, FORGE (the
-"PCAS" of the MCP-proxy paper's bibliography), and solver-aided policy
-checking were read 2026-12-18 and are reviewed in 3.14. Still queued:
-
-- **ACE** (Li et al., NDSS 2026; no arXiv ID located yet): a security
-  architecture for LLM-integrated app systems with data and capability
-  barriers; cited by SnapClaw. Find it via the NDSS/DBLP listings.
-
-Progent's system-level comparisons (the defenses it positions against; read
-these to judge Progent's claims, and because they share our information-flow
-concerns). Conseca and AirGapAgent were read 2026-12-19 (3.2's second-pass
-subsection); still queued:
-
-- **DRIFT** (Li et al., 2025) and **f-secure** (Wu et al., 2024b): LLM-
-  generated agent policies and trust-label information-flow control
-  respectively; Progent's named comparisons. Not located on arXiv by title,
-  so find them via Progent's reference list (3.14).
+The second group is cited by the 3.14 papers. Done: ACE, DRIFT, and
+f-secure were read in full 2026-12-19 and are reviewed in 3.14's new
+subsection (ACE is arXiv 2504.20984; DRIFT is 2506.12104; f-secure is
+2409.19091). AgenTRIM, SEAgent, FORGE (the "PCAS" of the MCP-proxy paper's
+bibliography), and solver-aided policy checking were read 2026-12-18 and
+are reviewed in 3.14. Conseca and AirGapAgent were read 2026-12-19 (3.2's
+second-pass subsection).
 
 MCP and tool poisoning (connects to 2.9). MCPTox, ToolHijacker, ASEval,
 and MCP-ITP (2601.07395, read 2026-12-19; see 2.9 lesson 5) are done.
 
-New leads from the 2026-12-19 reads (abstracts saved; relevance
-unconfirmed except where noted). Wolf et al. (2304.11082) got its careful
-read and is summarized in 3.2/8; Souly et al. (2510.07192) and GoEX
-(2404.06921) were read and are in 2.13 and 3.2's second-pass subsection.
-Still queued:
-
-- **Belrose et al., "Eliciting Latent Predictions from Transformers with
-  the Tuned Lens"** (<https://arxiv.org/abs/2303.08112>, cited by
-  Greshake as a promising interpretability-based defense): detection from
-  inside the model; only relevant as evidence for section 8's "detection
-  isn't containment".
-- **ROPE: Routed Origin Policy Enforcement** (Ma et al.,
-  <https://arxiv.org/abs/2608.27496>, cited by 2612.23265): per-task
-  provenance rules for sensitive tool parameters with a deterministic
-  verifier; the newest member of the 3.14 enforcement cluster. Summarized
-  from its abstract in 3.2's second-pass subsection; read in full to judge
-  how its guarantees compare with Progent's and FORGE's.
-- **The LLMbda Calculus** (Garby, Gordon, Sands,
-  <https://arxiv.org/abs/2602.20064>, cited by 2612.23265): formal
-  calculus for agents, conversations, and information flow; relevant to
-  the Fides/SEAgent/CaMeL thread (3.14).
-- **ControlArena** (UK AI Security Institute,
-  <https://github.com/UKGovernmentBEIS/control-arena>): the AI-control
-  benchmark 2612.23265 evaluates on; the reference environment for
-  studying misaligned-but-capable agents. Worth a look if compartment
-  testing ever adds a sabotage scenario.
+New leads from the 2026-12-19 reads. Done 2026-12-19: Belrose et al., "the
+Tuned Lens" (2303.08112, section 8's detection paragraph); ROPE (2608.27496,
+read in full, 3.2's "New leads" entry); The LLMbda Calculus (2602.20064,
+read in full, same entry); ControlArena (README read, summarized in 3.15,
+hands-on candidate in 10.4). Wolf et al. (2304.11082) got its careful read
+and is summarized in 3.2/8; Souly et al. (2510.07192) and GoEX (2404.06921)
+were read and are in 2.13 and 3.2's second-pass subsection. Nothing left
+queued in this group.
 
 Coding-agent sandboxing and skills (from 2612.11858):
 
@@ -5099,6 +5460,13 @@ work:
   and SnapClaw were read 2026-12-18 (3.14); their mechanisms (rule DSL,
   resolved-object authorization, stepwise permissions) are the ones most
   likely to feed back into compart next.
+- **ControlArena** (UK AI Security Institute,
+  <https://github.com/UKGovernmentBEIS/control-arena>; README read
+  2026-12-19, summarized in 3.15): if compartment testing ever adds a
+  sabotage scenario (a misaligned-but-capable agent, not an injected one),
+  this is the reference environment; its IAC setting (an agent holding a
+  mock cloud account's root credentials) is the closest published analogue
+  to testing compartments against "the agent goes rogue" workloads.
 - Reminder: none of the ~100 systems in section 1 have been installed or
   tested; summaries come from their READMEs and the lists. If a decision
   ever hinges on one, test it in a VM first.

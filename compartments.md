@@ -1818,6 +1818,26 @@ Gemini's system defaults file would be simpler, but Gemini ignores one
 not owned by root, and in a compartment root's files look like
 nobody's.
 
+## Antigravity's login
+
+`compart agy` protects your Google login as `compart gemini` does (see
+"Gemini's login"), with its own provider in
+`compart/profiles/compart-agy.json`. agy's login also has the
+`cloud-platform` scope, so the real token works only on Antigravity's
+model services (`cloudcode-pa`, `daily-cloudcode-pa`, `aicode`, and
+`businessaicode`, all `.googleapis.com`), your userinfo, Google's
+token checks, and refreshes. I found those hosts and paths in agy's
+program, not its documentation, so a new agy may need more; nono's log
+names what it refuses.
+
+Sign in with `compart agy login --no-browser`: it prints a URL; open
+it, sign in, and paste the code. The profile sets
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`, since a compartment has no keyring
+(agy would fall back to a file anyway), and
+`AGY_CLI_DISABLE_AUTO_UPDATE`, since agy can't update its root-owned
+copy. agy and Gemini CLI share the compartment's `~/.gemini`, but not
+logins.
+
 ## Escape hatches
 
 - `COMPART_DISABLE=1 compart claude` (or another harness):

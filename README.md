@@ -25,6 +25,7 @@ compart claude        # Run Claude Code, in myproj's compartment
 compart pi            # pi, in myproj's compartment
 compart goose         # goose (CLI), in myproj's compartment
 compart gemini        # Gemini CLI, in myproj's compartment
+compart agy           # Antigravity's CLI, in myproj's compartment
 compart sh make test  # Run `make test` (or any code an agent wrote)
 compart check         # before you run git after a session you didn't watch
 ```

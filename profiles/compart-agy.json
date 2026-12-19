@@ -1,0 +1,220 @@
+{
+  "meta": {
+    "name": "compart-agy",
+    "description": "nono's default, plus the runtimes nono's harness packs add, Antigravity's state (~/.gemini), and its Google login (phantom tokens only; nono keeps the real ones, which work only for Antigravity's model services, your identity, and refresh) (see profiles/README.md and compartments.md, \"Antigravity's login\")"
+  },
+  "extends": "default",
+  "groups": {
+    "include": [
+      "git_config",
+      "linux_sysfs_read",
+      "node_runtime",
+      "python_runtime",
+      "rust_runtime",
+      "unlink_protection",
+      "user_caches_linux"
+    ]
+  },
+  "security": {
+    "signal_mode": "isolated",
+    "capability_elevation": false
+  },
+  "workdir": {
+    "access": "readwrite"
+  },
+  "filesystem": {
+    "allow": [
+      "$HOME/.gemini"
+    ]
+  },
+  "network": {
+    "allow_domain": [
+      {
+        "domain": "cloudcode-pa.googleapis.com",
+        "endpoints": [
+          {
+            "method": "GET",
+            "path": "/v1internal:*"
+          },
+          {
+            "method": "POST",
+            "path": "/v1internal:*"
+          },
+          {
+            "method": "GET",
+            "path": "/v1internal/**"
+          }
+        ]
+      },
+      {
+        "domain": "daily-cloudcode-pa.googleapis.com",
+        "endpoints": [
+          {
+            "method": "GET",
+            "path": "/v1internal:*"
+          },
+          {
+            "method": "POST",
+            "path": "/v1internal:*"
+          },
+          {
+            "method": "GET",
+            "path": "/v1internal/**"
+          }
+        ]
+      },
+      {
+        "domain": "businessaicode.googleapis.com",
+        "endpoints": [
+          {
+            "method": "GET",
+            "path": "/v1/**"
+          },
+          {
+            "method": "POST",
+            "path": "/v1/**"
+          }
+        ]
+      },
+      {
+        "domain": "aicode.googleapis.com",
+        "endpoints": [
+          {
+            "method": "GET",
+            "path": "/v1/**"
+          },
+          {
+            "method": "POST",
+            "path": "/v1/**"
+          }
+        ]
+      },
+      {
+        "domain": "oauth2.googleapis.com",
+        "endpoints": [
+          {
+            "method": "POST",
+            "path": "/token"
+          },
+          {
+            "method": "POST",
+            "path": "/tokeninfo"
+          }
+        ]
+      },
+      {
+        "domain": "www.googleapis.com",
+        "endpoints": [
+          {
+            "method": "GET",
+            "path": "/oauth2/v2/userinfo"
+          },
+          {
+            "method": "GET",
+            "path": "/oauth2/v3/tokeninfo"
+          },
+          {
+            "method": "POST",
+            "path": "/oauth2/v3/tokeninfo"
+          }
+        ]
+      }
+    ]
+  },
+  "credential_providers": {
+    "agy_google": {
+      "type": "oauth_capture",
+      "token_endpoints": [
+        {
+          "host": "https://oauth2.googleapis.com",
+          "path": "/token",
+          "response_fields": [
+            {
+              "path": "access_token",
+              "kind": "opaque"
+            },
+            {
+              "path": "refresh_token",
+              "kind": "opaque"
+            },
+            {
+              "path": "id_token",
+              "kind": "jwt"
+            }
+          ],
+          "request_body": "auto",
+          "request_nonce_fields": [
+            "refresh_token"
+          ]
+        }
+      ],
+      "api_hosts": [
+        "https://cloudcode-pa.googleapis.com",
+        "https://daily-cloudcode-pa.googleapis.com",
+        "https://businessaicode.googleapis.com",
+        "https://aicode.googleapis.com",
+        "https://oauth2.googleapis.com",
+        "https://www.googleapis.com"
+      ]
+    }
+  },
+  "credential_routes": [
+    {
+      "name": "_auth_google",
+      "provider": "agy_google",
+      "endpoint_policy": {
+        "default": {
+          "decision": "deny"
+        },
+        "allow": [
+          {
+            "method": "GET",
+            "path": "/v1internal:*"
+          },
+          {
+            "method": "POST",
+            "path": "/v1internal:*"
+          },
+          {
+            "method": "GET",
+            "path": "/v1internal/**"
+          },
+          {
+            "method": "GET",
+            "path": "/v1/**"
+          },
+          {
+            "method": "POST",
+            "path": "/v1/**"
+          },
+          {
+            "method": "POST",
+            "path": "/token"
+          },
+          {
+            "method": "POST",
+            "path": "/tokeninfo"
+          },
+          {
+            "method": "GET",
+            "path": "/oauth2/v2/userinfo"
+          },
+          {
+            "method": "GET",
+            "path": "/oauth2/v3/tokeninfo"
+          },
+          {
+            "method": "POST",
+            "path": "/oauth2/v3/tokeninfo"
+          }
+        ]
+      }
+    }
+  ],
+  "environment": {
+    "set_vars": {
+      "AGY_CLI_DISABLE_AUTO_UPDATE": "1",
+      "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"
+    }
+  }
+}

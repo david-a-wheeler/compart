@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -127,6 +127,10 @@ jq -e '.credential_providers.gemini_google as $p | $p.type == "oauth_capture" an
     (.credential_routes | length == 1 and .[0].provider == "gemini_google" and
       .[0].endpoint_policy.default.decision == "deny")' \
   profiles/compart-gemini.json > /dev/null || failed "profiles/compart-gemini.json oauth_capture"
+jq -e '.credential_providers.agy_google.type == "oauth_capture" and
+    (.credential_routes | length == 1 and .[0].provider == "agy_google" and
+      .[0].endpoint_policy.default.decision == "deny")' \
+  profiles/compart-agy.json > /dev/null || failed "profiles/compart-agy.json oauth_capture"
 # No profile of ours grants nono's state (which holds the real tokens),
 # apt's credentials (auth.conf and auth.conf.d, so we grant /etc/apt's
 # other parts one by one), or anything above them.
@@ -562,7 +566,7 @@ case "$(cargs "$fh/projects/p1" x)" in
   *"|--profile|site-claude|"*"|--|site-claude|x|") ;;
   *) failed "compart: a site's harness: $(cargs "$fh/projects/p1" x)" ;;
 esac
-(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude gemini goose pi $' ||
+(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: agy claude gemini goose pi $' ||
   failed "compart --help lists the harnesses (sh isn't one)"
 # Every command (but a harness, whose --help is its own) answers
 # --help, outside a compartment or in one, so you can find out how to
@@ -1413,10 +1417,12 @@ done
 # The real profiles, where nono, its packs, and ours are installed.
 if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-profiles" &&
   grep -q 'nolabs-ai/goose' "$tmp/nono-profiles" && grep -q 'compart-sh' "$tmp/nono-profiles"; then
-  # (compart-gemini is newer, so it may not be installed yet.)
+  # (compart-gemini and compart-agy are newer, so they may not be installed yet.)
   gemini_profile=""
   ! grep -q 'compart-gemini' "$tmp/nono-profiles" || gemini_profile=compart-gemini
-  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${gemini_profile:+"$gemini_profile"} ||
+  agy_profile=""
+  ! grep -q 'compart-agy' "$tmp/nono-profiles" || agy_profile=compart-agy
+  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${gemini_profile:+"$gemini_profile"} ${agy_profile:+"$agy_profile"} ||
     failed "compartment-paths doesn't cover the profiles' grants"
   # Every launch adds compart's profile (--extends compart), which must
   # mediate sockets; and no layer after it may set the value to "off",

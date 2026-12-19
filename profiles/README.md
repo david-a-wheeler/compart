@@ -109,3 +109,8 @@ rule. Record here any known exposure we can't avoid.
   Google tokens in nono's own state and gives Gemini only phantoms, and
   limits where the real ones work (see `compartments.md`, "Gemini's
   login").
+- `compart-agy.json`: what `compart agy` uses: the same as
+  `compart-gemini.json`, but for Antigravity's hosts (see
+  `compartments.md`, "Antigravity's login"). nono's
+  `nolabs-ai/antigravity` pack adds little but reading all of
+  `~/.gemini`, so we don't use it.

@@ -1414,6 +1414,16 @@ for h in harnesses/*; do
   out="$(harness_mode=profile; profile=""; . "$h" < /dev/null; printf '%s' "$profile")"
   case "$out" in '' | *[!a-z0-9/-]*) failed "$h: profile mode gave '$out'" ;; esac
 done
+# Every harness that runs an AI agent (all but sh, a plain shell) has
+# its transcripts copied: lib/transcript-stores has a store named for
+# it (NAME, or NAME-SOMETHING; a NAME-gui shares NAME's). See AGENTS.md.
+stores="$(awk '!/^#/ && NF { print $1 }' lib/transcript-stores)"
+for h in harnesses/*; do
+  hn="${h##*/}"
+  case "$hn" in sh | *[!a-z0-9-]*) continue ;; esac
+  printf '%s\n' "$stores" | grep -q -E "^${hn%-gui}(-|\$)" ||
+    failed "$h: no store for its transcripts in lib/transcript-stores"
+done
 # The real profiles, where nono, its packs, and ours are installed.
 if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-profiles" &&
   grep -q 'nolabs-ai/goose' "$tmp/nono-profiles" && grep -q 'compart-sh' "$tmp/nono-profiles"; then

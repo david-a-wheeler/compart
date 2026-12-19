@@ -161,6 +161,16 @@ outside the compartment. Instead, Compart's own `systemd-run` runs the
 command in the compartment, so those programs work. See
 compartments.md, "systemd-run".
 
+## Show web pages' URLs; don't open a browser for them
+
+A program that opens a web page (e.g., to sign in) calls `xdg-open`.
+Compart's own `xdg-open` shows you the URL to open in your own
+browser, rather than reach your desktop (which would let a compartment
+open pages, and maybe more, unasked) or run a browser in the
+compartment for signing in (whose cookies the agent could read). One
+stand-in covers every program, so no harness needs its own fix. See
+compartments.md, "Opening web pages".
+
 ## Protect git outside the sandbox, not inside
 
 An agent can write its workspace's `.git`, and git then runs what it

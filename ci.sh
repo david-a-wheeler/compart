@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy harnesses/agy-gui harnesses/agy-ide"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/shims/xdg-open lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy harnesses/agy-gui harnesses/agy-ide"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -1346,6 +1346,20 @@ else
   # shellcheck disable=SC2086 # PIDs.
   kill $cpids 2> /dev/null || :
 fi
+
+step "xdg-open (lib/shims)"
+# A web page's URL is shown, not opened (with no terminal, on stderr);
+# anything else goes to the real xdg-open.
+mkdir -p "$tmp/xo-bin"
+printf '#!/bin/sh\necho "real $*"\n' > "$tmp/xo-bin/xdg-open"
+chmod 755 "$tmp/xo-bin/xdg-open"
+xo() { PATH="$SCRIPT_DIR/lib/shims:$tmp/xo-bin:$PATH" setsid -w xdg-open "$@"; }
+out="$(xo 'https://example.com/a?b=c' 2>&1)" || failed "xdg-open of a URL failed"
+case "$out" in *'  https://example.com/a?b=c'*) ;; *) failed "xdg-open didn't show the URL: $out" ;; esac
+case "$out" in *real*) failed "xdg-open opened a URL with the real one" ;; esac
+[ "$(xo "$tmp/x.pdf" 2> /dev/null)" = "real $tmp/x.pdf" ] || failed "xdg-open of a file doesn't run the real one"
+xo "$(printf 'https://e.com/\033]52;c;eA==\a')" > /dev/null 2>&1 && failed "xdg-open showed a URL with control characters"
+xo 'https://e.com/a b' > /dev/null 2>&1 && failed "xdg-open showed a URL with a space"
 
 step "systemd-run (lib/shims)"
 # A stand-in for the real one, after ours in PATH, for --version.

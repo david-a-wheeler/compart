@@ -931,6 +931,30 @@ display). It runs the command in the compartment:
   timers and other triggers.
 - `--version` and `--help` run the real `systemd-run`.
 
+### Opening web pages
+
+A compartment can't reach your desktop's browser, on purpose, so a
+program that opens a web page (e.g., "Continue with Google" in the
+Antigravity App) would do nothing. Nearly every program opens one
+with `xdg-open` (Electron's `shell.openExternal`, Go's usual browser
+package, VS Code, ...), so Compart puts its own `xdg-open`
+(`lib/shims/`) first in every compartment's `PATH`, as it does
+`systemd-run`. For an `http` or `https` URL, it shows you the URL on
+your terminal (or, with none, on its standard error), to open in your
+own browser if you expect it; a program in the compartment chose it.
+It refuses a URL with spaces or other unprintable characters, so one
+can't act on your terminal or hide part of itself. Anything else
+(e.g., a file) goes to the real `xdg-open`, inside the compartment.
+
+To sign in this way, use the program's code-paste option: sign in in
+your browser, then paste the code it shows into the program. A sign-in
+that sends your browser back to `localhost` can't reach the
+compartment's own loopback.
+
+We don't run a browser in the compartment for signing in: its profile
+would then hold your session cookies (e.g., your whole Google account,
+not one scoped login), where the agent could read them.
+
 ### Snapshots
 
 An agent can damage its workspace, by mistake or on purpose, and its

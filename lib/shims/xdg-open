@@ -1,0 +1,40 @@
+#!/bin/sh
+# xdg-open, for a compartment. A compartment can't reach your desktop's
+# browser, on purpose, so a program that opens a web page (e.g., to
+# sign in) would otherwise do nothing. So compart-enter puts this first
+# in PATH. For an http or https URL, it shows you the URL, on your
+# terminal (or else its stderr), to open yourself if you trust it; a
+# program in the compartment chose it. Anything else goes to the real
+# xdg-open, which opens it in the compartment (e.g., a file, with a
+# program there). See compartments.md, "Opening web pages".
+set -eu
+me="xdg-open (compart's)"
+case "${1:-}" in
+  http://* | https://*)
+    [ "$#" -eq 1 ] || {
+      echo "$me: one URL at a time" >&2
+      exit 1
+    }
+    # Printable ASCII only, so it can't act on your terminal or hide
+    # part of itself.
+    if printf '%s' "$1" | LC_ALL=C grep -q '[^!-~]'; then
+      echo "$me: refusing a URL with spaces or other unprintable characters" >&2
+      exit 1
+    fi
+    msg="
+compart: a program in this compartment asks you to open this URL in
+your browser. Open it only if you expect it (e.g., you asked to sign in):
+
+  $1
+"
+    { printf '%s\n' "$msg" > /dev/tty; } 2> /dev/null || printf '%s\n' "$msg" >&2
+    exit 0
+    ;;
+esac
+here=$(dirname "$0")
+IFS=:
+for d in $PATH; do
+  [ "$d" = "$here" ] || [ ! -x "$d/xdg-open" ] || exec "$d/xdg-open" "$@"
+done
+echo "$me: no other xdg-open in PATH" >&2
+exit 1

@@ -2288,11 +2288,11 @@ worth noting, most of which nono should be checked against:
    always-denied metadata list `169.254.169.254`, `fd00:ec2::254`,
    `metadata.google.internal`, `metadata.azure.internal`; config
    entries can't overlap those). Both projects converged here; good.
-   (nono sources, as cloned 2026-12-15 from
+   (nono sources, v0.84.0 (cloned 2026-12-19), from
    <https://github.com/always-further/nono>:
    `crates/nono-proxy/src/connect.rs` lines ~59, ~250-291 for the
    re-resolve-and-dial-IP logic; `crates/nono-proxy/src/config.rs`
-   lines ~680-745 for <code>ALWAYS_DEN&#73;ED_HOSTS</code> and the link-local checks.)
+   lines ~692-759 for <code>ALWAYS_DEN&#73;ED_HOSTS</code> and the link-local checks.)
 2. **Ambiguous request-target refusal.** srt has
    `network.ambiguousRequestTarget` (default `refuse`): dot segments,
    `%2e`, backslashes, and leading-slash runs are refused because
@@ -2301,7 +2301,7 @@ worth noting, most of which nono should be checked against:
    `refuses_ambiguous_path` with the same rationale ("segments an
    upstream may resolve differently than the endpoint policy matcher").*
    This is request-smuggling-aware policy matching; keep it. (nono:
-   `crates/nono-proxy/src/config.rs` lines ~1580-1600, same clone.)
+   `crates/nono-proxy/src/config.rs` lines ~1587-1605, same clone.)
 3. **`requireHostMatch`** (421 when Host/SNI/authority disagree with
    the dialed host) and **`refuseOpaqueTunnels`** (refuse CONNECTs the
    filter can't inspect, e.g. SSH through the proxy). I didn't find

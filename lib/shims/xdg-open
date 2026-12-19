@@ -4,11 +4,51 @@
 # sign in) would otherwise do nothing. So compart-enter puts this first
 # in PATH. For an http or https URL, it shows you the URL, on your
 # terminal (or else its stderr), to open yourself if you trust it; a
-# program in the compartment chose it. Anything else goes to the real
-# xdg-open, which opens it in the compartment (e.g., a file, with a
-# program there). See compartments.md, "Opening web pages".
+# program in the compartment chose it. If the URL asks to return to
+# this compartment's own loopback (an OAuth redirect_uri of localhost
+# or 127.0.0.1), which your browser can't reach, it then asks you for
+# the address your browser couldn't load, and loads it here. Anything
+# else goes to the real xdg-open, which opens it in the compartment
+# (e.g., a file, with a program there). See compartments.md, "Opening
+# web pages".
 set -eu
 me="xdg-open (compart's)"
+
+# tell MESSAGE: show MESSAGE on the terminal, or else on stderr.
+tell() {
+  { printf '%s\n' "$1" > /dev/tty; } 2> /dev/null || printf '%s\n' "$1" >&2
+}
+
+# ask_return PORT: ask for the address the browser couldn't load (on
+# this compartment's loopback, port PORT), and load it here, where the
+# program that asked is listening.
+ask_return() {
+  prompt="After you sign in, your browser can't load a page at localhost or 127.0.0.1 (port $1). Copy that page's whole address from your browser, and paste it here, so the program that asked gets it."
+  if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v zenity > /dev/null; then
+    back="$(zenity --entry --title="Finish signing in (compart)" --text="$prompt" --width=600 2> /dev/null)" || return 0
+  else
+    tell "$prompt"
+    printf 'Address: ' > /dev/tty
+    IFS= read -r back < /dev/tty || return 0
+  fi
+  case "$back" in
+    http://localhost:"$1"/* | http://127.0.0.1:"$1"/*) ;;
+    *)
+      tell "$me: that isn't an address at localhost or 127.0.0.1, port $1; not loading it."
+      return 0
+      ;;
+  esac
+  if printf '%s' "$back" | LC_ALL=C grep -q '[^!-~]'; then
+    tell "$me: that address has spaces or other unprintable characters; not loading it."
+    return 0
+  fi
+  if curl -fsS --noproxy '*' --max-time 30 -o /dev/null "$back"; then
+    tell "$me: delivered your sign-in to the program that asked."
+  else
+    tell "$me: couldn't deliver your sign-in (did the program stop waiting?); try again."
+  fi
+}
+
 case "${1:-}" in
   http://* | https://*)
     [ "$#" -eq 1 ] || {
@@ -21,13 +61,17 @@ case "${1:-}" in
       echo "$me: refusing a URL with spaces or other unprintable characters" >&2
       exit 1
     fi
-    msg="
+    tell "
 compart: a program in this compartment asks you to open this URL in
 your browser. Open it only if you expect it (e.g., you asked to sign in):
 
   $1
 "
-    { printf '%s\n' "$msg" > /dev/tty; } 2> /dev/null || printf '%s\n' "$msg" >&2
+    # Its redirect_uri's port, if it returns to this loopback.
+    port="$(printf '%s\n' "$1" | sed -n -E \
+      's/.*[?&]redirect_uri=http(%3A|:)(%2F|\/)(%2F|\/)(localhost|127\.0\.0\.1)(%3A|:)([0-9]+)([%&/].*)?$/\6/p')"
+    # In the background, so the program isn't kept waiting for us.
+    [ -z "$port" ] || ask_return "$port" &
     exit 0
     ;;
 esac

@@ -165,7 +165,9 @@ compartments.md, "systemd-run".
 
 A program that opens a web page (e.g., to sign in) calls `xdg-open`.
 Compart's own `xdg-open` shows you the URL to open in your own
-browser, rather than reach your desktop (which would let a compartment
+browser (and, for a sign-in that returns to the compartment's
+loopback, takes the address your browser couldn't load and loads it
+there), rather than reach your desktop (which would let a compartment
 open pages, and maybe more, unasked) or run a browser in the
 compartment for signing in (whose cookies the agent could read). One
 stand-in covers every program, so no harness needs its own fix. See

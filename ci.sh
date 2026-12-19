@@ -1360,6 +1360,24 @@ case "$out" in *real*) failed "xdg-open opened a URL with the real one" ;; esac
 [ "$(xo "$tmp/x.pdf" 2> /dev/null)" = "real $tmp/x.pdf" ] || failed "xdg-open of a file doesn't run the real one"
 xo "$(printf 'https://e.com/\033]52;c;eA==\a')" > /dev/null 2>&1 && failed "xdg-open showed a URL with control characters"
 xo 'https://e.com/a b' > /dev/null 2>&1 && failed "xdg-open showed a URL with a space"
+# A sign-in that returns to this loopback: it asks for the address the
+# browser couldn't load (here, on a pseudo-terminal, from script), and
+# loads it, but only at the port the URL named.
+xo_return() { # PASTED: run xdg-open on a URL that returns to $xo_port.
+  (sleep 1 && printf '%s\n' "$1" && sleep 3) |
+    env -u WAYLAND_DISPLAY PATH="$SCRIPT_DIR/lib/shims:$PATH" script -qec \
+      "xdg-open 'https://e.com/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A$xo_port%2Fcb&state=s'; sleep 3" /dev/null > /dev/null
+}
+python3 -I tests/one-request-server.py "$tmp/xo-port" "$tmp/xo-got" &
+xo_srv=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/xo-port" ] || sleep 0.2; done
+xo_port="$(cat "$tmp/xo-port")"
+xo_return "http://127.0.0.1:1/cb?code=wrong"
+[ ! -e "$tmp/xo-got" ] || failed "xdg-open loaded a returned address at another port"
+xo_return "http://127.0.0.1:$xo_port/cb?code=abc"
+[ "$(cat "$tmp/xo-got" 2> /dev/null)" = "/cb?code=abc" ] || failed "xdg-open didn't deliver a sign-in's returned address"
+kill "$xo_srv" 2> /dev/null || :
+wait "$xo_srv" 2> /dev/null || :
 
 step "systemd-run (lib/shims)"
 # A stand-in for the real one, after ours in PATH, for --version.

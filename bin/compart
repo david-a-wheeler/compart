@@ -87,7 +87,9 @@ command's details, run compart COMMAND --help (a harness's is its own).
   policy          show or change what the workspace's agents may do
   help, --help    show this
 
-See compartments.md.
+We suggest occasoinally using "compart logs review" to learn from logs.
+
+For more information see compartments.md.
 EOF
 }
 

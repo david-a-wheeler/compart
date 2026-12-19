@@ -1,0 +1,33 @@
+# compart gemini [ARGUMENT...]: Gemini CLI (see harnesses/README.md).
+#
+# nono has no pack for Gemini CLI, so compart-gemini
+# (profiles/compart-gemini.json) extends nono's default profile, as its
+# packs do. Each compartment has its own ~/.gemini (see
+# compartment-paths), so you log in, and answer Gemini's first-run
+# questions, in each. nono keeps the real tokens; ~/.gemini holds only
+# its phantoms, so we refuse a real login there. compartments.md,
+# "Gemini's login", says why.
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode, lib, and yolo before sourcing this file.
+profile=compart-gemini
+[ "$harness_mode" = run ] || return 0
+command -v gemini > /dev/null || die "Gemini CLI (gemini) isn't installed."
+
+gemini_creds="$(state_path "$HOME/.gemini")/oauth_creds.json"
+if [ -f "$gemini_creds" ]; then
+  gemini_refresh="$(jq -r '.refresh_token // empty' "$gemini_creds" 2> /dev/null)" ||
+    die "can't read $gemini_creds; delete it, then log in again."
+  case "$gemini_refresh" in
+    '' | nono_*) ;;
+    *) die "$gemini_creds holds a real Google login, which agents could read. Delete it, remove Gemini CLI's access in your Google account's security settings (third-party connections), then run compart gemini and log in again (see compartments.md, \"Gemini's login\")." ;;
+  esac
+fi
+# Our defaults (no auto-update or usage statistics; read AGENTS.md
+# too), which your own settings can change. Gemini can't update its
+# root-owned copy anyway, and the network policy refuses its usage
+# statistics.
+GEMINI_CLI_SYSTEM_DEFAULTS_PATH="$lib/gemini-defaults.json"
+export GEMINI_CLI_SYSTEM_DEFAULTS_PATH
+if "$yolo"; then
+  set -- --approval-mode=yolo "$@"
+fi
+set -- --read-file "$GEMINI_CLI_SYSTEM_DEFAULTS_PATH" -- gemini "$@"

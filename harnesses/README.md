@@ -35,8 +35,9 @@ don't name it.
 
 It can use Compart's die MESSAGE (stop with MESSAGE), state_path PATH
 (where the compartment's private copy of PATH is; see
-compartment-paths), $dossier (the workspace's dossier), and $harness
-(the name it was run as). Name its own variables with a prefix of its
+compartment-paths), $dossier (the workspace's dossier), $harness
+(the name it was run as), and $lib (Compart's lib directory, e.g., for
+a file of its own there). Name its own variables with a prefix of its
 own, so it can't change Compart's. Put what every compartment shares
 in Compart's lib/compartment-paths, and what's private there too.
 

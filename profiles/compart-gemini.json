@@ -1,0 +1,96 @@
+{
+  "meta": {
+    "name": "compart-gemini",
+    "description": "nono's default, plus the runtimes nono's harness packs add, Gemini CLI's state (~/.gemini), and its Google login (phantom tokens only; nono keeps the real ones, which work only for Gemini Code Assist, your identity, and refresh) (see profiles/README.md and compartments.md, \"Gemini's login\")"
+  },
+  "extends": "default",
+  "groups": {
+    "include": [
+      "git_config",
+      "linux_sysfs_read",
+      "node_runtime",
+      "python_runtime",
+      "rust_runtime",
+      "unlink_protection",
+      "user_caches_linux"
+    ]
+  },
+  "security": {
+    "signal_mode": "isolated",
+    "capability_elevation": false
+  },
+  "workdir": {
+    "access": "readwrite"
+  },
+  "filesystem": {
+    "allow": [
+      "$HOME/.gemini"
+    ]
+  },
+  "network": {
+    "allow_domain": [
+      {"domain": "cloudcode-pa.googleapis.com", "endpoints": [
+        {"method": "GET", "path": "/v1internal:*"},
+        {"method": "POST", "path": "/v1internal:*"},
+        {"method": "GET", "path": "/v1internal/**"}
+      ]},
+      {"domain": "oauth2.googleapis.com", "endpoints": [
+        {"method": "POST", "path": "/token"},
+        {"method": "POST", "path": "/tokeninfo"}
+      ]},
+      {"domain": "www.googleapis.com", "endpoints": [
+        {"method": "GET", "path": "/oauth2/v2/userinfo"}
+      ]}
+    ]
+  },
+  "credential_providers": {
+    "gemini_google": {
+      "type": "oauth_capture",
+      "token_endpoints": [
+        {
+          "host": "https://oauth2.googleapis.com",
+          "path": "/token",
+          "response_fields": [
+            {"path": "access_token", "kind": "opaque"},
+            {"path": "refresh_token", "kind": "opaque"},
+            {"path": "id_token", "kind": "jwt"}
+          ],
+          "request_body": "auto",
+          "request_nonce_fields": ["refresh_token"]
+        }
+      ],
+      "api_hosts": [
+        "https://cloudcode-pa.googleapis.com",
+        "https://oauth2.googleapis.com",
+        "https://www.googleapis.com"
+      ],
+      "credential_store": {
+        "type": "file_json",
+        "path": "$HOME/.gemini/oauth_creds.json",
+        "phantom_fields": ["access_token", "refresh_token"]
+      }
+    }
+  },
+  "credential_routes": [
+    {
+      "name": "_auth_google",
+      "provider": "gemini_google",
+      "endpoint_policy": {
+        "default": {"decision": "deny"},
+        "allow": [
+          {"method": "GET", "path": "/v1internal:*"},
+          {"method": "POST", "path": "/v1internal:*"},
+          {"method": "GET", "path": "/v1internal/**"},
+          {"method": "POST", "path": "/token"},
+          {"method": "POST", "path": "/tokeninfo"},
+          {"method": "GET", "path": "/oauth2/v2/userinfo"}
+        ]
+      }
+    }
+  ],
+  "environment": {
+    "set_vars": {
+      "NO_BROWSER": "true"
+    }
+  }
+}

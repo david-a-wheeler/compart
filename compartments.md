@@ -1774,6 +1774,47 @@ shows when it refuses one), so I believe a path of
 `/v1/mcp/mcpsrv_ID/**` allows just that one; that's from the log, not
 tested.
 
+## Gemini's login
+
+`compart gemini` protects your Google login the way `compart claude`
+protects Claude's (see "Claude's login"): nono's `oauth_capture` (in
+`compart/profiles/compart-gemini.json`) intercepts Google's token
+endpoint (`https://oauth2.googleapis.com/token`), keeps the real
+tokens, and gives Gemini phantoms, which it saves in
+`~/.gemini/oauth_creds.json`.
+
+A Google login is broader than Claude's. Gemini asks for the
+`cloud-platform` scope, which reaches every Google Cloud project you
+can, so the real token mustn't work everywhere Google accepts it. The
+credential route's endpoint policy lets nono swap in the real token
+only for Gemini Code Assist (`cloudcode-pa.googleapis.com`,
+`/v1internal...`), Google's userinfo (your email address, which Gemini
+shows you), its token check (`/tokeninfo`), and refreshes; the network
+policy refuses those hosts' other paths. An agent can still use Gemini
+Code Assist as you while it runs, as Gemini itself does.
+
+Each compartment has its own `~/.gemini`, so you log in in each. That's
+simpler than Claude's shared file: Gemini replaces its files by
+rename, which would break a link to a shared one. The profile sets
+`NO_BROWSER=true`, so Gemini prints a URL instead of opening a browser
+that couldn't reach the compartment's own loopback: open it, sign in,
+and paste the code Google shows you. nono keeps the real tokens for up
+to 90 days; after that, log in again.
+
+`compart gemini` refuses to start if the compartment's
+`oauth_creds.json` holds a real refresh token (anything not starting
+with `nono_`), e.g., one copied in. Delete the file, remove Gemini
+CLI's access in your Google account's security settings (third-party
+connections), and log in again. Don't set
+`GEMINI_FORCE_ENCRYPTED_FILE_STORAGE`: Gemini's encrypted file uses a
+key anyone can derive, and `compart gemini` can't check it.
+
+`compart gemini` also points `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` at
+`lib/gemini-defaults.json`, which turns off Gemini's auto-update (it
+can't update a root-owned copy anyway) and usage statistics (which the
+network policy refuses), and has it read `AGENTS.md` as well as
+`GEMINI.md`. Your own settings override them.
+
 ## Escape hatches
 
 - `COMPART_DISABLE=1 compart claude` (or another harness):

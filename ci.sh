@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -115,8 +115,18 @@ jq -e '.filesystem.allow[0] as $creds | .credential_providers.claude_code.type =
 # picks the first matching route by name, so the oauth route must sort
 # before nono's "_ep_HOST" routes from allow_domain (see compartments.md,
 # "Claude's login").
-jq -e '.credential_routes | all(.name < "_ep_")' profiles/compart-claude.json > /dev/null ||
-  failed "profiles/compart-claude.json credential route name sorts after nono's _ep_ routes"
+for f in profiles/*.json; do
+  jq -e '.credential_routes // [] | all(.name < "_ep_")' "$f" > /dev/null ||
+    failed "$f credential route name sorts after nono's _ep_ routes"
+done
+# Gemini's login: nono captures the real tokens, the file Gemini
+# writes holds the phantoms, and the real token works only where the
+# route's endpoint policy allows (see compartments.md, "Gemini's login").
+jq -e '.credential_providers.gemini_google as $p | $p.type == "oauth_capture" and
+    ($p.credential_store.path == "$HOME/.gemini/oauth_creds.json") and
+    (.credential_routes | length == 1 and .[0].provider == "gemini_google" and
+      .[0].endpoint_policy.default.decision == "deny")' \
+  profiles/compart-gemini.json > /dev/null || failed "profiles/compart-gemini.json oauth_capture"
 # No profile of ours grants nono's state (which holds the real tokens),
 # apt's credentials (auth.conf and auth.conf.d, so we grant /etc/apt's
 # other parts one by one), or anything above them.
@@ -552,7 +562,7 @@ case "$(cargs "$fh/projects/p1" x)" in
   *"|--profile|site-claude|"*"|--|site-claude|x|") ;;
   *) failed "compart: a site's harness: $(cargs "$fh/projects/p1" x)" ;;
 esac
-(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude goose pi $' ||
+(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude gemini goose pi $' ||
   failed "compart --help lists the harnesses (sh isn't one)"
 # Every command (but a harness, whose --help is its own) answers
 # --help, outside a compartment or in one, so you can find out how to
@@ -1403,7 +1413,10 @@ done
 # The real profiles, where nono, its packs, and ours are installed.
 if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-profiles" &&
   grep -q 'nolabs-ai/goose' "$tmp/nono-profiles" && grep -q 'compart-sh' "$tmp/nono-profiles"; then
-  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ||
+  # (compart-gemini is newer, so it may not be installed yet.)
+  gemini_profile=""
+  ! grep -q 'compart-gemini' "$tmp/nono-profiles" || gemini_profile=compart-gemini
+  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${gemini_profile:+"$gemini_profile"} ||
     failed "compartment-paths doesn't cover the profiles' grants"
   # Every launch adds compart's profile (--extends compart), which must
   # mediate sockets; and no layer after it may set the value to "off",

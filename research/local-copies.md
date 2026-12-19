@@ -11,6 +11,14 @@ bottom. Conventions:
   an HTML/PDF page, both the original and a `.txt` are kept; grep the
   `.txt` to check a quote fast, open the original to see the page as
   published.
+- `sources/` is gitignored and deliberately **not** checked in, for two
+  reasons: (1) this repo's purpose is to sandbox agents and to give a
+  high-level justification of why it does what it does (the research
+  survey's job), not to be a public cache of every related paper; and
+  (2) some of that material we legally can't share anyway. The survey
+  cites everything by external URL, so it stays readable and portable;
+  `sources/` is only a local convenience for double-checking quotes.
+  (Same note in `.gitignore`.)
 - "Fetched" is the date I pulled the copy (2026-12-15 unless noted).
   Sites change; if a local copy and the live page disagree, the local
   copy is what the survey was written from.
@@ -314,14 +322,23 @@ change upstream.
 
 ## 7. Cloned repositories (bulkhead, compart, nono)
 
-These are full git clones in the workspace, not single-file downloads.
-The survey cites specific files in them; the local paths are:
+These are full git clones, not single-file downloads. The survey cites
+specific files in them. **Always cite these repos by their clone URLs
+below, not by local paths**: local layouts vary by checkout, and the
+nono clone in particular is gitignored and not checked in.
 
-| Repo | Clone URL | Local path | Files cited in the survey |
+The local paths below are relative to the compart repo root (this repo,
+which contains `research/`). The research lives here, so someone with
+just compart can re-create the layout by cloning nono into `nono/` (it
+is gitignored; see `.gitignore`). bulkhead is a separate repo; in the
+current workspace it is the parent directory this compart checkout is
+nested in.
+
+| Repo | Clone URL | Local path (rel. to compart repo root) | Files cited in the survey |
 | ----- | --------- | ----- | ------------------------------------------- |
-| bulkhead | <https://github.com/david-a-wheeler/bulkhead> | `bulkhead/` | `README.md`, `architecture.md`, `research.md` (merged into the survey and deleted 2026-12-18; see git history), `local-ai-plan.md`, `config.sh`, `manage-models.sh`, `goose.md`, `nftables.template.conf` (lines 38-40, the DNS gap) |
-| compart | <https://github.com/david-a-wheeler/compart> | `compart/` | `README.md`, `design.md`, `compartments.md`, `ASSURANCE_CASE.md`, `other-sandboxes.md` (merged into the survey and deleted 2026-12-18; see git history), `history/threat-model.md` |
-| nono | <https://github.com/always-further/nono> | `nono/` | `README.md`, `crates/nono/src/sandbox/linux.rs` (io_uring/ seccomp), `crates/nono-proxy/src/connect.rs` (re-resolve-and-dial), `crates/nono-proxy/src/config.rs` (<code>ALWAYS_DEN&#73;ED_HOSTS</code>, ambiguous-path refusal), `crates/nono-proxy/src/filter.rs`, `crates/nono-proxy/src/tls_intercept/` |
+| bulkhead | <https://github.com/david-a-wheeler/bulkhead> | `bulkhead/` (the parent workspace; a separate repo) | `README.md`, `architecture.md`, `research.md` (merged into the survey and deleted 2026-12-18; see git history), `local-ai-plan.md`, `config.sh`, `manage-models.sh`, `goose.md`, `nftables.template.conf` (lines 38-40, the DNS gap) |
+| compart | <https://github.com/david-a-wheeler/compart> | `compart/` (this repo) | `README.md`, `design.md`, `compartments.md`, `ASSURANCE_CASE.md`, `other-sandboxes.md` (merged into the survey and deleted 2026-12-18; see git history), `history/threat-model.md` |
+| nono | <https://github.com/always-further/nono> | `nono/` (nested clone; gitignored) | `README.md`, `crates/nono/src/sandbox/linux.rs` (io_uring/ seccomp), `crates/nono-proxy/src/connect.rs` (re-resolve-and-dial), `crates/nono-proxy/src/config.rs` (<code>ALWAYS_DEN&#73;ED_HOSTS</code>, ambiguous-path refusal), `crates/nono-proxy/src/filter.rs`, `crates/nono-proxy/src/tls_intercept/` |
 
 ## 8. Sources NOT stored locally (link-checked only)
 

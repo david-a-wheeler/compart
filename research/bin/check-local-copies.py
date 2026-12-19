@@ -35,6 +35,29 @@ import sys
 # with one of these must exist on disk (a broken map entry if not).
 LOCAL_DIRS = {"sources", "bulkhead", "compart", "nono"}
 
+
+def resolve_local(path, root):
+    """Resolve a map local-path token to disk.
+
+    ``sources/`` lives under research/ (``root``). The repo clones in
+    local-copies.md section 7 don't: they're resolved relative to the
+    compart repo root (the parent of research/). "compart" is that repo
+    root itself, "nono" is a nested clone under it (gitignored), and
+    "bulkhead" is the workspace this compart checkout is nested in. See
+    local-copies.md section 7.
+    """
+    first, _, rest = path.partition("/")
+    repo_root = os.path.join(root, "..")
+    if first == "compart":
+        return os.path.join(repo_root, rest) if rest else repo_root
+    if first == "nono":
+        base = os.path.join(repo_root, "nono")
+        return os.path.join(base, rest) if rest else base
+    if first == "bulkhead":
+        base = os.path.join(repo_root, "..")
+        return os.path.join(base, rest) if rest else base
+    return os.path.join(root, path)
+
 URL_RE = re.compile(r"https?://[^\s<>()\]`\"']+")
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 BARE_EXT_RE = re.compile(r"^\.[a-z0-9]{1,5}$")          # e.g. `.txt`
@@ -156,7 +179,7 @@ def main():
 
         # 1. Every local copy the map lists must exist on disk.
         for kind, path in row["locals"]:
-            full = os.path.join(root, path)
+            full = resolve_local(path, root)
             if kind == "expected":
                 if not os.path.exists(full):
                     missing.append(f"{label}: {path} does not exist")

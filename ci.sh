@@ -1844,11 +1844,13 @@ step "compart stands on its own"
 # files (see harnesses/README.md). history/ is exempt: it's the design
 # notes from when compart was part of that project, as written. So is
 # research/: its survey compares that project and compart with others.
-# .tmp/ holds this script's test files, whose paths may name the
-# site. So do the gitignored ","-prefixed files that people keep here
-# as scratch (a captured log, say). The pattern is split, so it doesn't
-# match itself.
-if grep -r -n -I --exclude-dir=.git --exclude-dir=.tmp --exclude-dir=history --exclude-dir=research --exclude=',*' --exclude-dir=',*' -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-gui|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
+# So is nono/: a nested clone of another project's sandbox tool, kept
+# (gitignored) only so the research can cite its files; it's not
+# compart's code. .tmp/ holds this script's test files, whose paths may
+# name the site. So do the gitignored ","-prefixed files that people
+# keep here as scratch (a captured log, say). The pattern is split, so
+# it doesn't match itself.
+if grep -r -n -I --exclude-dir=.git --exclude-dir=.tmp --exclude-dir=history --exclude-dir=research --exclude-dir=nono --exclude=',*' --exclude-dir=',*' -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-gui|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
   cat "$tmp/outside" >&2
   failed "these lines are about one site, not compart"
 fi

@@ -4,8 +4,19 @@ __pycache__/
 ,*
 # Where ci.sh keeps its scratch workspaces when it has no dossier.
 .tmp/
-# Downloaded research source material. Not ours to check in.
+# Downloaded research source material, mapped in research/local-copies.md.
+# We don't check it in, for two reasons: (1) this repo's purpose is to
+# sandbox agents and to give a high-level justification of why it does
+# what it does (the research survey's job), not to be a public cache of
+# every related paper; and (2) some of that material we legally can't
+# share anyway. See research/local-copies.md for the same note.
 research/sources/
+# The nono clone the research cites files from (research/local-copies.md
+# section 7), cloned here so someone with just compart can re-create the
+# layout. It's a nested git repo, so git would track it as a gitlink
+# rather than ignore it on its own; ignore it explicitly. Always cite
+# nono by its external URL, never by this path.
+/nono/
 # Build outputs from research/Makefile.
 research/sandbox-survey.html
 research/sandbox-survey.pdf

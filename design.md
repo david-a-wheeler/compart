@@ -180,7 +180,7 @@ only through nono's proxy, so an agent can't take your login. See
 
 Each harness is one sourced file, and a site's files (in
 `/usr/local/etc/compart`, owned by root) may replace or add harnesses,
-an `env.sh`, and git hooks. So adding a harness, or adapting Compart to
+an `env.sh`, git hooks, and transcript stores. So adding a harness, or adapting Compart to
 one site, needs no change to Compart's code. They run outside every
 sandbox, so only root may change them.
 
@@ -255,6 +255,12 @@ agent can. Decisions a later change might undo:
   tampering: we warn rather than copy through it, since following it
   could copy your other files. A deleted source isn't, since harnesses
   delete sessions. Stopping the session instead is a known gap.
+- Every harness that runs an agent must have a store (`ci.sh` checks
+  Compart's), and a site lists its own harnesses' stores in its own
+  `transcript-stores`. Without that, a site's harness would go
+  unrecorded and nothing would say so. A site's store, like ours, must
+  be in a path private to the compartment, and can't reuse a name, so
+  it can't take over another's copies.
 - Not a log at the inference engine or a provider's proxy: that would
   see every workspace at once (too much in one place), and can't
   separate them for analysis.

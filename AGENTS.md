@@ -18,7 +18,8 @@ anything you'd change); `compartments.md` (long) says how it works.
   for the obvious cases.
 - Every harness that runs an AI agent must have its transcripts (what
   the agent did, said, and thought) copied out of the compartment: add
-  its stores to `lib/transcript-stores` (`ci.sh` checks there's one),
+  its stores to `lib/transcript-stores` (`ci.sh` checks there's one;
+  a site's harness uses the site's `transcript-stores`),
   and confirm with a real session that the copies appear without
   warnings.
 - Record a decision a later reader might undo by mistake in

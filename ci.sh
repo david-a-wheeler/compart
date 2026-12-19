@@ -1525,7 +1525,9 @@ cc="$td/state/$(printf '%s' "${thp#/}/.claude" | tr '/' '%')"
 pc="$td/state/$(printf '%s' "${thp#/}/.pi/agent/sessions" | tr '/' '%')"
 mkdir -p "$cc/projects/-w" "$pc/--w--"
 tr_out="$td/logs/transcripts"
-trc() { HOME="$thp" bin/compart-transcripts copy "$td" "${1:-30}"; }
+tsite="$tmp/tsite"
+mkdir -p "$tsite"
+trc() { HOME="$thp" COMPART_SITE_DIR="$tsite" bin/compart-transcripts copy "$td" "${1:-30}"; }
 # events: the event log, all of it.
 events() { cat "$tr_out"/events-*.log 2> /dev/null || :; }
 printf '{"a":1}\n' > "$cc/projects/-w/s1.jsonl"
@@ -1539,6 +1541,15 @@ m1="$tr_out/claude/-w%2Fs1.jsonl"
 [ "$(cat "$m1" 2> /dev/null)" = '{"a":1}' ] || failed "a transcript is copied"
 [ "$(cat "$tr_out/pi/--w--%2Fp1.jsonl" 2> /dev/null)" = '{"p":1}' ] || failed "pi's transcript is copied"
 [ ! -e "$tr_out/claude/-w%2Fnotes.txt" ] || failed "a file not *.jsonl is copied"
+# A site's own stores are copied too, with the same rules.
+echo 'site-notes ~/.claude/projects *.txt' > "$tsite/transcript-stores"
+trc || failed "compart-transcripts copy, with a site's store"
+[ "$(cat "$tr_out/site-notes/-w%2Fnotes.txt" 2> /dev/null)" = notes ] || failed "a site's store is copied"
+echo 'claude ~/.claude/projects *.txt' > "$tsite/transcript-stores"
+trc 2> /dev/null && failed "a site's store may reuse a name"
+echo 'outside ~/.ssh *' > "$tsite/transcript-stores"
+trc 2> /dev/null && failed "a site's store may be outside every private path"
+rm "$tsite/transcript-stores"
 [ "$(stat -c %a "$tr_out")" = 700 ] || failed "logs/transcripts is private"
 printf '{"a":2}\n' >> "$cc/projects/-w/s1.jsonl"
 trc

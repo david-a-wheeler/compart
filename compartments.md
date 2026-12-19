@@ -1024,7 +1024,10 @@ ones once copied. Its limits:
 #### What we copy
 
 `lib/transcript-stores` lists each harness's stores (data, so adding a
-harness means adding a line). Every compartment has every harness's
+harness means adding a line); your site's `transcript-stores` (in
+`COMPART_SITE_DIR`) adds your own harnesses' stores, with the same
+rules: each must be in a path private to the compartment, with a name
+of its own. Every compartment has every harness's
 state, so we copy from all of them, whichever harness you started:
 pi run from `compart claude`'s shell is copied too.
 

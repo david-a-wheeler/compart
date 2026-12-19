@@ -1,6 +1,7 @@
 # Compart
 
-Compart runs an AI agent harness (e.g., Claude Code, pi, and goose),
+Compart runs an AI agent harness (e.g., Claude Code, Gemini CLI,
+Antigravity's agy, pi, and goose),
 or any other command, as a *compartment* (set of processes) that is constrained
 within its *workspace* (the directory you start it in and its descendents).
 This lets you securely run agents or other commands on a project.
@@ -56,11 +57,20 @@ may go in or out, depending on that compartment's policy. Data marked "secret"
 into a clipboard is *never* directly shared to the compartment;
 a human action is required in that case.
 
-Unlike typical agent setups, Compart copies AI logs out of the
-workspace, where no agent can change them. Once written, logs are
-*immutable*, compressed, and kept for a period of time (by default
-30 days). The logs are per workspace, so you don't mix up different
-workspaces' activities.
+Compart's first job is to *prevent* what an agent mustn't do. Its
+second is to *record* what agents did, securely, so you can find out
+what happened, including what prevention missed. Unlike typical agent
+setups, Compart copies every harness's transcripts (what the agent
+did, said, and, as far as its model provider shares it, thought) out
+of the compartment as they grow, where no agent can change them. An
+agent can add to them, but can't change or remove what's been copied.
+They're compressed and kept for a period of time (by default 30
+days), per workspace, so you don't mix up different workspaces'
+activities. `compart logs` reads them, and `compart logs review` has
+an AI agent review them for you, so you needn't read every line to
+spot trouble. Both halves are why Compart makes using AI agents safer:
+prevention limits the damage, and the record lets you detect and
+understand it.
 
 The expectation is that you'd let the agent do a lot of work within
 its workspace to create *proposed* results, and that you'd then gate
@@ -170,6 +180,10 @@ changes:
   variables (e.g., remove your own secrets' variables).
 - `git-hooks/NAME`: a git hook that runs for every repository (e.g., a
   commit message check).
+- `transcript-stores`: where your own harnesses keep their transcripts,
+  in the format of `lib/transcript-stores`, so Compart copies those
+  too. Each store must be inside a path that's private to the
+  compartment, and have a name Compart doesn't use.
 
 ## Learn more
 

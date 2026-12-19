@@ -60,7 +60,6 @@ set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 me=compart
-site="${COMPART_SITE_DIR:-/usr/local/etc/compart}"
 harnesses="$(dirname "$bin")/harnesses"
 
 usage() {

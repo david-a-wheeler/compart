@@ -41,6 +41,10 @@ a file of its own there). Name its own variables with a prefix of its
 own, so it can't change Compart's. Put what every compartment shares
 in Compart's lib/compartment-paths, and what's private there too.
 
+A harness that runs an AI agent must have its transcripts copied. If
+it keeps them where Compart doesn't already look (see
+lib/transcript-stores), list them in your site's transcript-stores.
+
 Your site's env.sh, if any, runs (sourced) after Compart has removed
 the usual credentials from the environment (e.g., SSH_AUTH_SOCK and
 GH_TOKEN), just before the session starts. It may export variables

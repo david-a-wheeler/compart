@@ -19,6 +19,9 @@ workspace and taken a snapshot. The file:
   run, from the harness's arguments (the "$@" it starts with).
 - May set $forward to VM ports (space-separated) that the compartment
   may reach (see `compart-enter`'s --forward-port).
+- May set $log_output to true, so the command's output (standard output
+  and error) goes to the dossier's logs/HARNESS.log, not your terminal;
+  e.g., a GUI program's, whose messages are noise there.
 - If $yolo is true (the workspace's policy/approvals says "none"),
   turns off the harness's own approval prompts, if it has any.
 

@@ -566,6 +566,12 @@ case "$(cargs "$fh/projects/p1" x)" in
   *"|--profile|site-claude|"*"|--|site-claude|x|") ;;
   *) failed "compart: a site's harness: $(cargs "$fh/projects/p1" x)" ;;
 esac
+# log_output=true sends the session's output to the dossier, not to us.
+printf 'profile=site-quiet\n[ "$harness_mode" = run ] || return 0\nlog_output=true\nset -- -- quiet "$@"\n' > "$wst/site/harnesses/quiet"
+out="$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" quiet x 2> /dev/null)"
+[ -z "$out" ] || failed "compart: log_output still shows the session's output: $out"
+grep -q -- '|--|quiet|x|$' "$d1/logs/quiet.log" 2> /dev/null || failed "compart: log_output didn't log the session's output"
+rm "$wst/site/harnesses/quiet" "$d1/logs/quiet.log"
 (cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: agy agy-gui agy-ide claude gemini goose pi $' ||
   failed "compart --help lists the harnesses (sh isn't one)"
 # Every command (but a harness, whose --help is its own) answers

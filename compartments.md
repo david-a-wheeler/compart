@@ -795,6 +795,12 @@ How it works, and what it means:
   denials to review when the session ends. A program's settings last
   only while it runs.
 - Its log is the dossier's `logs/display.log`.
+- A GUI harness (e.g., `compart agy-gui`) sends its program's output
+  to the dossier's `logs/HARNESS.log` (e.g., `compart logs show
+  agy-gui.log`), not your terminal, since it's mostly Chromium's
+  noise (it can't find a GPU, D-Bus, or netlink, which a compartment
+  doesn't give it). `compart` says so when it starts, and again if the
+  program fails. Its harness file sets `log_output=true` for that.
 - Set `COMPART_NO_DISPLAY=1` for no display, and, e.g.,
   `COMPART_DISPLAY_SIZE=1280x720` for another size. By default, it's
   70% of your monitor each way (from `wayland-info`), since GNOME

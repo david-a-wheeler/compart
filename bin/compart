@@ -700,6 +700,7 @@ fi
 # $forward, VM ports to forward into the compartment (see compart-enter).
 forward=""
 profile=""
+log_output=false
 # The harness files, sourced below, use harness_mode; shellcheck can't
 # see across that source (SC1090).
 # shellcheck disable=SC2034
@@ -841,9 +842,25 @@ fi
 # another's. npm ignores XDG_CACHE_HOME, so we tell it too. Only the
 # session gets these: we never use files in the workspace, which its
 # agents control. (compart-enter gives the session its own /tmp.)
+# A GUI program's terminal output (e.g., Chromium's) is noise there, so
+# a harness may send it to the dossier instead ($log_output), where you
+# can read it, and so can a log review. xdg-open's questions still reach
+# you, since it uses /dev/tty.
+out_log=""
+if "$log_output"; then
+  out_log="$dossier/logs/$harness.log"
+  rotate_log "$out_log"
+  echo "$me: $harness's messages go to $out_log (compart logs show $harness.log)." >&2
+fi
 status=0
-env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
-  "$bin/compart-enter" "$@" 9>&- || status=$?
+if [ -n "$out_log" ]; then
+  env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
+    "$bin/compart-enter" "$@" 9>&- >> "$out_log" 2>&1 || status=$?
+  [ "$status" -eq 0 ] || echo "$me: $harness exited with status $status; see $out_log." >&2
+else
+  env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
+    "$bin/compart-enter" "$@" 9>&- || status=$?
+fi
 # A terminal answers some escape sequences (queries) by typing a reply
 # into its input. Any reply still unread was for the agent, which is
 # gone; read now, it would be your shell's next command, or an answer

@@ -128,7 +128,7 @@ done
 workspace="$bin/compart-workspace"
 root="$("$workspace" root "${1:-.}")"
 dossier="$("$workspace" dossier "${1:-.}")"
-[ -d "$dossier" ] || die "$dossier doesn't exist; run compart-workspace prepare first."
+[ -d "$dossier" ] || die "$dossier doesn't exist; run compart check there first."
 gdir="$dossier/git"
 [ -d "$gdir" ] || mkdir -m 700 "$gdir"
 approved="$gdir/approved"
@@ -237,8 +237,8 @@ if "$yes" || ask "did you expect the RISKY changes (approve them all)?"; then
   exit 0
 fi
 if "$after"; then
-  say "WARNING: don't run git in $root until you've undone these changes, or run compart-git-check there and approve them."
+  say "WARNING: don't run git in $root until you've undone these changes, or run compart check there and approve them."
 else
-  say "not starting. Undo these changes, or run compart-git-check there and approve them."
+  say "not starting. Undo these changes, or run compart check there and approve them."
 fi
 exit 1

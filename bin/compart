@@ -22,7 +22,9 @@
 # "compart dossier" prints the workspace's dossier, e.g., for
 # cd "$(compart dossier)". It works it out from the workspace's path,
 # not from anything an agent can write. "compart move OLD NEW" (or mv)
-# moves a workspace with its dossier. "compart orphans" lists the
+# moves a workspace with its dossier. "compart snapshot" lists, shows,
+# and restores the workspace's snapshots (see compart-snapshot).
+# "compart orphans" lists the
 # dossiers whose workspace is gone (e.g., moved without compart move).
 #
 # "compart check" checks the workspace as a launch would, plus a few
@@ -71,6 +73,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
        compart orphans
+       compart snapshot [list|diff|restore|refs|take] ...
        compart delete DIR
        compart policy [show|add|remove|set] ...
 
@@ -85,6 +88,7 @@ command's details, run compart COMMAND --help (a harness's is its own).
   move, mv        move workspace OLD to NEW, with its dossier
   delete          delete workspace DIR and its dossier, once you confirm
   orphans         list the dossiers whose workspace is gone
+  snapshot        list, compare, or restore the workspace's snapshots
   paste-in        paste your clipboard into the compartment's window, once
   policy          show or change what the workspace's agents may do
   help, --help    show this
@@ -578,6 +582,7 @@ if [ -n "${COMPART_KEY:-}" ]; then
     "dossier "*" 0") inside_dossier; exit 0 ;;
     "help "* | "-h "* | "--help "*) ;;
     "policy show "[01] | "policy help 1" | "policy -h 1" | "policy --help 1") ;;
+    "snapshot help 1" | "snapshot -h 1" | "snapshot --help 1") ;;
     # A log reviewer reads the logs it was granted; compart-logs says
     # what can't work here, and the sandbox decides.
     "logs "*) ;;
@@ -604,6 +609,9 @@ case "$harness" in
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" move "$@"
+    ;;
+  snapshot)
+    exec "$bin/compart-snapshot" "$@"
     ;;
   orphans)
     [ $# -eq 0 ] || { usage >&2; exit 2; }

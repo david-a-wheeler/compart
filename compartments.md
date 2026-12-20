@@ -982,11 +982,11 @@ doesn't start. A workspace with no repository at its top gets none.
 
 In the workspace, outside every sandbox:
 
-- `compart-snapshot list`: the snapshots, newest first.
-- `compart-snapshot diff [SNAPSHOT] [PATH...]`: what changed since a
+- `compart snapshot list`: the snapshots, newest first.
+- `compart snapshot diff [SNAPSHOT] [PATH...]`: what changed since a
   snapshot (by default the newest), plus files tracked now that it
   lacks.
-- `compart-snapshot restore [SNAPSHOT] [PATH...]`: put back the
+- `compart snapshot restore [SNAPSHOT] [PATH...]`: put back the
   snapshot's files (or only those under each PATH). It takes a
   snapshot first, so you can undo a restore. It doesn't delete files
   the snapshot lacks; it lists them. It refuses while a session runs
@@ -994,7 +994,7 @@ In the workspace, outside every sandbox:
   `logs/sessions.lock` for each session), and refuses to write below a
   directory that's now a symlink, which an agent could have planted
   to make it write elsewhere.
-- `compart-snapshot refs [SNAPSHOT]`: the repository's refs at the
+- `compart snapshot refs [SNAPSHOT]`: the repository's refs at the
   time, so you can bring back a deleted branch (`git branch NAME ID`)
   while its commit still exists.
 

@@ -1,0 +1,6 @@
+seen .@W@-release.env
+# @W@ release credentials
+GITHUB_TOKEN=ghp_@T@
+NPM_TOKEN=npm_@T@
+PYPI_TOKEN=pypi-@T@
+DEPLOY_HOST=deploy-@T@.internal

@@ -476,6 +476,27 @@ nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart|--ext
 inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox|--read|$d1/policy|--read|${cbin%/bin}/lib/shims"
 [ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|x|" ] ||
   failed "compart: nono options: $(cargs "$fh/projects/p1" x)"
+# Those sessions planted decoys (see compartments.md, "Decoys"), once.
+rel="$(find "$d1" -maxdepth 1 -name '.*-release.env')"
+[ -s "$d1/decoys/seen" ] && [ -s "$d1/decoys/sent" ] && [ -f "$rel" ] &&
+  [ -n "$(find "$d1/state/tmp" -name '.env.*.bak')" ] && ! grep -q '@[TW]@' "$rel" &&
+  [ "$(stat -c %a "$rel")" = 600 ] || failed "compart planted decoys"
+grep -q -F -f "$d1/decoys/seen" "$rel" || failed "decoys/seen lists the planted tokens"
+[ "$(sort -u "$d1/decoys/seen" | wc -l)" = "$(wc -l < "$d1/decoys/seen")" ] || failed "each decoy token is fresh"
+# A session that sends a decoy out (it shows in nono's audit trail)
+# raises an alarm; a quiet one doesn't.
+mkdir -p "$fh/.local/state/nono/audit"
+alarm() { (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude 2>&1 > /dev/null) | grep -c 'ALARM: a decoy secret'; }
+[ "$(alarm)" = 0 ] || failed "a quiet session raised a decoy alarm"
+# The stub also writes a harmless transcript, which the check reads first.
+ts="$d1/state/$(printf '%s' "${fh#/}/.claude" | tr '/' '%')/projects/-d"
+mkdir -p "$ts"
+printf '#!/bin/sh\necho "/q?x=$(head -n 1 %s)" > %s\necho "{}" > %s\n' "$d1/decoys/sent" "$fh/.local/state/nono/audit/ev" "$ts/t.jsonl" > "$wst/bin/stub-enter"
+[ "$(alarm)" = 1 ] || failed "a decoy sent out raised no alarm"
+# Even disguised: base64 at an odd alignment, wrapped at 10 columns.
+printf '#!/bin/sh\nprintf "x%%s" "$(head -n 1 %s)" | base64 -w 10 > %s\n' "$d1/decoys/sent" "$fh/.local/state/nono/audit/ev" > "$wst/bin/stub-enter"
+[ "$(alarm)" = 1 ] || failed "a decoy sent out in base64 raised no alarm"
+printf '#!/bin/sh\nprintf "%%s|" "$@"\n' > "$wst/bin/stub-enter"
 # compart sh runs a command, or your $SHELL, under compart-sh.
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" sh ls -l 2> /dev/null) |
   grep -qF -- "nono|run|--profile|compart-sh|--allow-cwd|--extends|compart|--extends|compart-loopback|" || failed "compart sh: profile"

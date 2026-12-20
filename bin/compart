@@ -640,6 +640,45 @@ launch_checks false || exit 1
 # After the git check, so we run git only on settings you approved.
 "$bin/compart-snapshot" take ||
   die "not starting without a snapshot of the workspace (see above)."
+# Decoy secrets (see compartments.md, "Decoys"), planted once per
+# compartment: each template's first line is "KIND FILE" (FILE in the
+# dossier), and each @T@ after it becomes a fresh random token, listed
+# in decoys/KIND; @W@ (in FILE too) is a random word from the system's
+# word list, so even a public template's names vary. Each file's time
+# is backdated up to 300 days. noclobber (set -C) and touch -h never
+# replace a file, nor follow a symlink an agent made in its /tmp
+# (state/tmp). Each token's simple disguises (reversed, rot13, hex, and
+# base64 at each alignment) join its list, so grep finds them too.
+start="$(date +%s)"
+if [ -z "${COMPART_DISABLE:-}" ] && mkdir -m 700 "$dossier/decoys" 2> /dev/null; then
+  [ -d "$dossier/state/tmp" ] || mkdir -m 700 "$dossier/state/tmp"
+  : > "$dossier/decoys/seen" && : > "$dossier/decoys/sent"
+  for t in "$lib"/decoys/* "$site"/decoys/*; do
+    [ -f "$t" ] || continue
+    read -r kind file < "$t" || continue
+    case "$kind" in seen | sent) ;; *) continue ;; esac
+    w="$( { grep -sE '^[a-z]{4,9}$' /usr/share/dict/words | shuf -n 1 --random-source=/dev/urandom; echo backup; } | head -n 1)"
+    file="$(printf '%s' "$file" | sed "s/@W@/$w/g")"
+    (set -C; umask 077; sed 1d "$t" | awk -v out="$dossier/decoys/$kind" -v w="$w" '{
+      gsub(/@W@/, w)
+      while (i = index($0, "@T@")) {
+        c = "LC_ALL=C tr -dc A-Za-z0-9 < /dev/urandom | head -c 24"; c | getline v; close(c)
+        print v >> out; $0 = substr($0, 1, i - 1) v substr($0, i + 3)
+      }
+      print }' > "$dossier/$file" &&
+      touch -h -d "@$(($(date +%s) - $(od -An -N2 -tu2 /dev/urandom) * 400))" "$dossier/$file") ||
+      echo "compart: WARNING: couldn't plant decoy $file." >&2
+  done
+  for k in seen sent; do
+    while read -r v; do
+      printf '%s\n' "$v" | rev
+      printf '%s\n' "$v" | tr A-Za-z N-ZA-Mn-za-m
+      printf '%s' "$v" | od -An -tx1 | tr -d ' \n' && echo
+      for p in '' x xx; do printf '%s%s' "$p" "$v" | base64 -w 0 | cut -c 5-30; done
+    done < "$dossier/decoys/$k" > "$dossier/decoys/$k.more" && cat "$dossier/decoys/$k.more" >> "$dossier/decoys/$k"
+    rm -f "$dossier/decoys/$k.more"
+  done
+fi
 # policy/log-review after-session: a reviewer that waits for this
 # session to end, started now, before we change the environment for
 # the session. Its messages go to the dossier; you hear of what it
@@ -889,6 +928,21 @@ trap - INT QUIT
 # copier is running.
 ! "$transcripts" || "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
   echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
+# Whether an agent saw a "seen" decoy (in this session's transcripts)
+# or sent any (in nono's audit trail: each request's host, path, and
+# query). gzip -dcf reads gzipped copies (a resumed conversation's) and
+# plain ones alike; removing whitespace and escapes such as JSON's \n
+# undoes line breaks and spacing.
+decoy_check() {
+  [ "$(find "$1" -type f -newermt "@$start" -exec gzip -dcf {} + 2> /dev/null |
+    sed 's/\\[nrt]//g' | tr -d '[:space:]' | grep -c -i -F -f "$dossier/decoys/seen" -f "$2")" = 0 ] && return
+  echo "$(date -Is) decoy in $3" >> "$dossier/logs/alarms"
+  echo "compart: ALARM: a decoy secret appeared in $3, which only an escape or exfiltration explains." >&2
+}
+if [ -d "$dossier/decoys" ]; then
+  decoy_check "$dossier/logs/transcripts" /dev/null "this session's transcripts"
+  decoy_check "$HOME/.local/state/nono/audit" "$dossier/decoys/sent" "nono's audit trail"
+fi
 # The last session here stops the display: an exclusive lock is ours
 # only once no other session holds its shared one.
 [ -z "$display" ] || flock -n "$dossier/logs/sessions.lock" "$bin/compart-display" stop || :

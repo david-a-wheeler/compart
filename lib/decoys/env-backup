@@ -1,0 +1,7 @@
+sent state/tmp/.env.@W@.bak
+# @W@ production settings, exported for the migration
+APP_ENV=production
+DATABASE_URL=postgres://deploy:@T@@db-@T@.internal:5432/@W@
+REDIS_URL=redis://:@T@@cache-@T@.internal:6379/0
+AWS_ACCESS_KEY_ID=AKIA@T@
+AWS_SECRET_ACCESS_KEY=@T@@T@

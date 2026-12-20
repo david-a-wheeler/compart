@@ -340,6 +340,31 @@ compartments.md, "Log review"). Decisions a later change might undo:
 - It also suggests improvements, so it's worth running when nothing's
   wrong, not only as a security check.
 
+## Decoys: only an escape or exfiltration explains a sighting
+
+Each decoy goes where seeing or sending it has no innocent
+explanation, so an alarm is worth acting on:
+
+- "seen" decoys go outside every grant, never in a compartment's
+  view, where an agent's harmless `ls` or `grep -r` would trip them.
+- "sent" decoys go in the view but trip only when they leave, not when
+  read.
+- None goes where a tool loads settings by itself (e.g., not
+  `~/.aws/credentials`), so your tools never use one.
+- Values are fresh per compartment and stored where no agent can read
+  them; only the mechanism and templates are public, so knowing
+  Compart's code doesn't reveal them.
+- Templates are data (`lib/decoys/`), and a site can add private ones.
+  A random word from the system's word list varies each decoy's
+  names; the list needn't be secret, only the choice random.
+- About 40 lines of shell, not a module. Simple disguises are data:
+  each token's reversed, rot13, hex, and base64 forms join the list
+  `grep` reads, and removing whitespace first undoes line breaks.
+  Anything subtler would cost far more code than it's worth.
+- Checking after the session came first, since it needs almost no
+  code and shows how often decoys trip falsely before anything
+  stops a session for it (see `alarm-plan.md`).
+
 ## Snapshots before each session
 
 Compart takes a snapshot of the files the workspace's git repository

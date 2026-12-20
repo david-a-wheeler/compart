@@ -16,8 +16,8 @@
 # compartments.md, "What install changes", says why; uninstall.sh undoes it.
 #
 # It needs nono, bwrap (bubblewrap), pasta (passt), jq, git, python3,
-# and flock; and weston and python3-xlib, for GUI programs. It warns
-# about any missing.
+# and flock; a word list (/usr/share/dict/words), for decoys' names; and
+# weston and python3-xlib, for GUI programs. It warns about any missing.
 #
 # Usage: ./install.sh
 set -eu
@@ -28,6 +28,8 @@ dest=/usr/local/lib/compart
 for c in nono bwrap pasta jq git python3 flock weston; do
   command -v "$c" > /dev/null || echo "install.sh: WARNING: no $c; compart needs it (see README.md)." >&2
 done
+[ -s /usr/share/dict/words ] ||
+  echo "install.sh: WARNING: no /usr/share/dict/words; compart uses it to name decoys (see README.md)." >&2
 python3 -I -c 'import Xlib.ext.xfixes' 2> /dev/null ||
   echo "install.sh: WARNING: no python3-xlib; compart needs it to copy your clipboard into GUI programs (see README.md)." >&2
 # compart relies on details of nono that change (see README.md).

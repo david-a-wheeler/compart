@@ -10,9 +10,11 @@
 #
 # The document supplies its own title (an H1) and its own "Contents" section,
 # so we don't pass --toc; doing so would duplicate what's already in the
-# document. We do pass --metadata title: it only sets the <title> tag (browser
-# tab, PDF metadata), not the visible body, and without it pandoc would use the
-# bare filename.
+# document. We pass --metadata pagetitle, not --metadata title: pandoc's
+# default template renders a visible title block (a <header> holding an <h1>)
+# from the title variable, which would duplicate the document's own H1, while
+# pagetitle sets only the <title> tag (browser tab, PDF metadata) and leaves
+# the body alone. Without it pandoc would use the bare filename.
 #
 # The PDF build prints two warnings from WeasyPrint about `gap: min(...)` and
 # `overflow-x: auto`. They come from a tiny stylesheet pandoc embeds itself for
@@ -35,13 +37,13 @@ html: $(HTML)
 pdf:  $(PDF)
 
 $(HTML): $(SRC) $(CSS)
-	$(PANDOC) $(SRC) --standalone --embed-resources --metadata title="$(TITLE)" --css=$(CSS) -o $@
+	$(PANDOC) $(SRC) --standalone --embed-resources --metadata pagetitle="$(TITLE)" --css=$(CSS) -o $@
 
 # The PDF uses a page size that prints unscaled on both A4 and US
 # letter (210 mm x 279.4 mm; see the @page rule in survey.css). The
 # reasoning and how to override: https://dwheeler.com/essays/document-shared-area.html
 $(PDF): $(SRC) $(CSS)
-	$(PANDOC) $(SRC) --pdf-engine=$(PDF_ENGINE) --metadata title="$(TITLE)" --css=$(CSS) -o $@
+	$(PANDOC) $(SRC) --pdf-engine=$(PDF_ENGINE) --metadata pagetitle="$(TITLE)" --css=$(CSS) -o $@
 
 clean:
 	rm -f $(HTML) $(PDF)

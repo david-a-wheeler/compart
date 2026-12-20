@@ -202,9 +202,12 @@ wsenv() {
 }
 # compart-enter needs a nono profile, so a stand-in nono shows these:
 # "plain" grants nothing, and the rest are for the tests of grants
-# below. enter runs compart-enter with it, as wsenv would. It also shows
-# any file whose name ends in .json, since a session's compart asks nono
-# to show its policy's nono-profile.json (see review(), below).
+# below. enter runs compart-enter with it, as wsenv would. It also accepts
+# any file whose name ends in .json that holds valid JSON, since a
+# session's compart asks nono to show its policy's nono-profile.json
+# (see review(), below). Real nono checks more than JSON validity; the
+# tests of a profile nono can't read give the stand-in their own
+# behavior (search for "nbin" below).
 mkdir -p "$wst/np-bin"
 {
   printf '#!/bin/sh\ncase "$3" in\n'
@@ -212,7 +215,7 @@ mkdir -p "$wst/np-bin"
   printf '  holdsws) echo %s ;;\n' "'{\"filesystem\": {\"grants\": [{\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fhp/projects\"}]}}'"
   printf "  nogrants) echo '{}' ;;\n"
   printf "  plain) echo '{\"filesystem\": {\"grants\": []}}' ;;\n"
-  printf '  *.json) cat "$3" ;;\n'
+  printf '  *.json) jq -e . "$3" > /dev/null || exit 1 ;;\n'
   printf '  *) exit 1 ;;\nesac\n'
 } > "$wst/np-bin/nono"
 chmod 755 "$wst/np-bin/nono"

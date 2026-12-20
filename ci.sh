@@ -278,6 +278,7 @@ chmod 755 "$fh/ro"
 [ ! -e "$d1" ] || failed "prepare refused but made the dossier anyway"
 out="$(run_ws "$fh/projects/p1" compart-workspace prepare --yes 2>&1)" || failed "prepare ran"
 case "$out" in *created*) ;; *) failed "prepare said it created the dossier: $out" ;; esac
+case "$out" in *"if you moved"*) failed "prepare noted a possible move, with no dossier left behind: $out" ;; esac
 case "$out" in *"extends        compart-read-most-sites"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
 case "$out" in *"no .git"*) ;; *) failed "prepare noted there's no .git: $out" ;; esac
 for d in state logs policy git inbox outbox; do
@@ -1267,6 +1268,12 @@ rmdir "$fh/projects/p4"
 prep "$fh/sensitive/s1"
 mv "$fh/sensitive/s1" "$fh/sensitive/s1b"
 [ "$(mv_ws orphans)" = "$ds1" ] || failed "orphans listed a dossier left behind"
+# A new workspace then notes, before you answer, that you may have
+# moved it.
+mkdir "$fh/projects/p5"
+case "$(run_ws "$fh/projects/p5" compart-workspace prepare --yes 2>&1)" in
+  *"if you moved"*) ;; *) failed "prepare didn't note a possible move, with a dossier left behind" ;; esac
+rm -r "$(dos "$fh/projects/p5")" "$fh/projects/p5"
 mv "$fh/sensitive/s1b" "$fh/sensitive/s1"
 
 step "clipboard (lib/clipboard and compart-display-clipboard)"

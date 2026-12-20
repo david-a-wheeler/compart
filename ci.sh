@@ -202,7 +202,9 @@ wsenv() {
 }
 # compart-enter needs a nono profile, so a stand-in nono shows these:
 # "plain" grants nothing, and the rest are for the tests of grants
-# below. enter runs compart-enter with it, as wsenv would.
+# below. enter runs compart-enter with it, as wsenv would. It also shows
+# any file whose name ends in .json, since a session's compart asks nono
+# to show its policy's nono-profile.json (see review(), below).
 mkdir -p "$wst/np-bin"
 {
   printf '#!/bin/sh\ncase "$3" in\n'
@@ -210,6 +212,7 @@ mkdir -p "$wst/np-bin"
   printf '  holdsws) echo %s ;;\n' "'{\"filesystem\": {\"grants\": [{\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fhp/projects\"}]}}'"
   printf "  nogrants) echo '{}' ;;\n"
   printf "  plain) echo '{\"filesystem\": {\"grants\": []}}' ;;\n"
+  printf '  *.json) cat "$3" ;;\n'
   printf '  *) exit 1 ;;\nesac\n'
 } > "$wst/np-bin/nono"
 chmod 755 "$wst/np-bin/nono"
@@ -982,7 +985,7 @@ for f in approvals extends log-review clipboard-out clipboard-in; do
 done
 EOF
 chmod 755 "$wst/rbin/stub-enter"
-review() { (cd "$r" && wsenv PATH="$wst/rbin:$PATH" WAYLAND_DISPLAY=w setsid -w "$@" 2>&1); }
+review() { (cd "$r" && wsenv PATH="$wst/rbin:$wst/np-bin:$PATH" WAYLAND_DISPLAY=w setsid -w "$@" 2>&1); }
 out="$(review "$cbin/compart" logs report)" && failed "logs report with no review"
 printf '%s\n' "$out" | grep -q "no log review here yet" || failed "logs report: said there's none: $out"
 # With no ~/.config/compart/log-review, the reviewer is pi -p.

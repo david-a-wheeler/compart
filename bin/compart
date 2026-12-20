@@ -22,7 +22,10 @@
 # "compart dossier" prints the workspace's dossier, e.g., for
 # cd "$(compart dossier)". It works it out from the workspace's path,
 # not from anything an agent can write. "compart move OLD NEW" (or mv)
-# moves a workspace with its dossier.
+# moves a workspace with its dossier. "compart snapshot" lists, shows,
+# and restores the workspace's snapshots (see compart-snapshot).
+# "compart orphans" lists the
+# dossiers whose workspace is gone (e.g., moved without compart move).
 #
 # "compart check" checks the workspace as a launch would, plus a few
 # things about your setup, and starts nothing. Run it before you run git
@@ -60,7 +63,6 @@ set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 me=compart
-site="${COMPART_SITE_DIR:-/usr/local/etc/compart}"
 harnesses="$(dirname "$bin")/harnesses"
 
 usage() {
@@ -70,6 +72,8 @@ Usage: compart HARNESS [ARGUMENT...]
        compart dossier | check | paste-in | help
        compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
+       compart orphans
+       compart snapshot [list|diff|restore|refs|take] ...
        compart delete DIR
        compart policy [show|add|remove|set] ...
 
@@ -83,11 +87,13 @@ command's details, run compart COMMAND --help (a harness's is its own).
   logs            show what agents did here, or have an AI agent review it
   move, mv        move workspace OLD to NEW, with its dossier
   delete          delete workspace DIR and its dossier, once you confirm
+  orphans         list the dossiers whose workspace is gone
+  snapshot        list, compare, or restore the workspace's snapshots
   paste-in        paste your clipboard into the compartment's window, once
   policy          show or change what the workspace's agents may do
   help, --help    show this
 
-We suggest occasoinally using "compart logs review" to learn from logs.
+We suggest occasionally using "compart logs review" to learn from logs.
 
 For more information see compartments.md.
 EOF
@@ -562,7 +568,8 @@ shift
 # The simple commands have no help of their own beyond this.
 case "$harness ${1:-}" in
   "dossier -h" | "dossier --help" | "check -h" | "check --help" | "move -h" | "move --help" | \
-    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help" | "delete -h" | "delete --help")
+    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help" | "delete -h" | "delete --help" | \
+    "orphans -h" | "orphans --help")
     harness=help
     ;;
 esac
@@ -575,6 +582,7 @@ if [ -n "${COMPART_KEY:-}" ]; then
     "dossier "*" 0") inside_dossier; exit 0 ;;
     "help "* | "-h "* | "--help "*) ;;
     "policy show "[01] | "policy help 1" | "policy -h 1" | "policy --help 1") ;;
+    "snapshot help 1" | "snapshot -h 1" | "snapshot --help 1") ;;
     # A log reviewer reads the logs it was granted; compart-logs says
     # what can't work here, and the sandbox decides.
     "logs "*) ;;
@@ -601,6 +609,13 @@ case "$harness" in
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" move "$@"
+    ;;
+  snapshot)
+    exec "$bin/compart-snapshot" "$@"
+    ;;
+  orphans)
+    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    exec "$bin/compart-workspace" orphans
     ;;
   delete)
     [ $# -eq 1 ] || { usage >&2; exit 2; }
@@ -701,6 +716,7 @@ fi
 # $forward, VM ports to forward into the compartment (see compart-enter).
 forward=""
 profile=""
+log_output=false
 # The harness files, sourced below, use harness_mode; shellcheck can't
 # see across that source (SC1090).
 # shellcheck disable=SC2034
@@ -842,9 +858,25 @@ fi
 # another's. npm ignores XDG_CACHE_HOME, so we tell it too. Only the
 # session gets these: we never use files in the workspace, which its
 # agents control. (compart-enter gives the session its own /tmp.)
+# A GUI program's terminal output (e.g., Chromium's) is noise there, so
+# a harness may send it to the dossier instead ($log_output), where you
+# can read it, and so can a log review. xdg-open's questions still reach
+# you, since it uses /dev/tty.
+out_log=""
+if "$log_output"; then
+  out_log="$dossier/logs/$harness.log"
+  rotate_log "$out_log"
+  echo "$me: $harness's messages go to $out_log (compart logs show $harness.log)." >&2
+fi
 status=0
-env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
-  "$bin/compart-enter" "$@" 9>&- || status=$?
+if [ -n "$out_log" ]; then
+  env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
+    "$bin/compart-enter" "$@" 9>&- >> "$out_log" 2>&1 || status=$?
+  [ "$status" -eq 0 ] || echo "$me: $harness exited with status $status; see $out_log." >&2
+else
+  env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
+    "$bin/compart-enter" "$@" 9>&- || status=$?
+fi
 # A terminal answers some escape sequences (queries) by typing a reply
 # into its input. Any reply still unread was for the agent, which is
 # gone; read now, it would be your shell's next command, or an answer

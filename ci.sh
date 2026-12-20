@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/shims/xdg-open lib/agy-login-check.sh lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy harnesses/agy-gui harnesses/agy-ide"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -115,8 +115,22 @@ jq -e '.filesystem.allow[0] as $creds | .credential_providers.claude_code.type =
 # picks the first matching route by name, so the oauth route must sort
 # before nono's "_ep_HOST" routes from allow_domain (see compartments.md,
 # "Claude's login").
-jq -e '.credential_routes | all(.name < "_ep_")' profiles/compart-claude.json > /dev/null ||
-  failed "profiles/compart-claude.json credential route name sorts after nono's _ep_ routes"
+for f in profiles/*.json; do
+  jq -e '.credential_routes // [] | all(.name < "_ep_")' "$f" > /dev/null ||
+    failed "$f credential route name sorts after nono's _ep_ routes"
+done
+# Gemini's login: nono captures the real tokens, the file Gemini
+# writes holds the phantoms, and the real token works only where the
+# route's endpoint policy allows (see compartments.md, "Gemini's login").
+jq -e '.credential_providers.gemini_google as $p | $p.type == "oauth_capture" and
+    ($p.credential_store.path == "$HOME/.gemini/oauth_creds.json") and
+    (.credential_routes | length == 1 and .[0].provider == "gemini_google" and
+      .[0].endpoint_policy.default.decision == "deny")' \
+  profiles/compart-gemini.json > /dev/null || failed "profiles/compart-gemini.json oauth_capture"
+jq -e '.credential_providers.agy_google.type == "oauth_capture" and
+    (.credential_routes | length == 1 and .[0].provider == "agy_google" and
+      .[0].endpoint_policy.default.decision == "deny")' \
+  profiles/compart-agy.json > /dev/null || failed "profiles/compart-agy.json oauth_capture"
 # No profile of ours grants nono's state (which holds the real tokens),
 # apt's credentials (auth.conf and auth.conf.d, so we grant /etc/apt's
 # other parts one by one), or anything above them.
@@ -264,6 +278,7 @@ chmod 755 "$fh/ro"
 [ ! -e "$d1" ] || failed "prepare refused but made the dossier anyway"
 out="$(run_ws "$fh/projects/p1" compart-workspace prepare --yes 2>&1)" || failed "prepare ran"
 case "$out" in *created*) ;; *) failed "prepare said it created the dossier: $out" ;; esac
+case "$out" in *"if you moved"*) failed "prepare noted a possible move, with no dossier left behind: $out" ;; esac
 case "$out" in *"extends        compart-read-most-sites"*) ;; *) failed "prepare showed the new policy: $out" ;; esac
 case "$out" in *"no .git"*) ;; *) failed "prepare noted there's no .git: $out" ;; esac
 for d in state logs policy git inbox outbox; do
@@ -552,12 +567,30 @@ case "$(cargs "$fh/projects/p1" x)" in
   *"|--profile|site-claude|"*"|--|site-claude|x|") ;;
   *) failed "compart: a site's harness: $(cargs "$fh/projects/p1" x)" ;;
 esac
-(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: claude goose pi $' ||
+# agy (and the App and IDE, which share its ~/.gemini) refuses a real
+# Google login in any of their login files, here the App's.
+printf '#!/bin/sh\n' > "$wst/bin/agy"
+chmod 755 "$wst/bin/agy"
+agygem="$d1/state/$(printf '%s' "${fh#/}/.gemini" | tr '/' '%')"
+mkdir -p "$agygem"
+echo '{"t":"ya29.real"}' > "$agygem/jetski-standalone-oauth-token-unified"
+cagy() { (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" agy 2>&1); }
+case "$(cagy)" in *"holds a real Google login"*) ;; *) failed "compart agy: didn't refuse a real login in the App's file" ;; esac
+echo '{"t":"nono_0123"}' > "$agygem/jetski-standalone-oauth-token-unified"
+cagy | grep -q -- '|--|agy|$' || failed "compart agy: refused a phantom login: $(cagy)"
+rm -r "$wst/bin/agy" "$agygem"
+# log_output=true sends the session's output to the dossier, not to us.
+printf 'profile=site-quiet\n[ "$harness_mode" = run ] || return 0\nlog_output=true\nset -- -- quiet "$@"\n' > "$wst/site/harnesses/quiet"
+out="$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" quiet x 2> /dev/null)"
+[ -z "$out" ] || failed "compart: log_output still shows the session's output: $out"
+grep -q -- '|--|quiet|x|$' "$d1/logs/quiet.log" 2> /dev/null || failed "compart: log_output didn't log the session's output"
+rm "$wst/site/harnesses/quiet" "$d1/logs/quiet.log"
+(cd "$fh/projects/p1" && wsenv "$cbin/compart" --help) | grep -q 'one of: agy agy-gui agy-ide claude gemini goose pi $' ||
   failed "compart --help lists the harnesses (sh isn't one)"
 # Every command (but a harness, whose --help is its own) answers
 # --help, outside a compartment or in one, so you can find out how to
 # use it from compart itself.
-for c in dossier check logs move mv delete paste-in policy; do
+for c in dossier check logs move mv delete orphans snapshot paste-in policy; do
   (cd "$fh/projects/p1" && wsenv "$cbin/compart" "$c" --help > /dev/null 2>&1) || failed "compart $c --help"
   (cd "$fh/projects/p1" && wsenv COMPART_KEY=x "$cbin/compart" "$c" --help > /dev/null 2>&1) ||
     failed "compart $c --help, inside"
@@ -1235,6 +1268,13 @@ rmdir "$fh/projects/p4"
 prep "$fh/sensitive/s1"
 mv "$fh/sensitive/s1" "$fh/sensitive/s1b"
 [ "$(mv_ws orphans)" = "$ds1" ] || failed "orphans listed a dossier left behind"
+[ "$(cd "$fh/other" && wsenv "$cbin/compart" orphans 2> /dev/null)" = "$ds1" ] || failed "compart orphans"
+# A new workspace then notes, before you answer, that you may have
+# moved it.
+mkdir "$fh/projects/p5"
+case "$(run_ws "$fh/projects/p5" compart-workspace prepare --yes 2>&1)" in
+  *"if you moved"*) ;; *) failed "prepare didn't note a possible move, with a dossier left behind" ;; esac
+rm -r "$(dos "$fh/projects/p5")" "$fh/projects/p5"
 mv "$fh/sensitive/s1b" "$fh/sensitive/s1"
 
 step "clipboard (lib/clipboard and compart-display-clipboard)"
@@ -1333,6 +1373,38 @@ else
   kill $cpids 2> /dev/null || :
 fi
 
+step "xdg-open (lib/shims)"
+# A web page's URL is shown, not opened (with no terminal, on stderr);
+# anything else goes to the real xdg-open.
+mkdir -p "$tmp/xo-bin"
+printf '#!/bin/sh\necho "real $*"\n' > "$tmp/xo-bin/xdg-open"
+chmod 755 "$tmp/xo-bin/xdg-open"
+xo() { PATH="$SCRIPT_DIR/lib/shims:$tmp/xo-bin:$PATH" setsid -w xdg-open "$@"; }
+out="$(xo 'https://example.com/a?b=c' 2>&1)" || failed "xdg-open of a URL failed"
+case "$out" in *'  https://example.com/a?b=c'*) ;; *) failed "xdg-open didn't show the URL: $out" ;; esac
+case "$out" in *real*) failed "xdg-open opened a URL with the real one" ;; esac
+[ "$(xo "$tmp/x.pdf" 2> /dev/null)" = "real $tmp/x.pdf" ] || failed "xdg-open of a file doesn't run the real one"
+xo "$(printf 'https://e.com/\033]52;c;eA==\a')" > /dev/null 2>&1 && failed "xdg-open showed a URL with control characters"
+xo 'https://e.com/a b' > /dev/null 2>&1 && failed "xdg-open showed a URL with a space"
+# A sign-in that returns to this loopback: it asks for the address the
+# browser couldn't load (here, on a pseudo-terminal, from script), and
+# loads it, but only at the port the URL named.
+xo_return() { # PASTED: run xdg-open on a URL that returns to $xo_port.
+  (sleep 1 && printf '%s\n' "$1" && sleep 3) |
+    env -u WAYLAND_DISPLAY PATH="$SCRIPT_DIR/lib/shims:$PATH" script -qec \
+      "xdg-open 'https://e.com/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A$xo_port%2Fcb&state=s'; sleep 3" /dev/null > /dev/null
+}
+python3 -I tests/one-request-server.py "$tmp/xo-port" "$tmp/xo-got" &
+xo_srv=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/xo-port" ] || sleep 0.2; done
+xo_port="$(cat "$tmp/xo-port")"
+xo_return "http://127.0.0.1:1/cb?code=wrong"
+[ ! -e "$tmp/xo-got" ] || failed "xdg-open loaded a returned address at another port"
+xo_return "http://127.0.0.1:$xo_port/cb?code=abc"
+[ "$(cat "$tmp/xo-got" 2> /dev/null)" = "/cb?code=abc" ] || failed "xdg-open didn't deliver a sign-in's returned address"
+kill "$xo_srv" 2> /dev/null || :
+wait "$xo_srv" 2> /dev/null || :
+
 step "systemd-run (lib/shims)"
 # A stand-in for the real one, after ours in PATH, for --version.
 mkdir -p "$tmp/sr-bin" "$tmp/sr-dir"
@@ -1400,10 +1472,31 @@ for h in harnesses/*; do
   out="$(harness_mode=profile; profile=""; . "$h" < /dev/null; printf '%s' "$profile")"
   case "$out" in '' | *[!a-z0-9/-]*) failed "$h: profile mode gave '$out'" ;; esac
 done
+# Every harness that runs an AI agent (all but sh, a plain shell) has
+# its transcripts copied: lib/transcript-stores has a store named for
+# it: NAME, NAME-SOMETHING (goose-cli for goose), or a prefix of NAME
+# before a "-" (agy for agy-gui). See AGENTS.md.
+stores="$(awk '!/^#/ && NF { print $1 }' lib/transcript-stores)"
+for h in harnesses/*; do
+  hn="${h##*/}"
+  case "$hn" in sh | *[!a-z0-9-]*) continue ;; esac
+  covered=false
+  for s in $stores; do
+    case "$hn" in "$s" | "$s"-*) covered=true ;; esac
+    case "$s" in "$hn"-*) covered=true ;; esac
+  done
+  "$covered" || failed "$h: no store for its transcripts in lib/transcript-stores"
+done
 # The real profiles, where nono, its packs, and ours are installed.
 if command -v nono > /dev/null && nono profile list 2> /dev/null > "$tmp/nono-profiles" &&
   grep -q 'nolabs-ai/goose' "$tmp/nono-profiles" && grep -q 'compart-sh' "$tmp/nono-profiles"; then
-  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ||
+  # (compart-gemini and compart-agy are newer, so they may not be installed yet.)
+  gemini_profile=""
+  ! grep -q 'compart-gemini' "$tmp/nono-profiles" || gemini_profile=compart-gemini
+  agy_profile=""
+  ! grep -q 'compart-agy-ide' "$tmp/nono-profiles" || agy_profile="compart-agy compart-agy-gui compart-agy-ide"
+  # shellcheck disable=SC2086 # $agy_profile splits on purpose.
+  bin/compart-grant-check compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${gemini_profile:+"$gemini_profile"} $agy_profile ||
     failed "compartment-paths doesn't cover the profiles' grants"
   # Every launch adds compart's profile (--extends compart), which must
   # mediate sockets; and no layer after it may set the value to "off",
@@ -1496,7 +1589,9 @@ cc="$td/state/$(printf '%s' "${thp#/}/.claude" | tr '/' '%')"
 pc="$td/state/$(printf '%s' "${thp#/}/.pi/agent/sessions" | tr '/' '%')"
 mkdir -p "$cc/projects/-w" "$pc/--w--"
 tr_out="$td/logs/transcripts"
-trc() { HOME="$thp" bin/compart-transcripts copy "$td" "${1:-30}"; }
+tsite="$tmp/tsite"
+mkdir -p "$tsite"
+trc() { HOME="$thp" COMPART_SITE_DIR="$tsite" bin/compart-transcripts copy "$td" "${1:-30}"; }
 # events: the event log, all of it.
 events() { cat "$tr_out"/events-*.log 2> /dev/null || :; }
 printf '{"a":1}\n' > "$cc/projects/-w/s1.jsonl"
@@ -1510,6 +1605,15 @@ m1="$tr_out/claude/-w%2Fs1.jsonl"
 [ "$(cat "$m1" 2> /dev/null)" = '{"a":1}' ] || failed "a transcript is copied"
 [ "$(cat "$tr_out/pi/--w--%2Fp1.jsonl" 2> /dev/null)" = '{"p":1}' ] || failed "pi's transcript is copied"
 [ ! -e "$tr_out/claude/-w%2Fnotes.txt" ] || failed "a file not *.jsonl is copied"
+# A site's own stores are copied too, with the same rules.
+echo 'site-notes ~/.claude/projects *.txt' > "$tsite/transcript-stores"
+trc || failed "compart-transcripts copy, with a site's store"
+[ "$(cat "$tr_out/site-notes/-w%2Fnotes.txt" 2> /dev/null)" = notes ] || failed "a site's store is copied"
+echo 'claude ~/.claude/projects *.txt' > "$tsite/transcript-stores"
+trc 2> /dev/null && failed "a site's store may reuse a name"
+echo 'outside ~/.ssh *' > "$tsite/transcript-stores"
+trc 2> /dev/null && failed "a site's store may be outside every private path"
+rm "$tsite/transcript-stores"
 [ "$(stat -c %a "$tr_out")" = 700 ] || failed "logs/transcripts is private"
 printf '{"a":2}\n' >> "$cc/projects/-w/s1.jsonl"
 trc

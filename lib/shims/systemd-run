@@ -10,7 +10,7 @@
 # tells systemd how to manage it (e.g., its unit's name and
 # properties). It refuses what it can't do here: system units, another
 # host, user, or root directory, and timers or other triggers.
-# See compartments.md, "systemd-run".
+# See compartments.md, "systemd-run". (xdg-open here is another.)
 set -eu
 me="systemd-run (compart's)"
 die() {

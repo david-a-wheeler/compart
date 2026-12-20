@@ -419,8 +419,8 @@ helps you notice:
 - It records the workspace in the dossier's `workspace` file.
 - When a dossier's `workspace` names another path, it says so and
   updates it (you moved the dossier).
-- `compart-workspace orphans` lists dossiers whose workspace is gone,
-  and `install.sh` and `compart check` warn about them.
+- `compart orphans` lists dossiers whose workspace is gone, and
+  `install.sh` and `compart check` warn about them.
 
 ### Inbox and outbox
 
@@ -795,6 +795,12 @@ How it works, and what it means:
   denials to review when the session ends. A program's settings last
   only while it runs.
 - Its log is the dossier's `logs/display.log`.
+- A GUI harness (e.g., `compart agy-gui`) sends its program's output
+  to the dossier's `logs/HARNESS.log` (e.g., `compart logs show
+  agy-gui.log`), not your terminal, since it's mostly Chromium's
+  noise (it can't find a GPU, D-Bus, or netlink, which a compartment
+  doesn't give it). `compart` says so when it starts, and again if the
+  program fails. Its harness file sets `log_output=true` for that.
 - Set `COMPART_NO_DISPLAY=1` for no display, and, e.g.,
   `COMPART_DISPLAY_SIZE=1280x720` for another size. By default, it's
   70% of your monitor each way (from `wayland-info`), since GNOME
@@ -931,6 +937,39 @@ display). It runs the command in the compartment:
   timers and other triggers.
 - `--version` and `--help` run the real `systemd-run`.
 
+### Opening web pages
+
+A compartment can't reach your desktop's browser, on purpose, so a
+program that opens a web page (e.g., "Continue with Google" in the
+Antigravity App) would do nothing. Nearly every program opens one
+with `xdg-open` (Electron's `shell.openExternal`, Go's usual browser
+package, VS Code, ...), so Compart puts its own `xdg-open`
+(`lib/shims/`) first in every compartment's `PATH`, as it does
+`systemd-run`. For an `http` or `https` URL, it shows you the URL on
+your terminal (or, with none, on its standard error), to open in your
+own browser if you expect it; a program in the compartment chose it.
+It refuses a URL with spaces or other unprintable characters, so one
+can't act on your terminal or hide part of itself. Anything else
+(e.g., a file) goes to the real `xdg-open`, inside the compartment.
+
+Many sign-ins (OAuth) then send your browser back to the program, at
+`localhost` or `127.0.0.1` (the URL's `redirect_uri`), which is the
+compartment's own loopback, so your browser can't load it. When the
+URL asks for that, the stand-in also asks you for the address your
+browser couldn't load, and loads it in the compartment, where the
+program is waiting. It asks on your terminal, which takes a paste
+directly, if it can read it (i.e., the program left it in your
+terminal's foreground process group); else in a dialog in the
+compartment's window (with `zenity`), which gets only the window's own
+clipboard, so you run `compart paste-in` first (see "The clipboard"). It loads only an address at the port the
+URL named. So: open the URL, sign in, copy the address of the page that
+fails to load, and paste it. (A program with a code-paste option, like
+`agy login --no-browser`, needs none of this.)
+
+We don't run a browser in the compartment for signing in: its profile
+would then hold your session cookies (e.g., your whole Google account,
+not one scoped login), where the agent could read them.
+
 ### Snapshots
 
 An agent can damage its workspace, by mistake or on purpose, and its
@@ -943,11 +982,11 @@ doesn't start. A workspace with no repository at its top gets none.
 
 In the workspace, outside every sandbox:
 
-- `compart-snapshot list`: the snapshots, newest first.
-- `compart-snapshot diff [SNAPSHOT] [PATH...]`: what changed since a
+- `compart snapshot list`: the snapshots, newest first.
+- `compart snapshot diff [SNAPSHOT] [PATH...]`: what changed since a
   snapshot (by default the newest), plus files tracked now that it
   lacks.
-- `compart-snapshot restore [SNAPSHOT] [PATH...]`: put back the
+- `compart snapshot restore [SNAPSHOT] [PATH...]`: put back the
   snapshot's files (or only those under each PATH). It takes a
   snapshot first, so you can undo a restore. It doesn't delete files
   the snapshot lacks; it lists them. It refuses while a session runs
@@ -955,7 +994,7 @@ In the workspace, outside every sandbox:
   `logs/sessions.lock` for each session), and refuses to write below a
   directory that's now a symlink, which an agent could have planted
   to make it write elsewhere.
-- `compart-snapshot refs [SNAPSHOT]`: the repository's refs at the
+- `compart snapshot refs [SNAPSHOT]`: the repository's refs at the
   time, so you can bring back a deleted branch (`git branch NAME ID`)
   while its commit still exists.
 
@@ -1024,7 +1063,10 @@ ones once copied. Its limits:
 #### What we copy
 
 `lib/transcript-stores` lists each harness's stores (data, so adding a
-harness means adding a line). Every compartment has every harness's
+harness means adding a line); your site's `transcript-stores` (in
+`COMPART_SITE_DIR`) adds your own harnesses' stores, with the same
+rules: each must be in a path private to the compartment, with a name
+of its own. Every compartment has every harness's
 state, so we copy from all of them, whichever harness you started:
 pi run from `compart claude`'s shell is copied too.
 
@@ -1037,6 +1079,13 @@ pi run from `compart claude`'s shell is copied too.
   requests, renaming each along (`.0` to `.9`) as a new one arrives, so
   that store is "rotating": we copy each finished request once,
   however it's renamed, and its renames and deletions are normal.
+- Gemini CLI: each session, its subagents' sessions, and each
+  session's log (`~/.gemini/tmp/**/*.jsonl`). Resuming a session
+  rewrites its file, so that's copied anew (`FILE.2`).
+- agy: each conversation's full transcript
+  (`~/.gemini/antigravity-cli/brain/**/transcript_full.jsonl`), one
+  JSON line per step, untruncated; and the same for the Antigravity
+  App's and IDE's agent (`~/.gemini/antigravity/brain`).
 
 Each copy is in `logs/transcripts/STORE/`, named by its path in the
 store, percent-encoded (so `/` is `%2F`), in the harness's own format.
@@ -1774,6 +1823,90 @@ shows when it refuses one), so I believe a path of
 `/v1/mcp/mcpsrv_ID/**` allows just that one; that's from the log, not
 tested.
 
+## Gemini's login
+
+`compart gemini` protects your Google login the way `compart claude`
+protects Claude's (see "Claude's login"): nono's `oauth_capture` (in
+`compart/profiles/compart-gemini.json`) intercepts Google's token
+endpoint (`https://oauth2.googleapis.com/token`), keeps the real
+tokens, and gives Gemini phantoms, which it saves in
+`~/.gemini/oauth_creds.json`.
+
+A Google login is broader than Claude's. Gemini asks for the
+`cloud-platform` scope, which reaches every Google Cloud project you
+can, so the real token mustn't work everywhere Google accepts it. The
+credential route's endpoint policy lets nono swap in the real token
+only for Gemini Code Assist (`cloudcode-pa.googleapis.com`,
+`/v1internal...`), Google's userinfo (your email address, which Gemini
+shows you), its token check (`/tokeninfo`), and refreshes; the network
+policy refuses those hosts' other paths. An agent can still use Gemini
+Code Assist as you while it runs, as Gemini itself does.
+
+Each compartment has its own `~/.gemini`, so you log in in each. That's
+simpler than Claude's shared file: Gemini replaces its files by
+rename, which would break a link to a shared one. The profile sets
+`NO_BROWSER=true`, so Gemini prints a URL instead of opening a browser
+that couldn't reach the compartment's own loopback: open it, sign in,
+and paste the code Google shows you. nono keeps the real tokens for up
+to 90 days; after that, log in again.
+
+`compart gemini` refuses to start if the compartment's
+`oauth_creds.json` holds a real refresh token (anything not starting
+with `nono_`), e.g., one copied in. Delete the file, remove Gemini
+CLI's access in your Google account's security settings (third-party
+connections), and log in again. Don't set
+`GEMINI_FORCE_ENCRYPTED_FILE_STORAGE`: Gemini's encrypted file uses a
+key anyone can derive, and `compart gemini` can't check it.
+
+A new compartment's `~/.gemini/settings.json` starts as
+`lib/gemini-settings.json`: sign in with Google, no auto-update (Gemini
+can't update a root-owned copy anyway) or usage statistics (which the
+network policy refuses), and read `AGENTS.md` as well as `GEMINI.md`.
+Change them in Gemini (e.g., `/auth` to use an API key instead).
+Gemini's system defaults file would be simpler, but Gemini ignores one
+not owned by root, and in a compartment root's files look like
+nobody's.
+
+## Antigravity's login
+
+`compart agy` protects your Google login as `compart gemini` does (see
+"Gemini's login"), with its own provider in
+`compart/profiles/compart-agy.json`. agy's login also has the
+`cloud-platform` scope, so the real token works only on Antigravity's
+model services (`cloudcode-pa`, `daily-cloudcode-pa`, `aicode`, and
+`businessaicode`, all `.googleapis.com`), your userinfo, Google's
+token checks, and refreshes. I found those hosts and paths in agy's
+program, not its documentation, so a new agy may need more; nono's log
+names what it refuses.
+
+Sign in with `compart agy login --no-browser`: it prints a URL; open
+it, sign in, and paste the code. The profile sets
+`AGY_CLI_FORCE_FILE_TOKEN_STORAGE`, since a compartment has no keyring
+(agy would fall back to a file anyway), and
+`AGY_CLI_DISABLE_AUTO_UPDATE`, since agy can't update its root-owned
+copy. agy and Gemini CLI share the compartment's `~/.gemini`, but not
+logins.
+
+`compart agy-gui` (the Antigravity App) and `compart agy-ide` (the
+Antigravity IDE) use the same login protection, through profiles that
+extend agy's. The App signs in through your browser, returning to the
+compartment's loopback (see "Opening web pages"), and keeps its own
+login, in `~/.gemini/jetski-standalone-oauth-token-unified`; with it,
+we've seen only phantoms there. The IDE isn't tested yet. Their agent
+keeps its conversations in `~/.gemini/antigravity/brain`, which we copy
+too.
+
+agy keeps its login in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`
+(in an undocumented format). Since the three share the compartment's
+`~/.gemini`, each refuses to start if any of their login files (that
+one, its `-session` sibling, or the App's) holds what looks like a
+real Google token (`ya29.` or `1//0`); `lib/agy-login-check.sh` lists
+them.
+
+The App's agent sends usage telemetry to `play.googleapis.com/log`
+every few seconds; the profile doesn't allow that, so nono's log has a
+denial for each.
+
 ## Escape hatches
 
 - `COMPART_DISABLE=1 compart claude` (or another harness):
@@ -1798,6 +1931,13 @@ Use these only to work around a breakage.
   just what you copy while you're in its window (see "Pasting into the
   window directly").
 - GUI programs must speak Wayland; there's no X11 (Xwayland).
+- Files owned by root (or any user but you) look owned by `nobody`
+  (65534) inside a compartment, since an unprivileged user namespace
+  can map only your own uid; they're still root's, and just as
+  protected. So a program that trusts a file only if root owns it
+  refuses it there (e.g., Gemini's system settings; see "Gemini's
+  login"). Mapping real root in would need a privileged helper, and
+  would give the agent root's power over root's files.
 - nono still refuses loopback ports that aren't opened, even though
   the namespace is private, because it doesn't know that.
   `compart-loopback` opens port 0 and the ephemeral range, but you

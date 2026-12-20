@@ -16,6 +16,12 @@ anything you'd change); `compartments.md` (long) says how it works.
 - Nothing here may depend on one site's setup; a site adds its own
   through its site directory (see `harnesses/README.md`). `ci.sh` checks
   for the obvious cases.
+- Every harness that runs an AI agent must have its transcripts (what
+  the agent did, said, and thought) copied out of the compartment: add
+  its stores to `lib/transcript-stores` (`ci.sh` checks there's one;
+  a site's harness uses the site's `transcript-stores`),
+  and confirm with a real session that the copies appear without
+  warnings.
 - Record a decision a later reader might undo by mistake in
   `design.md`.
 - Shell scripts are POSIX `sh`; awk programs are POSIX awk.

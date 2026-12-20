@@ -1,6 +1,7 @@
 #!/bin/sh
 # compart-transcripts: copy a compartment's transcripts and logs (each
-# store that lib/transcript-stores lists) into its dossier's
+# store that lib/transcript-stores, or your site's transcript-stores,
+# lists) into its dossier's
 # logs/transcripts/, where no agent can change or remove them, keeping
 # each for DAYS days after it last grew. compart runs this outside every
 # sandbox; see compartments.md, "Transcripts and logs", and
@@ -46,26 +47,32 @@ read_paths
 # compartment's own copy of the deepest private path that holds the
 # store (named as compart-enter names it), REL is the store's path
 # inside it, and OPTIONS is "-" or the options, comma-separated.
+# A site's stores follow ours, with the same rules, and new names.
 set --
+names=" "
 while read -r name path pattern options; do
   case "$name" in '' | '#'*) continue ;; esac
-  case "$name" in *[!a-z0-9-]*) die "$lib/transcript-stores: bad name: $name" ;; esac
+  case "$name" in *[!a-z0-9-]*) die "transcript-stores: bad name: $name" ;; esac
+  case "$names" in *" $name "*) die "transcript-stores: $name is listed twice." ;; esac
+  names="$names$name "
   # The pattern is the data file's literal text.
   # shellcheck disable=SC2088
-  case "$path" in '~/'*) path="$HOME/${path#'~/'}" ;; *) die "$lib/transcript-stores: bad path: $path" ;; esac
+  case "$path" in '~/'*) path="$HOME/${path#'~/'}" ;; *) die "transcript-stores: bad path: $path" ;; esac
   top=""
   while read -r kind p; do
     [ "$kind" = private ] && under "$path" "$p" && [ "${#p}" -gt "${#top}" ] && top="$p"
   done << PATHS
 $paths
 PATHS
-  [ -n "$top" ] || die "$lib/transcript-stores: $path isn't in a private path in compartment-paths."
+  [ -n "$top" ] || die "transcript-stores: $path isn't in a private path in compartment-paths."
   rel="${path#"$top"}"
-  [ -n "$pattern" ] || die "$lib/transcript-stores: $name has no pattern."
+  [ -n "$pattern" ] || die "transcript-stores: $name has no pattern."
   for o in $options; do
-    case "$o" in flat | rotating) ;; *) die "$lib/transcript-stores: $name: unknown option: $o" ;; esac
+    case "$o" in flat | rotating) ;; *) die "transcript-stores: $name: unknown option: $o" ;; esac
   done
   options="$(printf '%s' "$options" | tr -s ' ' ',')"
   set -- "$@" "$name" "$dossier/state/$(printf '%s' "${top#/}" | tr '/' '%')" "${rel#/}" "$pattern" "${options:--}"
-done < "$lib/transcript-stores"
+done << STORES
+$(cat "$lib/transcript-stores" && if [ -f "$site/transcript-stores" ]; then cat "$site/transcript-stores"; fi)
+STORES
 exec python3 -I "$lib/transcript-copy.py" "$mode" "$dossier/logs/transcripts" "$days" "$@"

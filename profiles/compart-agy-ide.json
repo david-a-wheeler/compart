@@ -1,0 +1,13 @@
+{
+  "meta": {
+    "name": "compart-agy-ide",
+    "description": "compart-agy, plus the Antigravity IDE's own state (~/.config/Antigravity IDE) and extensions (~/.antigravity-ide), for compart agy-ide (see harnesses/agy-ide)"
+  },
+  "extends": "compart-agy",
+  "filesystem": {
+    "allow": [
+      "$HOME/.config/Antigravity IDE",
+      "$HOME/.antigravity-ide"
+    ]
+  }
+}

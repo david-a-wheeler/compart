@@ -2,13 +2,14 @@
 # compart-snapshot: keep snapshots of a workspace's git-tracked files
 # in its dossier, where no agent can reach them, so you can undo an
 # agent's damage. compart takes one at each launch. Run it outside
-# every sandbox, in the workspace. See compartments.md, "Snapshots".
+# every sandbox, in the workspace; compart snapshot runs this. See
+# compartments.md, "Snapshots".
 #
-# Usage: compart-snapshot take
-#        compart-snapshot list
-#        compart-snapshot diff [SNAPSHOT] [PATH...]
-#        compart-snapshot restore [SNAPSHOT] [PATH...]
-#        compart-snapshot refs [SNAPSHOT]
+# Usage: compart snapshot take
+#        compart snapshot list
+#        compart snapshot diff [SNAPSHOT] [PATH...]
+#        compart snapshot restore [SNAPSHOT] [PATH...]
+#        compart snapshot refs [SNAPSHOT]
 #   take     save the files the workspace's top repository tracks, as
 #            they are now, unless nothing changed since the last one;
 #            then prune old snapshots
@@ -40,8 +41,11 @@ EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 KEEP=3
 MAX_AGE_DAYS=30
 
+help() {
+  sed -n '/^# Usage:/,/^# relative to/s/^# \{0,1\}//p' "$0"
+}
 usage() {
-  echo "Usage: compart-snapshot take|list|diff [SNAPSHOT] [PATH...]|restore [SNAPSHOT] [PATH...]|refs [SNAPSHOT]" >&2
+  help >&2
   exit 2
 }
 
@@ -49,13 +53,17 @@ usage() {
 cmd="$1"
 shift
 case "$cmd" in
+  -h | --help | help)
+    help
+    exit 0
+    ;;
   take | list | diff | restore | refs) ;;
   *) usage ;;
 esac
 workspace="$bin/compart-workspace"
 root="$("$workspace" root)"
 dossier="$("$workspace" dossier)"
-[ -d "$dossier" ] || die "$dossier doesn't exist; run compart-workspace prepare first."
+[ -d "$dossier" ] || die "$dossier doesn't exist; run compart check there first."
 store="$dossier/snapshots"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE
 
@@ -106,10 +114,10 @@ commit_of() {
     return
   fi
   case "$1" in
-    '' | *[!0-9TZ-]*) die "not a snapshot name (see compart-snapshot list): $1" ;;
+    '' | *[!0-9TZ-]*) die "not a snapshot name (see compart snapshot list): $1" ;;
   esac
   S rev-parse -q --verify "refs/snapshots/$1^{commit}" ||
-    die "no snapshot $1 (see compart-snapshot list)."
+    die "no snapshot $1 (see compart snapshot list)."
 }
 
 # is_name ARG: is ARG a snapshot's name?
@@ -270,7 +278,7 @@ case "$cmd" in
     fi
     take --no-prune
     (cd "$root" && T checkout-index -f -z --stdin < "$work/restore")
-    say "restored $(tr -cd '\0' < "$work/restore" | wc -c) file(s) from snapshot $name; the state before is now the newest snapshot (see compart-snapshot list)."
+    say "restored $(tr -cd '\0' < "$work/restore" | wc -c) file(s) from snapshot $name; the state before is now the newest snapshot (see compart snapshot list)."
     extras "$snap"
     ;;
 esac

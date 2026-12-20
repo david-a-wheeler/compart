@@ -112,6 +112,14 @@ check() {
 recorded() {
   cat "$1/workspace" 2> /dev/null || :
 }
+# orphans: print each dossier whose workspace is gone.
+orphans() {
+  for d in "$central"/*; do
+    [ -d "$d" ] || continue
+    ws="$(recorded "$d")"
+    [ -n "$ws" ] && [ -d "$ws" ] || printf '%s\n' "$d"
+  done
+}
 
 [ "$#" -ge 1 ] || usage
 cmd="$1"
@@ -119,11 +127,7 @@ shift
 case "$cmd" in
   orphans)
     [ "$#" -eq 0 ] || usage
-    for d in "$central"/*; do
-      [ -d "$d" ] || continue
-      ws="$(recorded "$d")"
-      [ -n "$ws" ] && [ -d "$ws" ] || printf '%s\n' "$d"
-    done
+    orphans
     exit 0
     ;;
   move | mv)
@@ -221,6 +225,9 @@ if [ ! -e "$dossier" ] && [ ! -L "$dossier" ]; then
       say "note: $root has no .git; it's inside the git repository at $up, which its agents can't see."
     fi
   fi
+  # Before you answer, if there's a dossier it could have had.
+  [ -z "$(orphans)" ] ||
+    say "note: if you moved $root here from elsewhere without compart move, its old dossier is one of those compart orphans lists; answer no, and move that dossier to $dossier instead."
   "$yes" || ask "make $root a workspace, with its dossier in $dossier?" ||
     die "not making $root a workspace."
   mkdir -p "$(dirname "$central")"
@@ -272,7 +279,6 @@ if "$new"; then
   for f in "$dossier"/policy/*; do
     printf '  %-14s %s\n' "${f##*/}" "$(policy_values "$f")" >&2
   done
-  say "If you moved $root here from elsewhere without compart move, move its old dossier here instead (see compart-workspace orphans)."
 elif [ "$recorded" != "$root" ]; then
   say "$dossier was for ${recorded:-an unrecorded path}; it's now for $root (you moved them together, I assume)."
 fi

@@ -1,0 +1,92 @@
+#!/bin/sh
+# xdg-open, for a compartment. A compartment can't reach your desktop's
+# browser, on purpose, so a program that opens a web page (e.g., to
+# sign in) would otherwise do nothing. So compart-enter puts this first
+# in PATH. For an http or https URL, it shows you the URL, on your
+# terminal (or else its stderr), to open yourself if you trust it; a
+# program in the compartment chose it. If the URL asks to return to
+# this compartment's own loopback (an OAuth redirect_uri of localhost
+# or 127.0.0.1), which your browser can't reach, it then asks you for
+# the address your browser couldn't load (on your terminal if it can),
+# and loads it here. Anything else goes to the real xdg-open, which
+# opens it in the compartment (e.g., a file, with a program there). See
+# compartments.md, "Opening web pages".
+set -eu
+me="xdg-open (compart's)"
+
+# tell MESSAGE: show MESSAGE on the terminal, or else on stderr.
+tell() {
+  { printf '%s\n' "$1" > /dev/tty; } 2> /dev/null || printf '%s\n' "$1" >&2
+}
+
+# ask_return PORT: ask for the address the browser couldn't load (on
+# this compartment's loopback, port PORT), and load it here, where the
+# program that asked is listening.
+ask_return() {
+  prompt="After you sign in, your browser can't load a page at localhost or 127.0.0.1 (port $1). Copy that page's whole address from your browser, and paste it here, so the program that asked gets it."
+  # Your terminal takes a paste directly, so ask there if we can read it
+  # (we're in its foreground process group; else reading would stop us).
+  # A dialog in the compartment's window gets only that window's
+  # clipboard, which compart paste-in has to fill first.
+  if python3 -I -c 'import os, sys; fd = os.open("/dev/tty", os.O_RDONLY); sys.exit(os.tcgetpgrp(fd) != os.getpgrp())' 2> /dev/null; then
+    tell "$prompt"
+    printf 'Address: ' > /dev/tty
+    IFS= read -r back < /dev/tty || return 0
+  elif [ -n "${WAYLAND_DISPLAY:-}" ] && command -v zenity > /dev/null; then
+    tell "$me: to paste into the dialog in the compartment's window, first run \"compart paste-in\" in a terminal outside it, in this workspace's directory."
+    back="$(zenity --entry --title="Finish signing in (compart)" --text="$prompt" --width=600 2> /dev/null)" || return 0
+  else
+    tell "$me: there's no terminal or dialog to ask you for the address, so this sign-in can't finish."
+    return 0
+  fi
+  case "$back" in
+    http://localhost:"$1"/* | http://127.0.0.1:"$1"/*) ;;
+    *)
+      tell "$me: that isn't an address at localhost or 127.0.0.1, port $1; not loading it."
+      return 0
+      ;;
+  esac
+  if printf '%s' "$back" | LC_ALL=C grep -q '[^!-~]'; then
+    tell "$me: that address has spaces or other unprintable characters; not loading it."
+    return 0
+  fi
+  if curl -fsS --noproxy '*' --max-time 30 -o /dev/null "$back"; then
+    tell "$me: delivered your sign-in to the program that asked."
+  else
+    tell "$me: couldn't deliver your sign-in (did the program stop waiting?); try again."
+  fi
+}
+
+case "${1:-}" in
+  http://* | https://*)
+    [ "$#" -eq 1 ] || {
+      echo "$me: one URL at a time" >&2
+      exit 1
+    }
+    # Printable ASCII only, so it can't act on your terminal or hide
+    # part of itself.
+    if printf '%s' "$1" | LC_ALL=C grep -q '[^!-~]'; then
+      echo "$me: refusing a URL with spaces or other unprintable characters" >&2
+      exit 1
+    fi
+    tell "
+compart: a program in this compartment asks you to open this URL in
+your browser. Open it only if you expect it (e.g., you asked to sign in):
+
+  $1
+"
+    # Its redirect_uri's port, if it returns to this loopback.
+    port="$(printf '%s\n' "$1" | sed -n -E \
+      's/.*[?&]redirect_uri=http(%3A|:)(%2F|\/)(%2F|\/)(localhost|127\.0\.0\.1)(%3A|:)([0-9]+)([%&/].*)?$/\6/p')"
+    # In the background, so the program isn't kept waiting for us.
+    [ -z "$port" ] || ask_return "$port" &
+    exit 0
+    ;;
+esac
+here=$(dirname "$0")
+IFS=:
+for d in $PATH; do
+  [ "$d" = "$here" ] || [ ! -x "$d/xdg-open" ] || exec "$d/xdg-open" "$@"
+done
+echo "$me: no other xdg-open in PATH" >&2
+exit 1

@@ -5,6 +5,9 @@
 # Where compart's commands and data are: lib/ is beside bin/.
 bin="$(dirname "$(readlink -f "$0")")"
 lib="$(dirname "$bin")/lib"
+# Your site's own additions (see harnesses/README.md).
+# shellcheck disable=SC2034 # The commands that source this file use it.
+site="${COMPART_SITE_DIR:-/usr/local/etc/compart}"
 # The name messages start with; a command may set its own.
 me="${0##*/}"
 

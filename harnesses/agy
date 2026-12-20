@@ -1,0 +1,22 @@
+# compart agy [ARGUMENT...]: Antigravity's CLI, agy (see
+# harnesses/README.md). Sign in with "compart agy login --no-browser"
+# (paste a code), since a browser can't reach the compartment's own
+# loopback.
+#
+# compart-agy (profiles/compart-agy.json) extends nono's default
+# profile, as Gemini's does; nono's nolabs-ai/antigravity pack adds
+# little but reading all of ~/.gemini. Each compartment has its own
+# ~/.gemini (see compartment-paths), shared with Gemini CLI there, so
+# you sign in in each. nono keeps the real tokens and gives agy only
+# phantoms (see compartments.md, "Antigravity's login").
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile; bin/compart sets harness_mode and yolo before sourcing this file.
+profile=compart-agy
+[ "$harness_mode" = run ] || return 0
+command -v agy > /dev/null || die "Antigravity's CLI (agy) isn't installed."
+# shellcheck source=SCRIPTDIR/../lib/agy-login-check.sh
+. "$lib/agy-login-check.sh"
+# With approvals none, agy's own approval prompts are off.
+if "$yolo"; then
+  set -- --dangerously-skip-permissions "$@"
+fi
+set -- -- agy "$@"

@@ -116,3 +116,24 @@ ro ~/.pi/agent/extensions
 ro ~/.pi/agent/skills
 ro ~/.pi/agent/prompts
 ro ~/.pi/agent/themes
+
+# Gemini CLI and Antigravity's agy, which keeps its state in
+# ~/.gemini/antigravity-cli and ~/.gemini/config. Their logins (phantom
+# tokens only; see compartments.md, "Gemini's login"), settings, folder trust, history, and chats are
+# per compartment, so you log in in each, and its saved tool approvals
+# (policies/) apply only there. Your shared Gemini setup is
+# read-only inside it.
+private ~/.gemini
+ro ~/.gemini/GEMINI.md
+ro ~/.gemini/AGENTS.md
+ro ~/.gemini/commands
+ro ~/.gemini/skills
+ro ~/.gemini/extensions
+ro ~/.gemini/agents
+# The Antigravity App's and IDE's own state (Electron's, e.g., cookies
+# and local storage) and the IDE's extensions, which are code it runs,
+# so each compartment's own. Their agents keep conversations in
+# ~/.gemini/antigravity, inside the private ~/.gemini above.
+private ~/.config/Antigravity
+private ~/.config/Antigravity IDE
+private ~/.antigravity-ide

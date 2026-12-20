@@ -590,7 +590,7 @@ rm "$wst/site/harnesses/quiet" "$d1/logs/quiet.log"
 # Every command (but a harness, whose --help is its own) answers
 # --help, outside a compartment or in one, so you can find out how to
 # use it from compart itself.
-for c in dossier check logs move mv delete paste-in policy; do
+for c in dossier check logs move mv delete orphans paste-in policy; do
   (cd "$fh/projects/p1" && wsenv "$cbin/compart" "$c" --help > /dev/null 2>&1) || failed "compart $c --help"
   (cd "$fh/projects/p1" && wsenv COMPART_KEY=x "$cbin/compart" "$c" --help > /dev/null 2>&1) ||
     failed "compart $c --help, inside"
@@ -1268,6 +1268,7 @@ rmdir "$fh/projects/p4"
 prep "$fh/sensitive/s1"
 mv "$fh/sensitive/s1" "$fh/sensitive/s1b"
 [ "$(mv_ws orphans)" = "$ds1" ] || failed "orphans listed a dossier left behind"
+[ "$(cd "$fh/other" && wsenv "$cbin/compart" orphans 2> /dev/null)" = "$ds1" ] || failed "compart orphans"
 # A new workspace then notes, before you answer, that you may have
 # moved it.
 mkdir "$fh/projects/p5"

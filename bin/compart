@@ -22,7 +22,8 @@
 # "compart dossier" prints the workspace's dossier, e.g., for
 # cd "$(compart dossier)". It works it out from the workspace's path,
 # not from anything an agent can write. "compart move OLD NEW" (or mv)
-# moves a workspace with its dossier.
+# moves a workspace with its dossier. "compart orphans" lists the
+# dossiers whose workspace is gone (e.g., moved without compart move).
 #
 # "compart check" checks the workspace as a launch would, plus a few
 # things about your setup, and starts nothing. Run it before you run git
@@ -69,6 +70,7 @@ Usage: compart HARNESS [ARGUMENT...]
        compart dossier | check | paste-in | help
        compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
+       compart orphans
        compart delete DIR
        compart policy [show|add|remove|set] ...
 
@@ -82,11 +84,12 @@ command's details, run compart COMMAND --help (a harness's is its own).
   logs            show what agents did here, or have an AI agent review it
   move, mv        move workspace OLD to NEW, with its dossier
   delete          delete workspace DIR and its dossier, once you confirm
+  orphans         list the dossiers whose workspace is gone
   paste-in        paste your clipboard into the compartment's window, once
   policy          show or change what the workspace's agents may do
   help, --help    show this
 
-We suggest occasoinally using "compart logs review" to learn from logs.
+We suggest occasionally using "compart logs review" to learn from logs.
 
 For more information see compartments.md.
 EOF
@@ -561,7 +564,8 @@ shift
 # The simple commands have no help of their own beyond this.
 case "$harness ${1:-}" in
   "dossier -h" | "dossier --help" | "check -h" | "check --help" | "move -h" | "move --help" | \
-    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help" | "delete -h" | "delete --help")
+    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help" | "delete -h" | "delete --help" | \
+    "orphans -h" | "orphans --help")
     harness=help
     ;;
 esac
@@ -600,6 +604,10 @@ case "$harness" in
   move | mv)
     [ $# -eq 2 ] || { usage >&2; exit 2; }
     exec "$bin/compart-workspace" move "$@"
+    ;;
+  orphans)
+    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    exec "$bin/compart-workspace" orphans
     ;;
   delete)
     [ $# -eq 1 ] || { usage >&2; exit 2; }

@@ -227,7 +227,7 @@ if [ ! -e "$dossier" ] && [ ! -L "$dossier" ]; then
   fi
   # Before you answer, if there's a dossier it could have had.
   [ -z "$(orphans)" ] ||
-    say "note: if you moved $root here from elsewhere without compart move, its old dossier is one of those compart-workspace orphans lists; answer no, and move that dossier to $dossier instead."
+    say "note: if you moved $root here from elsewhere without compart move, its old dossier is one of those compart orphans lists; answer no, and move that dossier to $dossier instead."
   "$yes" || ask "make $root a workspace, with its dossier in $dossier?" ||
     die "not making $root a workspace."
   mkdir -p "$(dirname "$central")"

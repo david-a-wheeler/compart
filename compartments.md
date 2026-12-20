@@ -419,8 +419,8 @@ helps you notice:
 - It records the workspace in the dossier's `workspace` file.
 - When a dossier's `workspace` names another path, it says so and
   updates it (you moved the dossier).
-- `compart-workspace orphans` lists dossiers whose workspace is gone,
-  and `install.sh` and `compart check` warn about them.
+- `compart orphans` lists dossiers whose workspace is gone, and
+  `install.sh` and `compart check` warn about them.
 
 ### Inbox and outbox
 

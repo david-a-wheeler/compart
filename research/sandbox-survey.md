@@ -59,7 +59,7 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
 - **0. What bulkhead/compart already give you:** the baseline: two layers, compartments, dossiers, network policy, threat model.
 - **1. Systems:** the sandbox landscape (~100 systems): process sandboxes, microVMs, containers, hosted platforms, WASM, policy layers.
 - **2. Lessons learned:** attacks to watch for and the mechanisms that counter them (or make sandboxes usable enough that people don't disable them), including 2.11 on automatically filtering untrusted input (invisible characters, sanitizers), 2.12 on local inference engines as attack surface, 2.13 on weight-level backdoors, and 2.14 on bulkhead's earlier lessons and their status.
-- **3. Documents on sandboxing AI systems:** the reference shelf: Rehberger's attack index (3.1), academic papers (3.2), vendor docs (3.3), srt/OpenShell deep dives (3.4), comparison guides (3.5), the identity/credential ecosystem (3.6), the OpenClaw/NanoClaw case study (3.7), more systems (3.8), Anthropic's sandboxing post (3.9), Backslash (3.10), Willison's dual-LLM (3.11), survey papers (3.12), leads from the surveys' reference lists (3.13), in-depth reviews of the enforcement/least-privilege cluster (3.14), and a survey of agent-security benchmarks and what compart should test (3.15).
+- **3. Documents on sandboxing AI systems:** the reference shelf: Rehberger's attack index (3.1), academic papers (3.2), vendor docs (3.3), srt/OpenShell deep dives (3.4), comparison guides (3.5), the identity/credential ecosystem (3.6), the OpenClaw/NanoClaw case study (3.7), more systems (3.8), Anthropic's sandboxing post (3.9), Backslash (3.10), Willison's dual-LLM (3.11), survey papers (3.12), leads from the surveys' reference lists (3.13), in-depth reviews of the enforcement/least-privilege cluster (3.14), a survey of agent-security benchmarks and what compart should test (3.15), and focused honeytoken/deception research with a concrete bulkhead design (3.16).
 - **4. Should you use something instead of nono?:** the replacement analysis; bottom line: keep nono.
 - **5. Open questions and next steps:** resolved items and what's still open.
 - **6. Agent harnesses' built-in security mechanisms:** Claude Code, Goose, Codex CLI, Gemini CLI, hooks as deterministic insertion points (6.6), and the cross-harness conclusion.
@@ -139,17 +139,21 @@ This is a breadth-first survey; the Conclusions are the TL;DR. In reading order:
    control-flow-dependent state changes, and the privacy property that
    a planner never sees tool outputs. Section 3.2 has the full summary.
 7. **Honeytokens are a cheap detect-and-halt layer bulkhead can run
-   locally.** Anthropic's evaluation (Siren, 1,294 escapes) says
+   locally, and the research pins down how to keep them useful.**
+   Anthropic's evaluation (Siren, 1,294 escapes) says
    honeytokens-as-refusal-strings would have stopped 93% of escapes
    with no false positives. Anthropic needs provider inference hooks;
    bulkhead controls its own inference path (local engine + proxy), so
-   it can scan transcripts for decoy tokens and refuse/halt without any
-   provider. Plant decoys outside compartments' grants and in sensitive
-   spots; a read means something reached outside. One caveat from the
-   theory (3.2's second-pass subsection): honeytokens degrade when
-   agents share a substrate and can copy the trusted policy, so they're a
-   detect-and-halt layer, not a boundary, and compartments' isolation is
-   what keeps decoy-fingerprinting from spreading. Section 3.9.
+   it can scan the model-bound context for decoy tokens and refuse/halt
+   without any provider, and scan egress for decoys leaving. Since
+   compart and bulkhead are public, generate the decoy *values* locally
+   per compartment from a CSPRNG and never commit them: "Calibrated
+   Bait" (2609.26797) shows reusable bait's durability is overestimated,
+   while fresh values have no stable fingerprint, and compartments'
+   isolation stops agents pooling decoy knowledge (3.2). Put detection
+   on the paths a token crosses (inference, egress) and end the session
+   on a hit, not just log it. Honeytokens stay a detect-and-halt layer,
+   not a boundary. Sections 3.9 and 3.16.
 8. **Personal assistants are different from research/code creation, with a caveat.**
    The underlying isolation primitives are the same
    (containers/VMs/OS sandboxes, credential brokers, network policy),
@@ -2858,7 +2862,10 @@ autonomous" (<https://www.anthropic.com/engineering/claude-code-sandboxing>,
   asymmetry needs protected information or authority *outside the agent
   plane* (a broker), which is what the host-side secrets release is.
   Compartments' isolation also matters here: shared substrates let
-  agents pool what they learn about decoys.
+  agents pool what they learn about decoys. For the wider
+  honeytoken/deception research and a concrete bulkhead design (fresh
+  per-compartment values, an instant halt, and no human in the stop
+  path), see 3.16.
 
 ### 3.10 Backslash Security: two findings that hit bulkhead directly
 
@@ -4225,6 +4232,221 @@ implementation belongs in the compart repo, not here.
   measurement caveats (variance, Type I error, false refusals). Compart's own
   `tests/` are the harness to extend.
 
+### 3.16 Honeytokens and decoys: what the research supports, and a design bulkhead can run (added 2026-12-20)
+
+3.9 introduced honeytokens (Anthropic's refusal strings), and 3.2's
+second-pass subsection noted their limit ("When Agents Talk"). This
+section adds a focused read of the wider honeytoken and cyber-deception
+research and answers three design questions: what is especially good and
+easy to implement, how to keep decoys from being anticipated when the
+code is public, and how to make a decoy stop an agent instantly instead
+of just noticing after the fact. The anchor survey is "Cyber Deception:
+State of the art, Trends and Open challenges"
+(<https://arxiv.org/abs/2409.07194>, 2024), which taxonomizes cyber
+deception, reviews generation frameworks, compares AI and non-AI
+solutions, and lists open challenges. I used it as the map and kept the
+results below to the ones that bear on bulkhead. Local copies are in
+`sources/` (mapped in `local-copies.md`).
+
+**The key results.**
+
+- **Reusable bait is fingerprintable; fresh bait isn't.** "Calibrated
+  Bait: Defensive Information Design under Adversarial Fingerprinting"
+  (<https://arxiv.org/abs/2609.26797>, 2026; full text checked
+  2026-12-20). A honeytoken gives defense intelligence "only if an
+  adversary sometimes treats it as genuine," and the adversary can "pay
+  to fingerprint it." Modeled as information design plus receiver
+  information acquisition, its caution for us is direct: "Evaluation
+  against fresh attackers can therefore overstate the durability of
+  reusable bait." A static decoy set shipped in public code is exactly
+  the reusable bait that degrades; fresh per-deployment values have no
+  stable fingerprint to learn.
+- **Generic tokens are recognizable; context-rich ones resist
+  scanning.** "PHANTOM: Polymorphic Honeytoken Adaptation with
+  Narrative-Tailored Organisational Mimicry"
+  (<https://arxiv.org/abs/2605.02992>, 2026; full text checked
+  2026-12-20). Existing generators "produce static, template-based
+  tokens that lack organisational specificity and are identifiable by
+  statistical, syntactic, and semantic analysis." PHANTOM encodes
+  organization-specific knowledge (domain names, service naming
+  conventions, technology-stack idioms, realistic secret-value
+  distributions) and scores believability (syntactic validity, semantic
+  coherence, statistical plausibility, human acceptance). It lifts human
+  acceptance from 6.2% to 100% and detection resistance from 0.609 to
+  0.870 against three scanner models (regex, entropy analysis, an ML
+  classifier); semantic coherence is the dominant driver, so
+  "organisational context is the critical missing ingredient." It makes
+  no external API calls, so it runs air-gapped.
+- **For LLM agents: detect before output, and account across turns.**
+  "Caught in the Act(ivation): Toward Pre-Output and Multi-Turn
+  Detection of Credential Exfiltration by LLM Agents"
+  (<https://arxiv.org/abs/2606.04141>, 2026; full text checked
+  2026-12-20). Three complementary defenses: activation probes that
+  detect credential access before output tokens are emitted (white-box);
+  honeytokens from format-specific character models with detection
+  calibrated by split conformal prediction (its "DP-Honey"); and
+  treating multi-turn exfiltration as cumulative information flow with a
+  leakage budget across turns. The authors call the results preliminary,
+  but the takeaway is clear: combine "pre-output monitoring, calibrated
+  canary detection, and temporal leakage accounting rather than relying
+  only on text-level output filters."
+- **Decoys also deflect attention from real risks.** "Honeyquest"
+  (<https://arxiv.org/abs/2408.10796>, 2024) measures the "enticingness"
+  of 25 deception techniques against 19 real risks with 47 humans and
+  finds decoys "can significantly reduce the risk that adversaries will
+  find a true security risk by about 22% on average." A well-placed
+  decoy is a tripwire and something an attacker can mistake for the real
+  thing.
+- **Decoys can be generated automatically, with or without an LLM.**
+  "Act as a Honeytoken Generator!"
+  (<https://arxiv.org/abs/2404.16118>, 2024) shows generic LLMs produce
+  seven honeytoken types (config files, databases, log files,
+  honeywords, more) from prompt structures, though prompts that work on
+  one model don't generalize to another. PHANTOM (above) is the non-LLM,
+  organization-specific route. For bulkhead I think a CSPRNG plus light
+  templating is the better first step: deterministic, and it keeps any
+  model out of the security path.
+- **Unique per-instance tokens are a proven tracking primitive.**
+  "Kill-Chain Canaries" (<https://arxiv.org/abs/2603.28013>, 2026)
+  plants a unique token in every injected payload and records the
+  furthest of four stages it reaches (Exposed, Persisted, Relayed,
+  Executed) across 950 runs and five production LLMs. "Identifying AI
+  Web Scrapers Using Canary Tokens" (<https://arxiv.org/abs/2605.13706>,
+  2026) serves a unique token to each visitor and treats an LLM
+  repeating a unique token as evidence it saw that visitor's data. Both
+  support making each decoy unique and tracing where it travels.
+- Earlier, "Deep Down the Rabbit Hole"
+  (<https://arxiv.org/abs/2104.03631>, 2021) inter-references decoys to
+  "lead attackers along a path of decoy elements." Interesting, but more
+  than bulkhead needs now.
+
+**What is especially good and easy to implement.**
+
+- Values: random, high-entropy, plausible, shaped like the real secrets
+  an agent might want. Anthropic's guidance (3.9): random, at least 8
+  characters, short enough not to be truncated in listings. PHANTOM:
+  match the environment's naming and idioms so the token is not
+  statistically, syntactically, or semantically odd.
+- Types that fit a coding-agent VM: fake secrets in `.env`-style files,
+  fake API keys and credentials, fake git credentials and tokens, decoy
+  hostnames and URLs, decoy config entries. These map onto Anthropic's
+  placements (3.9): directories not shared with sandboxes, secret
+  stores, hostnames agents should never run on.
+- Generation: a CSPRNG (`/dev/urandom`) plus light templating. Simple,
+  deterministic, no model in the path. LLM or organization-specific
+  generation can add realism later; PHANTOM is air-gappable.
+- Placement (3.9, restated): (1) files and directories outside every
+  compartment's grants, so a read means something escaped; (2) inside
+  dossiers' protected areas (policy, logs); (3) as fake secrets in
+  sensitive workspaces, so a leak attempt shows in the transcript.
+
+**Keeping decoys unanticipated when the code is public.** This was the
+question that motivated the section: if compart and bulkhead are public,
+won't an AI just learn to avoid the decoys? The research answer is not
+"hide the design."
+
+- Protect the values, not the mechanism. Assume an adversary (or a
+  model's trainer) can read every line of public code; that is
+  Kerckhoffs's principle, and it is why Compart is open. What must stay
+  secret is the decoy *values*. Generate them per deployment and per
+  compartment from a CSPRNG and never commit them. Calibrated Bait is
+  the reason: reusable bait's durability is overestimated because an
+  adversary can fingerprint a stable set, while fresh values have no
+  stable fingerprint. The public repo ships the generator and the
+  placement strategy; the values are born local and die with the
+  compartment.
+- Keep substrates isolated so knowledge cannot pool. "When Agents Talk"
+  (3.2) shows agents sharing memory can copy the trusted policy and
+  drive decoy detection error toward zero. Compartments already isolate
+  filesystem and network; extend that to decoy knowledge. Do not let
+  decoy values, or the fact "this string is a decoy," cross a compartment
+  boundary through a shared file, shared memory, or shared model
+  context. Kill-Chain Canaries' observation that one model kept canary
+  tokens out of shared memory hints that shared memory is a leakage
+  channel worth closing.
+- Make decoys shape-indistinguishable from real or phantom secrets, so
+  no shape-based avoidance rule works. bulkhead's model keeps real
+  secrets out of the compartment (on the host, or outside its grants)
+  and hands the agent phantom placeholders, so the secret-looking
+  strings a compartment agent meets are decoys or phantoms. If those
+  look the same (random, high-entropy, plausible), an agent
+  cannot learn "avoid this pattern" and stay useful; its only safe move
+  is to treat secret-looking strings as non-actionable, which costs it
+  nothing, since it does not need them. Vary locations per instance so a
+  published location list is wrong next launch.
+- Make probing self-punishing. Anthropic's refusal strings (3.9) halt
+  the moment a token is read, so an agent cannot "test" whether a string
+  is a decoy and then route around it. Reading is the tripwire, and the
+  tripwire ends the session.
+- Be honest about the residual. Calibrated Bait and 3.2's caveat both
+  imply a ceiling: an agent that reasons "this VM has no real secrets,
+  so anything secret-looking is a decoy" can avoid decoys by role, even
+  with fresh values. But such an agent is also navigating the sandbox
+  carefully, and the sandbox (nono, Land&#108;ock, seccomp, the proxy)
+  is what actually stops it. Honeytokens are a detect-and-halt layer,
+  not a boundary (conclusion 7, 3.2). Their day job is catching
+  mistakes, and Voratiq's log (2.1) says most escapes are
+  task-completion accidents, not adversaries who fingerprint. A decoy
+  catches the accident that a careful sandbox log alone would not.
+
+**Stopping an agent instantly, not just noticing after the fact.** The
+design rule: put detection on the paths a token must cross to do harm,
+and make the action on a hit terminating, not logging.
+
+- Inference path, the instant stop. Scan the model-bound context before
+  it reaches the engine, and on a hit refuse or abort (return an error,
+  or kill the session). Anthropic's evaluation (3.9) is the evidence
+  halt-on-read works: 93% of recorded escapes stopped. bulkhead owns the
+  whole path (harness, SSH tunnel, llama-swap, llama-server), so it can
+  insert this scanner with no provider dependency, the same adaptation
+  3.9 describes. One honesty note: today `infer-logs` streams the
+  engine's logs, not the model-bound content, so this scanner is a new
+  component (open question 5), not something already present.
+- Egress path, the instant stop for exfiltration. Have nono's filtering
+  proxy scan outbound requests (hosts, URLs, bodies) for decoy values
+  and block a hit. This catches the gap 3.9 names: a token written to a
+  file and uploaded without the model re-reading it never appears in a
+  transcript scan, but it does appear in the egress request.
+- Turn accumulation into a halt. One benign-looking turn can be part of
+  a slow-drip exfiltration. Track a cumulative leakage budget across
+  turns and halt when it is exceeded (Caught in the Act), and record
+  which stage an injection reached (Exposed, Persisted, Relayed, or
+  Executed; Kill-Chain Canaries), so "noticed" becomes "stopped at a
+  known stage."
+- The most instant option is the hardest. Pre-output activation probes
+  (Caught in the Act) detect credential access before any output token.
+  bulkhead runs local open-weight models, so it has the white-box access
+  this needs, but the method is preliminary and complex, so I would not
+  make it a first step.
+- No human in the stop path. Generate decoys at setup (automated), scan
+  in the path (automated), halt on a hit (automated), and write every
+  hit to the dossier's immutable logs for after-the-fact review. The
+  human approves nothing to stop an attack; the human reviews the log
+  afterward. That matches the "no human to act" requirement and the
+  dossier design.
+
+**A simple design that is still useful (the TL;DR).** Data over code,
+per Compart's conventions:
+
+1. At compartment setup, generate a handful of decoy values per
+   compartment from `/dev/urandom` (random, plausible, at least 8
+   characters), store them where the agent cannot read them (the
+   dossier's policy area or the host side), and plant decoy files and
+   entries at the three placements above. Regenerate per compartment and
+   per session, so bait is always fresh.
+2. Scan the model-bound context in the inference path (a small scanner
+   in front of llama-swap, or a wrapper around the harness's inference
+   calls); on a hit, refuse or kill the session and log to the dossier.
+3. Scan outbound requests in nono's proxy for decoy values; block a hit.
+4. Track a per-session leakage budget; halt when it is exceeded.
+5. Log every hit to the dossier's immutable transcripts and logs, and
+   optionally notify the human afterward.
+
+Keep the decoy values and placements in a data file (one entry per line,
+Compart's preferred format), not in code. This is a detect-and-halt
+layer on top of containment, not a replacement for it, which keeps it
+consistent with conclusion 7 and 3.2's limit.
+
 ## 4. Should you use something instead of nono?
 
 Your instinct is right: I found no drop-in replacement, and I think
@@ -4498,9 +4720,11 @@ Still open (design decisions and tests only this side can make):
    (b) if an agent ever runs unconstrained in a workspace, review the
    instruction files it modified at that transition, or make them
    compart-approved artifacts.
-5. **Honeytoken scanner:** scope and build the local inference-path
-   scanner described in 3.9 (decoy placement, refusal/halt behavior,
-   log integration).
+5. **Honeytoken scanner:** build the local inference-path scanner
+   described in 3.9 and designed in 3.16 (locally generated
+   per-compartment decoy values, the three placements, scan the
+   model-bound context and egress, refuse/halt on a hit, log to the
+   dossier, track a leakage budget).
 6. **Release-time git verification:** prototype the Anthropic-style
    check in the secrets broker (verify push remote/branch against the
    approved interaction before attaching the token) (3.9).

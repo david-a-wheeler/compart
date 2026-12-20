@@ -52,6 +52,23 @@ able; the original HTML is not stored.
 | `sources/arxiv-2603.03371.html`, `sources/fulltext-2603.03371.txt` | <https://arxiv.org/abs/2603.03371> | "Sleeper Cell" (temporal backdoors in tool-using LLMs). Abstract fetched 2026-12-18; read in full 2026-12-19. | 2.13 |
 | `sources/willison-lethal-trifecta.html`, `.txt` | <https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/> | Willison, "The lethal trifecta" (95%-detection-is-a-failing-grade). | 8, 2.9, 3.12, 2.14 |
 
+**Honeytoken/deception research (added 2026-12-20; see survey §3.16).**
+The focused honeytoken cluster and its anchor survey. Full text is stored
+for the three whose key results the design rests on; abstract pages for
+the rest.
+
+| Local copy | External URL | What it is | Survey § |
+| ----------------- | ------------- | --------------------------- | ----- |
+| `sources/arxiv-2409.07194.html` | <https://arxiv.org/abs/2409.07194> | "Cyber Deception: State of the art, Trends and Open challenges" (anchor survey: taxonomy, generation frameworks, AI vs non-AI, open challenges). | 3.16 |
+| `sources/arxiv-2609.26797.html`, `sources/fulltext-2609.26797.txt` | <https://arxiv.org/abs/2609.26797> | "Calibrated Bait: Defensive Information Design under Adversarial Fingerprinting" (reusable bait is fingerprintable; fresh bait doesn't degrade). Key results checked against full text 2026-12-20. | 3.16 |
+| `sources/arxiv-2605.02992.html`, `sources/fulltext-2605.02992.txt` | <https://arxiv.org/abs/2605.02992> | "PHANTOM: Polymorphic Honeytoken Adaptation with Narrative-Tailored Organisational Mimicry" (org-specific tokens resist regex/entropy/ML scanners). Key results checked against full text 2026-12-20. | 3.16 |
+| `sources/arxiv-2606.04141.html`, `sources/fulltext-2606.04141.txt` | <https://arxiv.org/abs/2606.04141> | "Caught in the Act(ivation)" (pre-output activation probes, calibrated DP-Honey canaries, multi-turn leakage budget). Key results checked against full text 2026-12-20. | 3.16 |
+| `sources/arxiv-2408.10796.html` | <https://arxiv.org/abs/2408.10796> | "Honeyquest" (measuring enticingness; decoys cut real-risk discovery ~22%). | 3.16 |
+| `sources/arxiv-2404.16118.html` | <https://arxiv.org/abs/2404.16118> | "Act as a Honeytoken Generator!" (LLM-generated honeytokens; prompts don't generalize across models). | 3.16 |
+| `sources/arxiv-2603.28013.html` | <https://arxiv.org/abs/2603.28013> | "Kill-Chain Canaries" (unique token per payload; Exposed/Persisted/Relayed/Executed stages across 5 LLMs). | 3.16 |
+| `sources/arxiv-2605.13706.html` | <https://arxiv.org/abs/2605.13706> | "Identifying AI Web Scrapers Using Canary Tokens" (per-visitor unique tokens; LLM regurgitation as exposure evidence). | 3.16 |
+| `sources/arxiv-2104.03631.html` | <https://arxiv.org/abs/2104.03631> | "Deep Down the Rabbit Hole" (inter-referencing decoy networks). | 3.16 |
+
 **Survey / SoK papers (added 2026-12-16; see survey §3.12).** Abstract
 pages stored. Those marked † also had their section structure pulled so
 the summary reflects the paper's taxonomy.

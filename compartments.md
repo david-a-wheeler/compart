@@ -949,10 +949,13 @@ can't act on your terminal or hide part of itself. Anything else
 Many sign-ins (OAuth) then send your browser back to the program, at
 `localhost` or `127.0.0.1` (the URL's `redirect_uri`), which is the
 compartment's own loopback, so your browser can't load it. When the
-URL asks for that, the stand-in also asks you (in a dialog in the
-compartment's window, with `zenity`, or else on your terminal) for the
-address your browser couldn't load, and loads it in the compartment,
-where the program is waiting. It loads only an address at the port the
+URL asks for that, the stand-in also asks you for the address your
+browser couldn't load, and loads it in the compartment, where the
+program is waiting. It asks on your terminal, which takes a paste
+directly, if it can read it (i.e., the program left it in your
+terminal's foreground process group); else in a dialog in the
+compartment's window (with `zenity`), which gets only the window's own
+clipboard, so you run `compart paste-in` first (see "The clipboard"). It loads only an address at the port the
 URL named. So: open the URL, sign in, copy the address of the page that
 fails to load, and paste it. (A program with a code-paste option, like
 `agy login --no-browser`, needs none of this.)

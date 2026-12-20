@@ -7,10 +7,10 @@
 # program in the compartment chose it. If the URL asks to return to
 # this compartment's own loopback (an OAuth redirect_uri of localhost
 # or 127.0.0.1), which your browser can't reach, it then asks you for
-# the address your browser couldn't load, and loads it here. Anything
-# else goes to the real xdg-open, which opens it in the compartment
-# (e.g., a file, with a program there). See compartments.md, "Opening
-# web pages".
+# the address your browser couldn't load (on your terminal if it can),
+# and loads it here. Anything else goes to the real xdg-open, which
+# opens it in the compartment (e.g., a file, with a program there). See
+# compartments.md, "Opening web pages".
 set -eu
 me="xdg-open (compart's)"
 
@@ -24,12 +24,20 @@ tell() {
 # program that asked is listening.
 ask_return() {
   prompt="After you sign in, your browser can't load a page at localhost or 127.0.0.1 (port $1). Copy that page's whole address from your browser, and paste it here, so the program that asked gets it."
-  if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v zenity > /dev/null; then
-    back="$(zenity --entry --title="Finish signing in (compart)" --text="$prompt" --width=600 2> /dev/null)" || return 0
-  else
+  # Your terminal takes a paste directly, so ask there if we can read it
+  # (we're in its foreground process group; else reading would stop us).
+  # A dialog in the compartment's window gets only that window's
+  # clipboard, which compart paste-in has to fill first.
+  if python3 -I -c 'import os, sys; fd = os.open("/dev/tty", os.O_RDONLY); sys.exit(os.tcgetpgrp(fd) != os.getpgrp())' 2> /dev/null; then
     tell "$prompt"
     printf 'Address: ' > /dev/tty
     IFS= read -r back < /dev/tty || return 0
+  elif [ -n "${WAYLAND_DISPLAY:-}" ] && command -v zenity > /dev/null; then
+    tell "$me: to paste into the dialog in the compartment's window, first run \"compart paste-in\" in a terminal outside it, in this workspace's directory."
+    back="$(zenity --entry --title="Finish signing in (compart)" --text="$prompt" --width=600 2> /dev/null)" || return 0
+  else
+    tell "$me: there's no terminal or dialog to ask you for the address, so this sign-in can't finish."
+    return 0
   fi
   case "$back" in
     http://localhost:"$1"/* | http://127.0.0.1:"$1"/*) ;;

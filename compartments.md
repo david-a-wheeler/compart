@@ -1889,14 +1889,23 @@ logins.
 
 `compart agy-gui` (the Antigravity App) and `compart agy-ide` (the
 Antigravity IDE) use the same login protection, through profiles that
-extend agy's. How they sign in, and whether they share agy's login,
-isn't tested yet. Their agent keeps its conversations in
-`~/.gemini/antigravity/brain`, which we copy too.
+extend agy's. The App signs in through your browser, returning to the
+compartment's loopback (see "Opening web pages"), and keeps its own
+login, in `~/.gemini/jetski-standalone-oauth-token-unified`; with it,
+we've seen only phantoms there. The IDE isn't tested yet. Their agent
+keeps its conversations in `~/.gemini/antigravity/brain`, which we copy
+too.
 
 agy keeps its login in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`
-(in an undocumented format). `compart agy` refuses to start if that
-file, or its `-session` sibling, holds what looks like a real Google
-token (`ya29.` or `1//0`).
+(in an undocumented format). Since the three share the compartment's
+`~/.gemini`, each refuses to start if any of their login files (that
+one, its `-session` sibling, or the App's) holds what looks like a
+real Google token (`ya29.` or `1//0`); `lib/agy-login-check.sh` lists
+them.
+
+The App's agent sends usage telemetry to `play.googleapis.com/log`
+every few seconds; the profile doesn't allow that, so nono's log has a
+denial for each.
 
 ## Escape hatches
 

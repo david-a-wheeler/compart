@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/shims/xdg-open lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy harnesses/agy-gui harnesses/agy-ide"
+SCRIPTS="install.sh uninstall.sh lib/compart.sh update-read-most-sites-profile.sh bin/compart bin/compart-log-review bin/compart-transcripts bin/compart-logs bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy bin/compart-display-clipboard lib/clipboard/wl-copy lib/clipboard/wl-paste lib/shims/systemd-run lib/shims/xdg-open lib/agy-login-check.sh lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/nono-block-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose harnesses/gemini harnesses/agy harnesses/agy-gui harnesses/agy-ide"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -566,6 +566,18 @@ case "$(cargs "$fh/projects/p1" x)" in
   *"|--profile|site-claude|"*"|--|site-claude|x|") ;;
   *) failed "compart: a site's harness: $(cargs "$fh/projects/p1" x)" ;;
 esac
+# agy (and the App and IDE, which share its ~/.gemini) refuses a real
+# Google login in any of their login files, here the App's.
+printf '#!/bin/sh\n' > "$wst/bin/agy"
+chmod 755 "$wst/bin/agy"
+agygem="$d1/state/$(printf '%s' "${fh#/}/.gemini" | tr '/' '%')"
+mkdir -p "$agygem"
+echo '{"t":"ya29.real"}' > "$agygem/jetski-standalone-oauth-token-unified"
+cagy() { (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" agy 2>&1); }
+case "$(cagy)" in *"holds a real Google login"*) ;; *) failed "compart agy: didn't refuse a real login in the App's file" ;; esac
+echo '{"t":"nono_0123"}' > "$agygem/jetski-standalone-oauth-token-unified"
+cagy | grep -q -- '|--|agy|$' || failed "compart agy: refused a phantom login: $(cagy)"
+rm -r "$wst/bin/agy" "$agygem"
 # log_output=true sends the session's output to the dossier, not to us.
 printf 'profile=site-quiet\n[ "$harness_mode" = run ] || return 0\nlog_output=true\nset -- -- quiet "$@"\n' > "$wst/site/harnesses/quiet"
 out="$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" quiet x 2> /dev/null)"

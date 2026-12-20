@@ -19,6 +19,8 @@ profile=compart-agy-gui
 # Chromium's messages are noise on your terminal; compart logs them.
 log_output=true
 agy_gui="$(command -v antigravity-app)" || die "the Antigravity App (antigravity-app) isn't installed."
+# shellcheck source=SCRIPTDIR/../lib/agy-login-check.sh
+. "$lib/agy-login-check.sh"
 [ -n "${WAYLAND_DISPLAY:-}" ] ||
   die "agy-gui needs a display; run it from a terminal on your desktop (or use compart agy)."
 set -- -- "$agy_gui" --no-sandbox --disable-frame-rate-limit "$@"

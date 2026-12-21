@@ -1277,54 +1277,27 @@ What to know:
 
 ### Ephemeral sessions
 
-Logs help you detect and learn from what agents did, but anyone who
-can later read them (e.g., from a backup, a VM snapshot, or a
+Anyone who can later read the logs (e.g., from a backup or a
 compromised VM) learns what they say, including your prompts. So you
-can make a workspace's sessions ephemeral for a while:
+can make a workspace's sessions leave none for a while:
+`compart policy set ephemeral yes`, and later `no`. `compart` warns at
+each launch while it's `yes`.
 
-    compart policy set ephemeral yes
-    compart claude
-    compart policy set ephemeral no
+Then `compart-enter` mounts each writable directory it would bind
+(every private copy, `/tmp`, nono's state, and the dossier's `logs/`)
+as an overlay whose writes go to a tmpfs. The session sees what earlier
+sessions kept (e.g., logins and settings), and the kernel discards what
+it wrote when it ends. `compart` copies no transcripts and runs no log
+review after it.
 
-While it's `yes`, `compart` warns you at each launch, in case you meant
-to set it back. Each session then keeps in RAM, and loses when it ends,
-everything it writes outside the workspace that's the compartment's
-own: its harness's state (transcripts, prompt history, settings), its
-`/tmp`, and nono's log and audit trail. `compart-enter --ephemeral`
-mounts each private copy as the read-only lower layer of an overlay
-whose upper layer is a tmpfs (bwrap's `--tmp-overlay`), so the session
-still sees what earlier sessions kept (e.g., your logins and settings),
-and nothing it changes reaches the disk. nono's log and audit trail go
-to empty tmpfs mounts instead of the dossier. The kernel frees all of
-it when the session's last process exits, even if it crashes, so
-there's no cleanup to get wrong. Sessions running at once in one
-ephemeral compartment don't see each other's changes. Let an ephemeral
-session end before you start one that isn't: overlayfs doesn't support
-changes to its lower layer while it's mounted (the kernel's
-[overlayfs docs](https://docs.kernel.org/filesystems/overlayfs.html)
-call the result undefined).
-
-What that costs, and what it doesn't cover:
-
-- **No detection afterward:** `compart` copies no transcripts, starts
-  no log review after the session, and sends a GUI harness's output to
-  your terminal, not the dossier. Decoys can't be checked in the
-  session's transcripts or requests, and `logs/network` records none of
-  them.
-- **What still persists:** the workspace (including its `.cache`) and
-  its snapshots; what agents write through a `shared` path in
-  `compartment-paths` (e.g., Claude's login) or a file a profile
-  grants read-write that it doesn't list; `compart`'s own records in
-  the dossier (e.g., `alarms`, `display.log`, and `transcripts.log`);
-  and whatever a session sent off the machine (e.g., to its model's
-  provider).
-- **Swap:** the kernel can write tmpfs pages to swap, so with
-  unencrypted swap, pieces can still reach the disk. Turn swap off or
-  encrypt it if that matters to you.
-- **Memory:** it all counts against RAM, and a session that writes a
-  lot can run the machine out of it.
-- **No compartment, no promise:** with `COMPART_DISABLE`, an ephemeral
-  session refuses to start.
+What it doesn't cover: the workspace and its snapshots; `shared`
+paths in `compartment-paths`; `compart`'s own records (e.g., `alarms`);
+what the session sent off the machine; and swap, where the kernel may
+write tmpfs pages, so turn swap off or encrypt it if that matters. A
+busy session can run the machine out of RAM. Let an ephemeral session
+end before you start one that isn't: overlayfs doesn't support changes
+below it while it's mounted
+([overlayfs docs](https://docs.kernel.org/filesystems/overlayfs.html)).
 
 ### Decoys
 

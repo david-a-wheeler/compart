@@ -1,9 +1,5 @@
-# Whether sessions in this workspace's compartment are ephemeral: "yes"
-# or "no". With yes, what a session writes outside the workspace (its
-# harness's transcripts, history, and settings, its /tmp, and nono's log
-# and audit trail) stays in RAM and is gone when the session ends; it
-# still sees what earlier sessions kept. compart copies no transcripts,
-# runs no log review after it, and warns you at each launch, in case
-# you forgot to set it back to no. Lines starting with "#", and blank
-# lines, don't count. See compartments.md, "Ephemeral sessions".
+# Whether this workspace's sessions are ephemeral: "yes" or "no". With
+# yes, what a session writes outside the workspace, logs included, is
+# gone when it ends. Lines starting with "#", and blank lines, don't
+# count. See compartments.md, "Ephemeral sessions".
 no

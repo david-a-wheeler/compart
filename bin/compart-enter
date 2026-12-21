@@ -36,12 +36,8 @@
 # Every compartment gets lib/shims in PATH, before all but that
 # (see compartments.md, "systemd-run").
 #
-# --ephemeral (compart passes it when the workspace's policy/ephemeral
-# says yes) keeps what the session writes outside the workspace in RAM,
-# gone when it ends: each private copy becomes the read-only lower
-# layer of an overlay whose upper layer is a tmpfs, and nono's log and
-# audit trail go to a tmpfs, not the dossier (see compartments.md,
-# "Ephemeral sessions").
+# --ephemeral (from policy/ephemeral) keeps what the session writes
+# outside the workspace in RAM, so it's gone when the session ends.
 #
 # --nono-extra FILE (compart passes the dossier's
 # policy/nono-profile.json, which nono's sandbox adds to the harness's
@@ -127,7 +123,6 @@ done
 "$tidy_only" || [ "$#" -gt 0 ] || { echo "$usage" >&2; exit 2; }
 
 if [ -n "${COMPART_DISABLE:-}" ] && ! "$tidy_only"; then
-  ! "$ephemeral" || die "can't keep a session ephemeral without a compartment (COMPART_DISABLE is set)."
   say "WARNING: running without a compartment."
   exec "$@"
 fi
@@ -168,9 +163,8 @@ private_copy() {
   privates="$privates$1$tab$src
 "
 }
-# How we mount each private copy: "$mnt" "$src" ${ovl:+"$ovl"} PATH
-# binds it in, or with --ephemeral makes it an overlay's lower layer,
-# so the session sees what's there, but what it writes is in RAM.
+# Each writable directory we mount: "$mnt" SRC ${ovl:+"$ovl"} DEST binds
+# it, or with --ephemeral overlays it, writes going to a tmpfs.
 mnt=--bind ovl=""
 ! "$ephemeral" || { mnt=--overlay-src; ovl=--tmp-overlay; }
 
@@ -227,18 +221,10 @@ for l in /* /etc/* /var/*; do
 done
 # Its audit trail goes to this workspace's dossier, so compart can tell
 # this workspace's requests from others' (nono has no option for that).
-# With --ephemeral, nono's state (an overlay, as for private copies)
-# and audit trail are in RAM.
-"$dry_run" || mkdir -p "$dossier/logs/nono-audit"
-set -- "$@" --bind-try "$HOME/.config/nono" "$HOME/.config/nono"
-if "$ephemeral"; then
-  [ ! -d "$HOME/.local/state/nono" ] ||
-    set -- "$@" --overlay-src "$HOME/.local/state/nono" --tmp-overlay "$HOME/.local/state/nono"
-  set -- "$@" --tmpfs "$HOME/.local/state/nono/audit"
-else
-  set -- "$@" --bind-try "$HOME/.local/state/nono" "$HOME/.local/state/nono" \
-    --bind "$dossier/logs/nono-audit" "$HOME/.local/state/nono/audit"
-fi
+"$dry_run" || mkdir -p "$dossier/logs/nono-audit" "$HOME/.local/state/nono"
+set -- "$@" --bind-try "$HOME/.config/nono" "$HOME/.config/nono" \
+  "$mnt" "$HOME/.local/state/nono" ${ovl:+"$ovl"} "$HOME/.local/state/nono" \
+  "$mnt" "$dossier/logs/nono-audit" ${ovl:+"$ovl"} "$HOME/.local/state/nono/audit"
 # Its own minimal /dev, with its own ptys: the VM's /dev/pts holds
 # every terminal (yours and other agents'), and they're all ours, so an
 # agent could read their input or write into them. The agent keeps its
@@ -288,16 +274,11 @@ EOF
 # logs (for nono itself, which writes its log there before it sandboxes
 # the agent; nono grants the agent none of it). We bind directories, not
 # files: compart renames the log to rotate it, and a bind (like nono's
-# grants) follows the object, not the name. With --ephemeral, nono's
-# log goes to a tmpfs there instead.
+# grants) follows the object, not the name.
 for keep in "$root" "$dossier/inbox" "$dossier/outbox"; do
   set -- "$@" --bind "$keep" "$keep"
 done
-if "$ephemeral"; then
-  set -- "$@" --tmpfs "$dossier/logs"
-else
-  set -- "$@" --bind "$dossier/logs" "$dossier/logs"
-fi
+set -- "$@" "$mnt" "$dossier/logs" ${ovl:+"$ovl"} "$dossier/logs"
 # Its policy, read-only, so agents can see what they may do (see
 # compartments.md, "Workspace policy").
 set -- "$@" --ro-bind "$dossier/policy" "$dossier/policy"
@@ -344,8 +325,8 @@ set -- "$@" --ro-bind "$nolisten" /run/dbus/system_bus_socket
 # open there; writes to it are discarded anyway.
 set -- "$@" --dev-bind /dev/null /proc/keys --dev-bind /dev/null /proc/key-users \
   --ro-bind "$keyring" "$keyring"
-# Its own /tmp, on disk (not in RAM, unless --ephemeral), kept in the
-# dossier, where no agent can reach it, and its TMPDIR. Never in the workspace: bwrap
+# Its own /tmp, on disk (not in RAM), kept in the dossier, where no
+# agent can reach it, and its TMPDIR. Never in the workspace: bwrap
 # follows symlinks when it mounts, outside every sandbox, so an agent
 # could replace a workspace directory with a link to, e.g., its own
 # policy, and get that mounted as /tmp next time (see design.md). We

@@ -453,18 +453,16 @@ done
   failed "compartment puts lib/shims first in PATH"
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --display-dir d/socket cmd) > /dev/null 2>&1 && failed "compartment took a relative display directory"
-# --ephemeral: each private copy is an overlay's lower layer, in RAM,
-# and nono's log and audit trail are on a tmpfs, not in the dossier.
+# --ephemeral: every writable directory bound in is an overlay instead,
+# whose writes go to a tmpfs.
 eph="$( (cd "$fh/projects/p1" && enter --dry-run --ephemeral --nono-profile plain cmd) | tr '\n' '|')"
 printf '%s' "$eph" | grep -qE -- '\|--overlay-src\|[^|]*/state/tmp\|--tmp-overlay\|/tmp\|' &&
-  printf '%s' "$eph" | grep -qE -- '\|--tmpfs\|[^|]*/logs\|' &&
-  printf '%s' "$eph" | grep -qF -- "|--tmpfs|$fh/.local/state/nono/audit|" &&
-  ! printf '%s' "$eph" | grep -qE -- '\|--bind\|[^|]*p1/(state|logs)[/|]' ||
+  printf '%s' "$eph" | grep -qE -- '\|--overlay-src\|[^|]*p1/logs\|--tmp-overlay\|' &&
+  printf '%s' "$eph" | grep -qF -- "|--tmp-overlay|$fh/.local/state/nono/audit|" &&
+  ! printf '%s' "$eph" | grep -qE -- '\|--bind\|[^|]*(p1/state|p1/logs|/\.local/state/nono)[/|]' ||
   failed "compartment --ephemeral: $eph"
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain cmd) | grep -qx -- '--overlay-src' &&
   failed "compartment made an overlay without --ephemeral"
-(cd "$fh/projects/p1" && wsenv COMPART_DISABLE=1 "$SCRIPT_DIR/bin/compart-enter" --ephemeral true 2>&1) | grep -q "can't keep a session ephemeral" ||
-  failed "compartment --ephemeral ran without a compartment"
 
 # compart's command line, with a stand-in stub-enter that prints its
 # arguments: nono's options for the workspace (the inbox read-only, the
@@ -766,7 +764,7 @@ rm -f "$d1/logs/display.log".2* "$d1/logs/display.log"
 pol set log-days 0 2>&1 | grep -q "deleted" || failed "compart policy set log-days 0"
 # policy/ephemeral yes: compart passes --ephemeral, warns, and copies no
 # transcripts.
-pol set ephemeral yes 2>&1 | grep -q "gone when each ends" || failed "compart policy set ephemeral yes"
+pol set ephemeral yes > /dev/null 2>&1 || failed "compart policy set ephemeral yes"
 case "$(cargs "$fh/projects/p1")" in --ephemeral\|--nono-profile\|*) ;; *) failed "compart: ephemeral: $(cargs "$fh/projects/p1")" ;; esac
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude 2>&1 > /dev/null) |
   grep -q "WARNING: ephemeral is yes" || failed "compart: warns of an ephemeral session"

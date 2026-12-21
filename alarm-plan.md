@@ -193,9 +193,12 @@ scripts on a day-old session (2026-12-20) that showed:
   looks like probing.
 - `nono ps` doesn't list a running compartment session (I believe since
   nono runs in the compartment's PID namespace), so the responder reads
-  the audit files directly, following them with inotify. The audit
-  directory's modification time suggests nono writes events as they
-  happen; that's still to confirm.
+  the audit files directly.
+- nono appends each event to `audit/SESSION/audit-events.ndjson` (one
+  JSON event per line) as it happens: in a test on 2026-12-20, each of
+  four requests 4 seconds apart was there within 2 seconds, while the
+  session ran. `session.json` and the shared `ledger.ndjson` change
+  only when the session ends.
 
 **Attacks and probing:**
 
@@ -433,10 +436,6 @@ came for.
 - Do nono and every harness run with the tripwire filter installed
   before nono? (E.g., does nono itself use `keyctl` or user
   namespaces?)
-- Does nono append a session's audit events as they happen, so the
-  responder sees each within a second or so? Which file holds them,
-  and in what format (it keeps a Merkle chain, so probably one event
-  per line)?
 - Which hosts does nono tunnel without decrypting (the 225 allowed
   events without a path), and can they carry much data?
 - Does nono pass a request to a credential-routed host (e.g.,

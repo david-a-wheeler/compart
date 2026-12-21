@@ -361,9 +361,14 @@ explanation, so an alarm is worth acting on:
   each token's reversed, rot13, hex, and base64 forms join the list
   `grep` reads, and removing whitespace first undoes line breaks.
   Anything subtler would cost far more code than it's worth.
-- Checking after the session came first, since it needs almost no
-  code and shows how often decoys trip falsely before anything
-  stops a session for it (see `alarm-plan.md`).
+- A decoy hit kills every session in the workspace, not just the one
+  that tripped it: they share a compartment, and a hit is strong
+  evidence. The sessions share a systemd slice, so one `systemctl
+  --user kill` stops them all at once, including processes forked a
+  moment ago; that's simpler and surer than tracking PIDs, which can
+  go stale or be reused. nono writes its audit events as they happen,
+  so checking every 2 seconds catches a decoy sent out while the
+  session runs.
 
 ## Snapshots before each session
 

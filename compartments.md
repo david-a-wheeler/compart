@@ -1279,9 +1279,14 @@ What to know:
 Each compartment gets a few decoy secrets (honeytokens): files that
 look like credentials an attacker would want. `compart` plants them
 before a compartment's first session, from the templates in
-`lib/decoys/` plus any in your site's `decoys/`, and when each session
-ends, checks whether any showed up where it shouldn't. If one did, it
-says so on your terminal and in the dossier's `logs/alarms`.
+`lib/decoys/` plus any in your site's `decoys/`. Every 2 seconds while
+a session runs, and once more when it ends, `compart` checks whether
+any showed up where it shouldn't. If one did, it says so on your
+terminal and in the dossier's `logs/alarms`, and kills every session in
+the workspace: each runs in one systemd slice per workspace
+(`compart-HASH.slice`), so one `systemctl --user kill` stops them all,
+including processes started a moment ago. Without a systemd user
+manager, `compart` only checks when the session ends, and reports.
 
 A template is data: its first line is `KIND FILE` (FILE is a path in
 the dossier), and the rest is the file's content. Each `@T@` becomes a
@@ -1312,8 +1317,8 @@ up to 300 days. No decoy goes where a tool loads settings by
 itself, so none can stand in for a real credential. `compart` plants
 only new files (noclobber), so never through a symlink an agent made,
 and only once: to plant fresh ones, remove the dossier's `decoys/`.
-For now this only reports, after the session; `alarm-plan.md`
-describes the plan to notice sooner and stop the session.
+`alarm-plan.md` describes the plan for other alarms (e.g., probing the
+kernel).
 
 ## How it's built
 

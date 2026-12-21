@@ -907,14 +907,45 @@ if "$log_output"; then
   rotate_log "$out_log"
   echo "$me: $harness's messages go to $out_log (compart logs show $harness.log)." >&2
 fi
+# decoy_check: whether no agent has seen a "seen" decoy (in this
+# session's transcripts) nor sent any (in nono's audit trail, which nono
+# writes as it goes: each request's host, path, and query). If one has,
+# decoy_found says so and it returns 1. gzip -dcf reads gzipped copies
+# (a resumed conversation's) and plain ones alike; removing whitespace
+# and escapes such as JSON's \n undoes line breaks and spacing.
+decoy_found() {
+  [ "$(find "$1" -type f -newermt "@$start" -exec gzip -dcf {} + 2> /dev/null |
+    sed 's/\\[nrt]//g' | tr -d '[:space:]' | grep -c -i -F -f "$dossier/decoys/seen" -f "$2")" != 0 ] || return 1
+  echo "$(date -Is) decoy in $3" >> "$dossier/logs/alarms"
+  echo "compart: ALARM: a decoy secret appeared in $3, which only an escape or exfiltration explains." >&2
+}
+decoy_check() {
+  ! decoy_found "$dossier/logs/transcripts" /dev/null "this session's transcripts" &&
+    ! decoy_found "$HOME/.local/state/nono/audit" "$dossier/decoys/sent" "nono's audit trail"
+}
+# Every session in this workspace runs in one systemd slice (if your
+# user manager answers), so an alarm can stop them all at once. Every 2
+# seconds while the session runs, we check for decoys, and on a hit kill
+# the slice: only an escape or exfiltration explains one.
+set -- "$bin/compart-enter" "$@"
+# Your terminal's settings, to restore when the session ends: a killed
+# full-screen program can't restore them itself.
+tty_state="$(stty -g < /dev/tty 2> /dev/null)" || tty_state=""
+if systemctl --user show-environment > /dev/null 2>&1; then
+  slice="compart-$(printf '%s' "$dossier" | sha256sum | cut -c 1-12).slice"
+  set -- systemd-run --user --scope --quiet --slice="$slice" -- "$@"
+  [ ! -d "$dossier/decoys" ] || while sleep 2 && kill -0 "$$" 2> /dev/null; do
+    decoy_check || { systemctl --user kill --signal=KILL "$slice"; echo "compart: stopped every session here." >&2; break; }
+  done 9>&- < /dev/null &
+fi
 status=0
 if [ -n "$out_log" ]; then
   env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
-    "$bin/compart-enter" "$@" 9>&- >> "$out_log" 2>&1 || status=$?
+    "$@" 9>&- >> "$out_log" 2>&1 || status=$?
   [ "$status" -eq 0 ] || echo "$me: $harness exited with status $status; see $out_log." >&2
 else
   env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
-    "$bin/compart-enter" "$@" 9>&- || status=$?
+    "$@" 9>&- || status=$?
 fi
 # A terminal answers some escape sequences (queries) by typing a reply
 # into its input. Any reply still unread was for the agent, which is
@@ -922,27 +953,15 @@ fi
 # to our questions below. So discard unread input (and with it, anything
 # you typed ahead).
 python3 -I -c 'import sys, termios; termios.tcflush(sys.stdin, termios.TCIFLUSH)' 2> /dev/null < /dev/tty || :
+[ -z "$tty_state" ] || stty "$tty_state" < /dev/tty 2> /dev/null || :
 exec 9>&-
 trap - INT QUIT
 # Now, so the copies are complete when we return, whichever session's
 # copier is running.
 ! "$transcripts" || "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
   echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
-# Whether an agent saw a "seen" decoy (in this session's transcripts)
-# or sent any (in nono's audit trail: each request's host, path, and
-# query). gzip -dcf reads gzipped copies (a resumed conversation's) and
-# plain ones alike; removing whitespace and escapes such as JSON's \n
-# undoes line breaks and spacing.
-decoy_check() {
-  [ "$(find "$1" -type f -newermt "@$start" -exec gzip -dcf {} + 2> /dev/null |
-    sed 's/\\[nrt]//g' | tr -d '[:space:]' | grep -c -i -F -f "$dossier/decoys/seen" -f "$2")" = 0 ] && return
-  echo "$(date -Is) decoy in $3" >> "$dossier/logs/alarms"
-  echo "compart: ALARM: a decoy secret appeared in $3, which only an escape or exfiltration explains." >&2
-}
-if [ -d "$dossier/decoys" ]; then
-  decoy_check "$dossier/logs/transcripts" /dev/null "this session's transcripts"
-  decoy_check "$HOME/.local/state/nono/audit" "$dossier/decoys/sent" "nono's audit trail"
-fi
+# Once more, now that the transcripts are complete.
+[ ! -d "$dossier/decoys" ] || decoy_check || :
 # The last session here stops the display: an exclusive lock is ours
 # only once no other session holds its shared one.
 [ -z "$display" ] || flock -n "$dossier/logs/sessions.lock" "$bin/compart-display" stop || :

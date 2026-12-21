@@ -579,6 +579,7 @@ exception: they apply at once (see "The clipboard").
 | `clipboard-in` | `yes` or `no` | read your desktop's clipboard, with `yes` (the default is `no`; see "The clipboard") |
 | `log-days` | a number of days | nothing: it says how long to keep copies of their transcripts, and older logs (see "Transcripts and logs") |
 | `log-review` | `manual` or `after-session` | nothing: it says whether an AI agent reviews their logs only when you ask, or also when each session ends (see "Log review") |
+| `ephemeral` | `yes` or `no` | nothing: with `yes`, what each session writes outside the workspace, logs included, is gone when it ends (see "Ephemeral sessions") |
 | `extends` | nono profiles' names | get what each grants, besides their harness's profile (e.g., `compart-read-most-sites`: GET and HEAD to nearly any site) |
 | `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
 
@@ -1273,6 +1274,57 @@ What to know:
   agent's, since that's what they are.
 - **Many at once:** reviews of different workspaces share nothing, so
   they can run at the same time; one workspace's take turns.
+
+### Ephemeral sessions
+
+Logs help you detect and learn from what agents did, but anyone who
+can later read them (e.g., from a backup, a VM snapshot, or a
+compromised VM) learns what they say, including your prompts. So you
+can make a workspace's sessions ephemeral for a while:
+
+    compart policy set ephemeral yes
+    compart claude
+    compart policy set ephemeral no
+
+While it's `yes`, `compart` warns you at each launch, in case you meant
+to set it back. Each session then keeps in RAM, and loses when it ends,
+everything it writes outside the workspace that's the compartment's
+own: its harness's state (transcripts, prompt history, settings), its
+`/tmp`, and nono's log and audit trail. `compart-enter --ephemeral`
+mounts each private copy as the read-only lower layer of an overlay
+whose upper layer is a tmpfs (bwrap's `--tmp-overlay`), so the session
+still sees what earlier sessions kept (e.g., your logins and settings),
+and nothing it changes reaches the disk. nono's log and audit trail go
+to empty tmpfs mounts instead of the dossier. The kernel frees all of
+it when the session's last process exits, even if it crashes, so
+there's no cleanup to get wrong. Sessions running at once in one
+ephemeral compartment don't see each other's changes. Let an ephemeral
+session end before you start one that isn't: overlayfs doesn't support
+changes to its lower layer while it's mounted (the kernel's
+[overlayfs docs](https://docs.kernel.org/filesystems/overlayfs.html)
+call the result undefined).
+
+What that costs, and what it doesn't cover:
+
+- **No detection afterward:** `compart` copies no transcripts, starts
+  no log review after the session, and sends a GUI harness's output to
+  your terminal, not the dossier. Decoys can't be checked in the
+  session's transcripts or requests, and `logs/network` records none of
+  them.
+- **What still persists:** the workspace (including its `.cache`) and
+  its snapshots; what agents write through a `shared` path in
+  `compartment-paths` (e.g., Claude's login) or a file a profile
+  grants read-write that it doesn't list; `compart`'s own records in
+  the dossier (e.g., `alarms`, `display.log`, and `transcripts.log`);
+  and whatever a session sent off the machine (e.g., to its model's
+  provider).
+- **Swap:** the kernel can write tmpfs pages to swap, so with
+  unencrypted swap, pieces can still reach the disk. Turn swap off or
+  encrypt it if that matters to you.
+- **Memory:** it all counts against RAM, and a session that writes a
+  lot can run the machine out of it.
+- **No compartment, no promise:** with `COMPART_DISABLE`, an ephemeral
+  session refuses to start.
 
 ### Decoys
 

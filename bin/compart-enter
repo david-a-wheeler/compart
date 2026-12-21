@@ -36,13 +36,20 @@
 # Every compartment gets lib/shims in PATH, before all but that
 # (see compartments.md, "systemd-run").
 #
+# --ephemeral (compart passes it when the workspace's policy/ephemeral
+# says yes) keeps what the session writes outside the workspace in RAM,
+# gone when it ends: each private copy becomes the read-only lower
+# layer of an overlay whose upper layer is a tmpfs, and nono's log and
+# audit trail go to a tmpfs, not the dossier (see compartments.md,
+# "Ephemeral sessions").
+#
 # --nono-extra FILE (compart passes the dossier's
 # policy/nono-profile.json, which nono's sandbox adds to the harness's
 # profile) adds what FILE grants to what the compartment sees, as it
 # does for --nono-profile's grants, and binds FILE itself read-only, so
 # nono can read it there. nono grants the agent none of the dossier.
 #
-# Usage: compart-enter [--dry-run] [--nono-profile PROFILE]
+# Usage: compart-enter [--dry-run] [--ephemeral] [--nono-profile PROFILE]
 #          [--nono-extends PROFILE]... [--nono-extra FILE]
 #          [--forward-port PORT]...
 #          [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...]
@@ -58,8 +65,9 @@ set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
-usage="Usage: compart-enter [--dry-run] [--nono-profile PROFILE] [--nono-extends PROFILE]... [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or compart-enter --tidy"
+usage="Usage: compart-enter [--dry-run] [--ephemeral] [--nono-profile PROFILE] [--nono-extends PROFILE]... [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or compart-enter --tidy"
 dry_run=false
+ephemeral=false
 nono_profile=""
 nono_extends=""
 nono_extra=""
@@ -70,6 +78,7 @@ display_dir=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=true ;;
+    --ephemeral) ephemeral=true ;;
     --tidy) tidy_only=true ;;
     --nono-profile)
       [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
@@ -118,6 +127,7 @@ done
 "$tidy_only" || [ "$#" -gt 0 ] || { echo "$usage" >&2; exit 2; }
 
 if [ -n "${COMPART_DISABLE:-}" ] && ! "$tidy_only"; then
+  ! "$ephemeral" || die "can't keep a session ephemeral without a compartment (COMPART_DISABLE is set)."
   say "WARNING: running without a compartment."
   exec "$@"
 fi
@@ -158,6 +168,11 @@ private_copy() {
   privates="$privates$1$tab$src
 "
 }
+# How we mount each private copy: "$mnt" "$src" ${ovl:+"$ovl"} PATH
+# binds it in, or with --ephemeral makes it an overlay's lower layer,
+# so the session sees what's there, but what it writes is in RAM.
+mnt=--bind ovl=""
+! "$ephemeral" || { mnt=--overlay-src; ovl=--tmp-overlay; }
 
 # grants_of PROFILE: what nono's PROFILE (a name, or a file) grants, as
 # nono resolves it (extends and groups): "ACCESS TYPE PATH" lines. It
@@ -212,10 +227,18 @@ for l in /* /etc/* /var/*; do
 done
 # Its audit trail goes to this workspace's dossier, so compart can tell
 # this workspace's requests from others' (nono has no option for that).
+# With --ephemeral, nono's state (an overlay, as for private copies)
+# and audit trail are in RAM.
 "$dry_run" || mkdir -p "$dossier/logs/nono-audit"
-set -- "$@" --bind-try "$HOME/.config/nono" "$HOME/.config/nono" \
-  --bind-try "$HOME/.local/state/nono" "$HOME/.local/state/nono" \
-  --bind "$dossier/logs/nono-audit" "$HOME/.local/state/nono/audit"
+set -- "$@" --bind-try "$HOME/.config/nono" "$HOME/.config/nono"
+if "$ephemeral"; then
+  [ ! -d "$HOME/.local/state/nono" ] ||
+    set -- "$@" --overlay-src "$HOME/.local/state/nono" --tmp-overlay "$HOME/.local/state/nono"
+  set -- "$@" --tmpfs "$HOME/.local/state/nono/audit"
+else
+  set -- "$@" --bind-try "$HOME/.local/state/nono" "$HOME/.local/state/nono" \
+    --bind "$dossier/logs/nono-audit" "$HOME/.local/state/nono/audit"
+fi
 # Its own minimal /dev, with its own ptys: the VM's /dev/pts holds
 # every terminal (yours and other agents'), and they're all ours, so an
 # agent could read their input or write into them. The agent keeps its
@@ -252,7 +275,7 @@ while read -r access type path; do
   is_covered "$path" && continue
   if [ "$access" != read ] && [ "$type" = directory ]; then
     private_copy "$path"
-    set -- "$@" --bind "$src" "$path"
+    set -- "$@" "$mnt" "$src" ${ovl:+"$ovl"} "$path"
   elif [ "$access" = read ]; then
     set -- "$@" --ro-bind-try "$path" "$path"
   else
@@ -265,10 +288,16 @@ EOF
 # logs (for nono itself, which writes its log there before it sandboxes
 # the agent; nono grants the agent none of it). We bind directories, not
 # files: compart renames the log to rotate it, and a bind (like nono's
-# grants) follows the object, not the name.
-for keep in "$root" "$dossier/inbox" "$dossier/outbox" "$dossier/logs"; do
+# grants) follows the object, not the name. With --ephemeral, nono's
+# log goes to a tmpfs there instead.
+for keep in "$root" "$dossier/inbox" "$dossier/outbox"; do
   set -- "$@" --bind "$keep" "$keep"
 done
+if "$ephemeral"; then
+  set -- "$@" --tmpfs "$dossier/logs"
+else
+  set -- "$@" --bind "$dossier/logs" "$dossier/logs"
+fi
 # Its policy, read-only, so agents can see what they may do (see
 # compartments.md, "Workspace policy").
 set -- "$@" --ro-bind "$dossier/policy" "$dossier/policy"
@@ -315,8 +344,8 @@ set -- "$@" --ro-bind "$nolisten" /run/dbus/system_bus_socket
 # open there; writes to it are discarded anyway.
 set -- "$@" --dev-bind /dev/null /proc/keys --dev-bind /dev/null /proc/key-users \
   --ro-bind "$keyring" "$keyring"
-# Its own /tmp, on disk (not in RAM), kept in the dossier, where no
-# agent can reach it, and its TMPDIR. Never in the workspace: bwrap
+# Its own /tmp, on disk (not in RAM, unless --ephemeral), kept in the
+# dossier, where no agent can reach it, and its TMPDIR. Never in the workspace: bwrap
 # follows symlinks when it mounts, outside every sandbox, so an agent
 # could replace a workspace directory with a link to, e.g., its own
 # policy, and get that mounted as /tmp next time (see design.md). We
@@ -324,7 +353,7 @@ set -- "$@" --dev-bind /dev/null /proc/keys --dev-bind /dev/null /proc/key-users
 # "Ux", which has glibc drop TMPDIR (among other variables) from the
 # environment.
 private_copy /tmp
-set -- "$@" --bind "$src" /tmp --setenv TMPDIR /tmp
+set -- "$@" "$mnt" "$src" ${ovl:+"$ovl"} /tmp --setenv TMPDIR /tmp
 # The namespace's resolver: an address pasta maps to the VM's own.
 # We bind over the file /etc/resolv.conf resolves to (on Ubuntu,
 # systemd-resolved's stub file).
@@ -364,7 +393,7 @@ while read -r kind path; do
     private)
       "$dry_run" || mkdir -p "$path"
       private_copy "$path"
-      set -- "$@" --bind "$src" "$path"
+      set -- "$@" "$mnt" "$src" ${ovl:+"$ovl"} "$path"
       ;;
     ro)
       "$dry_run" || tidy "$path"

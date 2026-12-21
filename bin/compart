@@ -36,7 +36,8 @@
 # beyond the shared defaults; "compart policy add FILE VALUE",
 # "compart policy remove FILE VALUE", "compart policy set approvals
 # ask|none", "compart policy set clipboard-out|clipboard-in yes|no", and
-# "compart policy set log-days DAYS" change it.
+# "compart policy set log-days DAYS", and "compart policy set ephemeral
+# yes|no" change it.
 # Changes take effect at the next launch (the clipboard's, at once).
 # Inside a compartment, it only shows the policy, which agents may read
 # but not change.
@@ -291,6 +292,7 @@ read_policy() {
   # Missing, it's lib/policy's default.
   log_days="$(days "$1/log-days" 30)" || rp_ok=false
   log_review="$(choice "$1/log-review" manual manual after-session)" || rp_ok=false
+  ephemeral="$(choice "$1/ephemeral" no yes no)" || rp_ok=false
   nono_extra=""
   if [ -e "$1/nono-profile.json" ]; then
     if nono profile show "$1/nono-profile.json" --format manifest > /dev/null 2>&1; then
@@ -401,7 +403,7 @@ policy_show() {
   echo "Policy for $ps_root, in $ps_dir:"
   ps_list="$(printf '%s' "$extends" | tr '\n' ' ')"
   printf '  %-18s %s\n' approvals "$approvals" clipboard-out "$clipboard_out" clipboard-in "$clipboard_in" \
-    extends "${ps_list:-(none)}" log-days "$log_days" log-review "$log_review"
+    extends "${ps_list:-(none)}" log-days "$log_days" log-review "$log_review" ephemeral "$ephemeral"
   for ps_f in local-ports expose-ports forward-ports; do
     ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
     ps_list="${ps_list% }"
@@ -429,6 +431,7 @@ Usage: compart policy [show]
        compart policy set clipboard-out|clipboard-in yes|no
        compart policy set log-days DAYS
        compart policy set log-review manual|after-session
+       compart policy set ephemeral yes|no
        compart policy help
 
 Show or change this workspace's policy: what its agents may do beyond
@@ -455,6 +458,10 @@ and clipboard-in, which apply at once.
                   whether an AI agent reviews the workspace's logs only
                   when you run compart logs review, or also when each
                   session ends
+  set ephemeral yes|no
+                  "yes" keeps what each session writes outside the
+                  workspace (e.g., transcripts and logs) only in RAM,
+                  gone when it ends
 
   FILE            VALUE
   local-ports     a port agents may serve on, on their own loopback
@@ -474,6 +481,7 @@ Edit nono-profile.json (a nono profile adding to the harness's) in
   compart policy set clipboard-out no
   compart policy set log-days 90
   compart policy set log-review after-session
+  compart policy set ephemeral yes
 
 See compartments.md, "Workspace policy".
 EOF
@@ -507,9 +515,9 @@ policy_cmd() {
     return
   fi
   case "$1 $2" in
-    "set approvals" | "set clipboard-out" | "set clipboard-in" | "set log-review") ;;
+    "set approvals" | "set clipboard-out" | "set clipboard-in" | "set log-review" | "set ephemeral") ;;
     "set log-days") check_days "$2" "$3" ;;
-    "set "*) die "only approvals (ask or none), clipboard-out and clipboard-in (yes or no), log-days, and log-review (manual or after-session) can be set." ;;
+    "set "*) die "only approvals (ask or none), clipboard-out, clipboard-in, and ephemeral (yes or no), log-days, and log-review (manual or after-session) can be set." ;;
     *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
     "add env") check_env "$2" "$3" ;;
     "add extends")
@@ -547,6 +555,7 @@ policy_cmd() {
     "set clipboard-in yes") say "clipboard-in is now yes: programs in the compartment now get everything you copy to the clipboard anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
     "set clipboard-"*) say "$2 is now $3, for running sessions too." ;;
     "set log-review after-session") say "log-review is now after-session: from the next launch, an AI agent reviews this workspace's logs when each session ends, using what ~/.config/compart/log-review says (by default, pi -p)." ;;
+    "set ephemeral yes") say "ephemeral is now yes: from the next launch, what sessions here write outside the workspace, including transcripts and logs, is gone when each ends. Set it back to no when you're done." ;;
     "set log-days 0") say "log-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted, as are older logs; only the current ones stay." ;;
     "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
     "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
@@ -637,6 +646,8 @@ hfile="$(harness_file "$harness")" || {
 }
 
 launch_checks false || exit 1
+# Every launch, in case you meant to set it back to no.
+[ "$ephemeral" = no ] || say "WARNING: ephemeral is yes here: what this session writes outside the workspace, including transcripts and logs, will be gone when it ends (compart policy set ephemeral no to keep them)."
 # After the git check, so we run git only on settings you approved.
 "$bin/compart-snapshot" take ||
   die "not starting without a snapshot of the workspace (see above)."
@@ -682,8 +693,9 @@ fi
 # policy/log-review after-session: a reviewer that waits for this
 # session to end, started now, before we change the environment for
 # the session. Its messages go to the dossier; you hear of what it
-# finds at the next launch or compart check.
-if [ "$log_review" = after-session ]; then
+# finds at the next launch or compart check. Not for an ephemeral
+# session, whose logs it can't read.
+if [ "$log_review" = after-session ] && [ "$ephemeral" = no ]; then
   rotate_log "$dossier/logs/log-review.log"
   setsid "$bin/compart-log-review" --after "$$" < /dev/null >> "$dossier/logs/log-review.log" 2>&1 &
 fi
@@ -697,11 +709,12 @@ yolo=false
 # Transcripts (see compartments.md, "Transcripts and logs"): copy
 # what's new since the last session, and delete copies older than
 # log-days. With log-days 0, we do nothing, but delete any copies left
-# from before. Older logs (from rotate_log) age the same way. With COMPART_DISABLE there's no compartment,
-# so nothing to copy from.
+# from before. Older logs (from rotate_log) age the same way. With
+# COMPART_DISABLE there's no compartment, so nothing to copy from; an
+# ephemeral session writes nothing we can see.
 age_logs "$dossier/logs" "$log_days"
 transcripts=false
-if [ -n "${COMPART_DISABLE:-}" ]; then
+if [ -n "${COMPART_DISABLE:-}" ] || [ "$ephemeral" = yes ]; then
   :
 elif [ "$log_days" -gt 0 ]; then
   transcripts=true
@@ -797,6 +810,7 @@ done
 # compart's own profile comes first: the shared policy every launch
 # gets, before the workspace's own adds.
 compartment_opts="--nono-profile $profile --nono-extends compart"
+[ "$ephemeral" = no ] || compartment_opts="--ephemeral $compartment_opts"
 # policy/extends: the nono profiles the workspace adds (e.g.,
 # compart-read-most-sites), for nono and for compart-enter, which shows
 # the compartment what they grant. Their names hold no spaces (checked).
@@ -900,9 +914,10 @@ fi
 # A GUI program's terminal output (e.g., Chromium's) is noise there, so
 # a harness may send it to the dossier instead ($log_output), where you
 # can read it, and so can a log review. xdg-open's questions still reach
-# you, since it uses /dev/tty.
+# you, since it uses /dev/tty. An ephemeral session's goes to your
+# terminal.
 out_log=""
-if "$log_output"; then
+if "$log_output" && [ "$ephemeral" = no ]; then
   out_log="$dossier/logs/$harness.log"
   rotate_log "$out_log"
   echo "$me: $harness's messages go to $out_log (compart logs show $harness.log)." >&2

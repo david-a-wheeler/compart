@@ -386,6 +386,25 @@ it, run when a session ends, so it costs nothing while one runs. Once
 we have the data, we can turn these counts into limits that freeze a
 workspace.
 
+## Ephemeral sessions: an overlay in RAM, per session
+
+`policy/ephemeral` lets you run sessions that leave no logs. We don't
+try to stop each harness writing them: each needs its transcript to
+work (e.g., to resume or compact), their off switches differ, and a new
+harness would quietly break the promise. Instead, every private copy
+the compartment already has becomes an overlay with a tmpfs on top
+(bwrap's `--tmp-overlay`), which covers every path, listed or not, in a
+few lines. An overlay, not an empty tmpfs, so logins and settings
+still work, and setting `ephemeral` back to `no` returns to the state
+as it was; nothing on disk changes, so there's nothing to delete. The
+mounts live in the session's own mount namespace, so the kernel frees
+them when it ends, even on a crash, with no cleanup code. That's per
+session, not per compartment, which costs sharing between sessions
+running at once. It's an exception to "copy every harness's
+transcripts" on purpose: you asked for none, and `compart` warns at
+every launch in case you forgot. We don't cap the tmpfs size: one cap
+per mount wouldn't bound their total.
+
 ## Snapshots before each session
 
 Compart takes a snapshot of the files the workspace's git repository

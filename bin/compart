@@ -458,7 +458,13 @@ and clipboard-in, which apply at once.
                   when you run compart logs review, or also when each
                   session ends
   set ephemeral yes|no
-                  "yes": sessions keep no logs (see compartments.md)
+                  "yes": what each session writes outside the workspace
+                  (transcripts, history, nono's log, /tmp) stays in RAM
+                  and is gone when it ends, so there's nothing to
+                  review later; every launch warns until you set "no".
+                  Swap may still write some to disk, and a busy session
+                  can run out of RAM (see compartments.md, "Ephemeral
+                  sessions")
 
   FILE            VALUE
   local-ports     a port agents may serve on, on their own loopback
@@ -478,6 +484,7 @@ Edit nono-profile.json (a nono profile adding to the harness's) in
   compart policy set clipboard-out no
   compart policy set log-days 90
   compart policy set log-review after-session
+  compart policy set ephemeral yes
 
 See compartments.md, "Workspace policy".
 EOF

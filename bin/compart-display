@@ -1,22 +1,11 @@
 #!/bin/sh
 # compart-display: give the current directory's compartment its own
 # display, a nested weston window on your desktop titled with the
-# compartment's name, so its GUI programs can run without reaching
-# your desktop session (its clipboard, other windows, or input). compart
-# runs this; see compartments.md, "GUI programs".
-#
-# The exception is the clipboard, as the workspace's policy allows: see
-# compartments.md, "The clipboard".
-#
-# Each compartment gets one weston, shared by all its sessions, which
-# starts only when a program first connects. Until then, a small
-# launcher (systemd-socket-activate) holds the socket and nothing shows.
-# If you close weston's window, the next program to connect opens a new
-# one. weston runs beside the compartment, not in it, in its own
-# bubblewrap sandbox: read-only /usr, your desktop's socket, and none of
-# your files. Programs in one compartment share its weston (and so its
-# clipboard and drag and drop), which adds little, since they share
-# files anyway; programs in different compartments never do.
+# compartment's name, so its GUI programs can't reach your desktop
+# session, except the clipboard as the workspace's policy allows. weston
+# runs beside the compartment in its own bubblewrap sandbox, started
+# when a program first connects. See compartments.md, "GUI programs" and
+# "The clipboard".
 #
 # Usage (compart runs it):
 # - compart-display dir: print the directory holding the compartment's
@@ -156,7 +145,22 @@ stop_group() {
   rm -f "$2"
 }
 
-case "$1" in
+# The sandbox the clipboard's helpers share (the copying, each
+# clipboard socket's answerer, and paste-in): /usr, your desktop's X
+# server as :XNUM, and its cookies. Each adds its own program, and the
+# copying and paste-in, weston's X server (through $d/x11, since weston
+# makes a new socket each time it starts) as the next number.
+cmd="$1"
+wnum=$((${xnum:-0} + 1))
+# shellcheck disable=SC2086 # $links and $xauth split on purpose.
+set -- --unshare-all --die-with-parent --new-session --clearenv \
+  --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+  --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
+  --bind "$xsock" "/tmp/.X11-unix/X$xnum" \
+  $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
+  --setenv DESKTOP_DISPLAY ":$xnum"
+
+case "$cmd" in
   dir)
     for p in "$base" "$d" "$sock"; do
       [ -d "$p" ] || mkdir -m 700 "$p"
@@ -277,25 +281,14 @@ case "$1" in
       -- sh -c 'rm -f /tmp/.X11-unix/X0; LISTEN_PID=$$ exec "$0" "$@"' \
       weston --config=/run/weston.ini --renderer=pixman ${copy:+--xwayland} \
       --width="$width" --height="$height" --modules=systemd-notify.so
-    # The copying, in its own sandbox, with only the two X servers: yours
-    # as :XNUM, and weston's (through $d/x11, since weston makes a new
-    # socket each time it starts) as the next number, and the policy. It
-    # waits while weston isn't running.
+    # The copying, with the policy. It waits while weston isn't running.
     if [ -n "$copy" ] && flock -n "$d/copy.lock" true; then
-      wnum=$((xnum + 1))
-      # shellcheck disable=SC2086 # $links and $xauth split on purpose.
       supervise "$d/copy.lock" "$d/copy.pid" "copying between this window's clipboard and DISPLAY :$xnum" \
-        bwrap --unshare-all --die-with-parent --new-session --clearenv \
-        --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+        bwrap "$@" --ro-bind "$policy" /run/policy \
         --ro-bind "$bin/compart-display-copy" /run/compart-display-copy \
         --ro-bind "$bin/compart-display-watch" /run/compart-display-watch \
-        --ro-bind "$policy" /run/policy \
-        --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
-        --bind "$xsock" "/tmp/.X11-unix/X$xnum" \
         --bind "$d/x11" /run/weston-x11 --symlink /run/weston-x11/X0 "/tmp/.X11-unix/X$wnum" \
-        $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
-        --setenv DESKTOP_DISPLAY ":$xnum" --setenv WESTON_DISPLAY ":$wnum" \
-        -- sh /run/compart-display-copy
+        --setenv WESTON_DISPLAY ":$wnum" -- sh /run/compart-display-copy
     fi
     # The clipboard's sockets: compart-display-clipboard answers each
     # request, in its own sandbox.
@@ -303,17 +296,10 @@ case "$1" in
       for p in out in; do
         flock -n "$d/clipboard-$p.lock" true || continue
         rm -f "$sock/clipboard-$p"
-        # shellcheck disable=SC2086 # $links and $xauth split on purpose.
         supervise "$d/clipboard-$p.lock" "$d/clipboard-$p.pid" "clipboard-$p, with DISPLAY :$xnum" \
           systemd-socket-activate --accept --inetd --listen="$sock/clipboard-$p" \
-          bwrap --unshare-all --die-with-parent --new-session --clearenv \
-          --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+          bwrap "$@" --ro-bind "$policy" /run/policy \
           --ro-bind "$bin/compart-display-clipboard" /run/compart-display-clipboard \
-          --ro-bind "$policy" /run/policy \
-          --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
-          --bind "$xsock" "/tmp/.X11-unix/X$xnum" \
-          $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
-          --setenv DESKTOP_DISPLAY ":$xnum" \
           -- sh /run/compart-display-clipboard "$p"
       done
     fi
@@ -327,22 +313,14 @@ case "$1" in
   paste-in)
     # It needs weston's X server, and the copying (which holds
     # copy.lock), which takes over what we put there. The sandbox is the
-    # copying's (below), without the policy, since you asked.
+    # copying's, without the policy, since you asked.
     [ -n "$xnum" ] && [ -S "$xsock" ] || die "no X display (DISPLAY), so compart can't read your clipboard."
     if [ ! -S "$d/x11/X0" ] || [ ! -e "$d/copy.lock" ] || flock -n "$d/copy.lock" true; then
       die "this compartment's window isn't open; start a GUI program in it first."
     fi
-    wnum=$((xnum + 1))
-    # shellcheck disable=SC2086 # $links and $xauth split on purpose.
-    exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
-      --ro-bind /usr /usr $links --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
-      --ro-bind "$bin/compart-display-copy" /run/compart-display-copy \
-      --proc /proc --dev /dev --tmpfs /tmp --dir /tmp/.X11-unix \
-      --bind "$xsock" "/tmp/.X11-unix/X$xnum" \
+    exec bwrap "$@" --ro-bind "$bin/compart-display-copy" /run/compart-display-copy \
       --bind "$d/x11" /run/weston-x11 --symlink /run/weston-x11/X0 "/tmp/.X11-unix/X$wnum" \
-      $xauth --setenv PATH /usr/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
-      --setenv DESKTOP_DISPLAY ":$xnum" --setenv WESTON_DISPLAY ":$wnum" \
-      -- sh /run/compart-display-copy paste-in
+      --setenv WESTON_DISPLAY ":$wnum" -- sh /run/compart-display-copy paste-in
     ;;
   stop)
     [ -d "$d" ] || exit 0

@@ -73,10 +73,7 @@ if ! ls -- "$logs" > /dev/null 2>&1; then
   die "can't read $logs."
 fi
 if [ "$cmd" = report ]; then
-  newest=""
-  for f in "$logs"/reviews/*.md; do
-    [ ! -f "$f" ] || newest="${f##*/}"
-  done
+  newest="$(newest_review "$logs")"
   [ -n "$newest" ] || die "there's no log review here yet; run compart logs review to make one."
   # You've seen it, so compart needn't tell you of it (if we may write).
   { printf '%s\n' "$newest" > "$logs/reviews/.seen"; } 2> /dev/null || :

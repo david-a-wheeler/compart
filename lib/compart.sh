@@ -65,6 +65,16 @@ age_logs() {
   done
 }
 
+# newest_review LOGS: print the name of the newest log review in
+# LOGS/reviews/ (STAMP.md), or nothing if there's none.
+newest_review() {
+  nr_name=""
+  for nr_f in "$1"/reviews/*.md; do
+    [ ! -f "$nr_f" ] || nr_name="${nr_f##*/}"
+  done
+  printf '%s' "$nr_name"
+}
+
 # review_verdict REPORT: print a log review's first non-blank line,
 # without spaces: NOTHING if the reviewer found nothing worth your
 # attention (see compart-log-review). Anything else means look.
@@ -141,4 +151,20 @@ is_covered() {
 $covered
 EOF
   return 1
+}
+
+# check_port NAME P, check_profile NAME P: die, naming NAME (e.g., a
+# policy file), unless P is a port number (no leading zeros), or a nono
+# profile's name (letters, digits, and "._/-", not starting with "-",
+# so it's safe to pass to nono and to split on spaces).
+check_port() {
+  case "$2" in
+    '' | *[!0-9]* | 0*) die "$1: not a port number: $2" ;;
+  esac
+  [ "$2" -le 65535 ] || die "$1: not a port number (1-65535): $2"
+}
+check_profile() {
+  case "$2" in
+    '' | -* | *[!A-Za-z0-9._/-]*) die "$1: not a nono profile's name: $2" ;;
+  esac
 }

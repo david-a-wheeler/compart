@@ -26,7 +26,8 @@
 #             refuses.
 #   move      move workspace OLD to NEW (which mustn't exist yet), with
 #             its dossier, and those of the workspaces inside it.
-#             Refused while a session runs in any of them.
+#             Refused while a session or log review runs in any of
+#             them.
 #   delete    delete workspace DIR, everything in it, and its dossier,
 #             and those of the workspaces inside it, once you confirm
 #             (on the terminal; with no terminal, it refuses). Refused
@@ -34,20 +35,10 @@
 #   orphans   print each dossier whose workspace is gone (moved or
 #             deleted without it)
 #
-# The dossier holds state/ (the harness's private files, which
-# compart-enter binds over ~/.claude and the like), logs/ (e.g., nono's
-# log; no agent access), policy/ (what agents may do here; see
-# compartments.md, "Workspace policy"), git/ (the git settings you've
-# approved; see compart-git-check), snapshots/ (made by
-# compart-snapshot), inbox/, outbox/, and workspace (the path it's for).
-#
-# Every command but orphans refuses (exits 1, saying why) a workspace
-# that matches a pattern in workspace-forbidden (in lib/), that's ~ or
-# above it (an agent there would be granted every dossier), or whose
-# path has a "%" (two paths would then share a dossier), except a log
-# reviewer's (see check). prepare also
-# fails if you can't write the workspace or create its dossier, or if
-# the dossier isn't yours.
+# compartments.md, "Workspaces and their dossiers", says what a dossier
+# holds, and which workspaces every command but orphans refuses (see
+# check, below). prepare also fails if you can't write the workspace or
+# create its dossier, or if the dossier isn't yours.
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
@@ -112,6 +103,19 @@ check() {
 recorded() {
   cat "$1/workspace" 2> /dev/null || :
 }
+# nested OLD: print the dossiers of workspace OLD and those inside it,
+# one per line, dying if a session or log review runs in any of them.
+nested() {
+  for d in "$central"/*; do
+    [ -d "$d" ] || continue
+    ws="$(recorded "$d")"
+    under "${ws:-/nonexistent}" "$1" || continue
+    flock -n "$d/logs/sessions.lock" true || die "a session is running in $ws; end it first."
+    [ ! -f "$d/logs/reviews/review.lock" ] || flock -n "$d/logs/reviews/review.lock" true ||
+      die "a log review of $ws is running; wait for it to end."
+    printf '%s\n' "$d"
+  done
+}
 # orphans: print each dossier whose workspace is gone.
 orphans() {
   for d in "$central"/*; do
@@ -142,16 +146,17 @@ case "$cmd" in
     # Check them all before moving anything.
     tab="$(printf '\t')"
     moves=""
-    for d in "$central"/*; do
-      [ -d "$d" ] || continue
+    dossiers="$(nested "$old")" || exit 1
+    while IFS= read -r d; do
+      [ -n "$d" ] || continue
       ws="$(recorded "$d")"
-      under "${ws:-/nonexistent}" "$old" || continue
-      flock -n "$d/logs/sessions.lock" true || die "a session is running in $ws; end it first."
       check "$new${ws#"$old"}"
       [ ! -e "$dossier" ] || die "$root already has a dossier, $dossier; move or remove it first."
       moves="$moves$d$tab$dossier$tab$root
 "
-    done
+    done << EOF
+$dossiers
+EOF
     mv "$old" "$new"
     while IFS="$tab" read -r from to ws; do
       [ -n "$from" ] || continue
@@ -169,24 +174,13 @@ EOF
     old="$(realdir "$1")" || die "there's no directory $1."
     check "$old"
     [ -d "$dossier" ] || die "$old has no dossier, $dossier, so it isn't a workspace; not deleting it."
-    # Its dossier, and those of the workspaces inside it, checked
-    # before we delete anything.
-    doomed=""
-    for d in "$central"/*; do
-      [ -d "$d" ] || continue
-      ws="$(recorded "$d")"
-      under "${ws:-/nonexistent}" "$old" || continue
-      flock -n "$d/logs/sessions.lock" true || die "a session is running in $ws; end it first."
-      [ ! -f "$d/logs/reviews/review.lock" ] || flock -n "$d/logs/reviews/review.lock" true ||
-        die "a log review of $ws is running; wait for it to end."
-      doomed="$doomed$d
-"
-    done
+    doomed="$(nested "$old")" || exit 1
     say "this deletes $old, and everything in it, and these dossiers (their policy, transcripts, snapshots, and log reviews):"
-    printf '%s' "$doomed" | sed 's/^/  /' >&2
+    printf '%s\n' "$doomed" | sed 's/^/  /' >&2
     ask "delete them all? This can't be undone." || die "not deleting anything."
     rm -rf -- "$old"
-    printf '%s' "$doomed" | while IFS= read -r d; do
+    printf '%s\n' "$doomed" | while IFS= read -r d; do
+      [ -n "$d" ] || continue
       rm -rf -- "$d" "$d%%review"
     done
     say "deleted $old, and its dossier."

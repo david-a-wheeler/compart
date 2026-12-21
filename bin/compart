@@ -1,63 +1,17 @@
 #!/bin/sh
-# compart: run an AI harness in this workspace's compartment (see
-# compartments.md) under nono, e.g., "compart claude" or
-# "compart pi --print 'Say hello'". Each harness is a file, in your
-# site's harnesses/ directory (COMPART_SITE_DIR, by default
-# /usr/local/etc/compart) or else compart's own harnesses/ directory,
-# that adds only what that harness alone needs (see harnesses/README.md).
-# So adding a harness means adding one file. For every harness, we
-# check the workspace, take a snapshot of its tracked files (see
-# compart-snapshot), so you can undo an agent's damage, add the
-# workspace's nono options (from its dossier; see compart-workspace),
-# and start the compartment (compart-enter) without your credentials in
-# its environment. When the session ends, we check the workspace again.
+# compart: run an AI harness (or, with "compart sh", a command) in
+# this workspace's compartment under nono, e.g., "compart claude", and
+# manage the workspace (its policy, snapshots, logs, and dossier).
+# "compart --help" lists the commands; compartments.md says how it all
+# works (see "How it's built", "compart"). A harness is one file, in
+# your site's harnesses/ or ours (see harnesses/README.md).
 #
-# "compart sh [COMMAND [ARGUMENTS...]]" (harnesses/sh) runs COMMAND (or,
-# with none, your $SHELL) in the compartment, under the same shared
-# policy as any harness, e.g., to run code an agent wrote (compart sh
-# make test), to see what an agent sees, or to run a tool you don't
-# trust. We exit with COMMAND's status, and write our own messages to
-# stderr, so stdout is COMMAND's alone.
-#
-# "compart dossier" prints the workspace's dossier, e.g., for
-# cd "$(compart dossier)". It works it out from the workspace's path,
-# not from anything an agent can write. "compart move OLD NEW" (or mv)
-# moves a workspace with its dossier. "compart snapshot" lists, shows,
-# and restores the workspace's snapshots (see compart-snapshot).
-# "compart orphans" lists the
-# dossiers whose workspace is gone (e.g., moved without compart move).
-#
-# "compart check" checks the workspace as a launch would, plus a few
-# things about your setup, and starts nothing. Run it before you run git
-# in a workspace after a session you didn't watch.
-#
-# "compart policy" shows what the workspace's policy (in its dossier's
-# policy/; see compartments.md, "Workspace policy") lets its agents do
-# beyond the shared defaults; "compart policy add FILE VALUE",
-# "compart policy remove FILE VALUE", "compart policy set approvals
-# ask|none", "compart policy set clipboard-out|clipboard-in yes|no", and
-# "compart policy set log-days DAYS|ephemeral yes|no" change it.
-# Changes take effect at the next launch (the clipboard's, at once).
-# Inside a compartment, it only shows the policy, which agents may read
-# but not change.
-#
-# "compart paste-in" puts your desktop clipboard's text on the clipboard
-# of the workspace's compartment's window (see compart-display), once, so
-# you can paste it into a GUI program there. You start each one, so it
-# works whatever the policy's clipboard-in says, as pasting into your
-# terminal does.
-#
-# "compart logs" lists and shows what's recorded in the dossier's logs/
-# (see compart-logs), e.g., copies of harnesses' transcripts.
-#
-# The sandbox policy every harness shares (files and network) is
-# compart's own nono profile (profiles/compart.json), which install.sh
-# installs and compart adds to every launch, plus the profiles the
-# workspace's policy lists in extends (e.g., compart-read-most-sites,
-# GET and HEAD to the whole web). To allow one more host for one run, set NONO_ALLOW_DOMAIN,
-# e.g., NONO_ALLOW_DOMAIN=docs.example.org compart claude; that matters
-# only without compart-read-most-sites, whose GET-only rules would
-# otherwise apply to it.
+# Each launch checks the workspace and its git settings, takes a
+# snapshot, starts the compartment (compart-enter) without your
+# credentials in its environment, and checks the workspace again when
+# the session ends. We write our own messages to stderr, so stdout is
+# the session's alone. Inside a compartment, compart only shows the
+# workspace's dossier, policy, and (with --dir) logs.
 
 set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
@@ -158,19 +112,12 @@ policy_lines() {
   done < "$1"
 }
 
-# check_port NAME P: P is a port number, with no leading zeros.
-check_port() {
-  case "$2" in
-    '' | *[!0-9]* | 0*) die "$1: not a port number: $2" ;;
-  esac
-  [ "$2" -le 65535 ] || die "$1: not a port number (1-65535): $2"
-}
-
-# ports FILE: print FILE's ports, one per line.
-ports() {
-  policy_lines "$1" | while IFS= read -r p; do
-    check_port "policy/${1##*/}" "$p"
-    echo "$p"
+# checked_lines FILE CHECK: print FILE's lines that count, each checked
+# by CHECK policy/FILE LINE (e.g., check_port), which dies if it's bad.
+checked_lines() {
+  policy_lines "$1" | while IFS= read -r cl_line; do
+    "$2" "policy/${1##*/}" "$cl_line"
+    printf '%s\n' "$cl_line"
   done
 }
 
@@ -183,14 +130,6 @@ check_env() {
     '' | [0-9]* | *[!A-Za-z0-9_]*) die "$1: not a variable name: ${2%%=*}" ;;
     NONO_* | COMPART_*) die "$1: ${2%%=*} would change the sandbox itself; use nono-profile.json for that." ;;
   esac
-}
-
-# env_lines FILE: print FILE's NAME=VALUE lines.
-env_lines() {
-  policy_lines "$1" | while IFS= read -r l; do
-    check_env "policy/${1##*/}" "$l"
-    printf '%s\n' "$l"
-  done
 }
 
 # check_days NAME D: D is a number of days, with no leading zeros, at
@@ -209,22 +148,6 @@ days() {
   [ -n "$d_value" ] || { echo "$2"; return; }
   check_days "policy/${1##*/}" "$d_value"
   echo "$d_value"
-}
-
-# check_profile NAME P: P is a nono profile's name (letters, digits,
-# and "._/-", not starting with "-"), so it's safe to pass to nono.
-check_profile() {
-  case "$2" in
-    '' | -* | *[!A-Za-z0-9._/-]*) die "$1: not a nono profile's name: $2" ;;
-  esac
-}
-
-# profile_lines FILE: print FILE's nono profiles' names.
-profile_lines() {
-  policy_lines "$1" | while IFS= read -r e; do
-    check_profile "policy/${1##*/}" "$e"
-    echo "$e"
-  done
 }
 
 # choice FILE DEFAULT WORD...: print the one WORD that FILE holds, or
@@ -275,19 +198,19 @@ check_forward() {
 # why) if any of that fails, but still runs every check it can.
 read_policy() {
   rp_ok=true
-  local_ports="$(ports "$1/local-ports")" || rp_ok=false
-  expose_ports="$(ports "$1/expose-ports")" || rp_ok=false
-  forward_ports="$(ports "$1/forward-ports")" || rp_ok=false
+  local_ports="$(checked_lines "$1/local-ports" check_port)" || rp_ok=false
+  expose_ports="$(checked_lines "$1/expose-ports" check_port)" || rp_ok=false
+  forward_ports="$(checked_lines "$1/forward-ports" check_port)" || rp_ok=false
   for p in $forward_ports; do
     check_forward policy/forward-ports "$p" || rp_ok=false
   done
-  env_lines="$(env_lines "$1/env")" || rp_ok=false
+  env_lines="$(checked_lines "$1/env" check_env)" || rp_ok=false
   # Missing, each is the safer choice: ask, no clipboard, and no
   # profiles added.
   approvals="$(choice "$1/approvals" ask ask none)" || rp_ok=false
   clipboard_out="$(choice "$1/clipboard-out" no yes no)" || rp_ok=false
   clipboard_in="$(choice "$1/clipboard-in" no yes no)" || rp_ok=false
-  extends="$(profile_lines "$1/extends")" || rp_ok=false
+  extends="$(checked_lines "$1/extends" check_profile)" || rp_ok=false
   # Missing, it's lib/policy's default.
   log_days="$(days "$1/log-days" 30)" || rp_ok=false
   log_review="$(choice "$1/log-review" manual manual after-session)" || rp_ok=false
@@ -329,10 +252,7 @@ launch_checks() {
 # something, and you haven't been told, say where it is, once.
 review_notice() {
   rn_dir="$dossier/logs/reviews"
-  rn_new=""
-  for rn_f in "$rn_dir"/*.md; do
-    [ ! -f "$rn_f" ] || rn_new="${rn_f##*/}"
-  done
+  rn_new="$(newest_review "$dossier/logs")"
   [ -n "$rn_new" ] || return 0
   [ "$(cat "$rn_dir/.seen" 2> /dev/null)" != "$rn_new" ] || return 0
   printf '%s\n' "$rn_new" > "$rn_dir/.seen"
@@ -404,7 +324,7 @@ policy_show() {
   printf '  %-18s %s\n' approvals "$approvals" clipboard-out "$clipboard_out" clipboard-in "$clipboard_in" \
     extends "${ps_list:-(none)}" log-days "$log_days" log-review "$log_review" ephemeral "$ephemeral"
   for ps_f in local-ports expose-ports forward-ports; do
-    ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
+    ps_list="$(checked_lines "$ps_dir/$ps_f" check_port | tr '\n' ' ')"
     ps_list="${ps_list% }"
     printf '  %-18s %s\n' "$ps_f" "${ps_list:-(none)}"
   done
@@ -577,13 +497,16 @@ inside_dossier() {
 harness="$1"
 shift
 # The simple commands have no help of their own beyond this.
-case "$harness ${1:-}" in
-  "dossier -h" | "dossier --help" | "check -h" | "check --help" | "move -h" | "move --help" | \
-    "mv -h" | "mv --help" | "paste-in -h" | "paste-in --help" | "delete -h" | "delete --help" | \
-    "orphans -h" | "orphans --help")
-    harness=help
+case "${1:-}" in
+  -h | --help)
+    case "$harness" in dossier | check | move | mv | paste-in | delete | orphans) harness=help ;; esac
     ;;
 esac
+# nargs N: unless there are N arguments left, show usage and exit 2.
+nargs() {
+  [ "$1" -eq "$argc" ] || { usage >&2; exit 2; }
+}
+argc=$#
 # Inside a compartment (compart-enter sets COMPART_KEY), compart only
 # shows the workspace's dossier and policy, which agents may read
 # (compartments.md, "Workspace policy"). The dossier and policy are its
@@ -606,34 +529,34 @@ case "$harness" in
     exit 0
     ;;
   check)
-    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    nargs 0
     check_workspace false || exit 1
     exit 0
     ;;
   dossier)
-    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    nargs 0
     exec "$bin/compart-workspace" dossier
     ;;
   logs)
     exec "$bin/compart-logs" "$@"
     ;;
   move | mv)
-    [ $# -eq 2 ] || { usage >&2; exit 2; }
+    nargs 2
     exec "$bin/compart-workspace" move "$@"
     ;;
   snapshot)
     exec "$bin/compart-snapshot" "$@"
     ;;
   orphans)
-    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    nargs 0
     exec "$bin/compart-workspace" orphans
     ;;
   delete)
-    [ $# -eq 1 ] || { usage >&2; exit 2; }
+    nargs 1
     exec "$bin/compart-workspace" delete "$@"
     ;;
   paste-in)
-    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    nargs 0
     exec "$bin/compart-display" paste-in
     ;;
   policy)
@@ -654,15 +577,10 @@ launch_checks false || exit 1
 # After the git check, so we run git only on settings you approved.
 "$bin/compart-snapshot" take ||
   die "not starting without a snapshot of the workspace (see above)."
-# Decoy secrets (see compartments.md, "Decoys"), planted once per
-# compartment: each template's first line is "KIND FILE" (FILE in the
-# dossier), and each @T@ after it becomes a fresh random token, listed
-# in decoys/KIND; @W@ (in FILE too) is a random word from the system's
-# word list, so even a public template's names vary. Each file's time
-# is backdated up to 300 days. noclobber (set -C) and touch -h never
-# replace a file, nor follow a symlink an agent made in its /tmp
-# (state/tmp). Each token's simple disguises (reversed, rot13, hex, and
-# base64 at each alignment) join its list, so grep finds them too.
+# Decoy secrets, planted once per compartment (see compartments.md,
+# "Decoys", for the template format). noclobber (set -C) and touch -h
+# never replace a file, nor follow a symlink an agent made in its /tmp
+# (state/tmp). Each token's disguises join its list, for grep.
 start="$(date +%s)"
 if [ -z "${COMPART_DISABLE:-}" ] && mkdir -m 700 "$dossier/decoys" 2> /dev/null; then
   [ -d "$dossier/state/tmp" ] || mkdir -m 700 "$dossier/state/tmp"
@@ -715,28 +633,25 @@ yolo=false
 # COMPART_DISABLE there's no compartment, and with ephemeral nothing
 # reaches the disk, so nothing to copy from.
 age_logs "$dossier/logs" "$log_days"
+copy_transcripts() {
+  "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
+    say "WARNING: couldn't copy this workspace's transcripts (see above)."
+}
 transcripts=false
 if [ -n "${COMPART_DISABLE:-}" ] || [ "$ephemeral" = yes ]; then
   :
 elif [ "$log_days" -gt 0 ]; then
   transcripts=true
-  "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
-    echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
+  copy_transcripts
 elif [ -e "$dossier/logs/transcripts" ]; then
   "$bin/compart-transcripts" copy "$dossier" 0
 fi
 
-# A display for the compartment's GUI programs: its own nested weston
-# window, shared by its sessions, which compart-display starts when a
-# program first connects (see compartments.md, "GUI programs"). Only
-# Wayland: no session has DISPLAY (X11), and these variables steer
-# toolkits that might try it to Wayland. With no display (e.g., over SSH),
-# the compartment gets no WAYLAND_DISPLAY either, since your desktop's
-# socket isn't there. A compartment can't reach your desktop's dconf
-# (settings) or ibus (input methods), so we keep GTK and Qt from trying:
-# otherwise they write to directories nono refuses (e.g.,
-# /run/user/UID/dconf and ~/.config/ibus), and you get a screenful of
-# warnings and a list of denials to review when the session ends.
+# A display for the compartment's GUI programs (see compartments.md,
+# "GUI programs"): Wayland only, so no session has DISPLAY (X11), and
+# these variables steer toolkits to Wayland. Over SSH there's none. We
+# keep GTK and Qt from trying dconf and ibus, which a compartment can't
+# reach, so you don't get a screenful of warnings and denials.
 display=""
 desktop_wayland="${WAYLAND_DISPLAY:-}"
 # For compart-display's copying out (to your desktop's Xwayland), not
@@ -779,30 +694,13 @@ harness_mode=run
 . "$hfile"
 [ -n "$profile" ] || die "$hfile set no nono profile."
 
-# The rest of the command line, besides the harness's own part:
-#   compart-enter [--nono-extra FILE] --nono-profile PROFILE
-#       [--nono-extends EXTENDS]... [--forward-port P]...
-#       [--expose-port P]... [--display-dir DIR]
-#     nono run --profile PROFILE --allow-cwd --extends compart
-#       --extends compart-loopback [--extends EXTENDS]...
-#       [--log-file LOG] --read INBOX --read OUTBOX --write OUTBOX
-#       [--open-port P]...
-#       [--allow-unix-socket-dir DIR] HARNESS-NONO-OPTIONS -- COMMAND...
-# compart-enter takes the options and runs, nested:
-#   pasta: a private network namespace, passing only those ports;
-#   bwrap: private mounts (compartment-paths, e.g., /tmp and ~/.claude,
-#     and each other directory PROFILE lets agents write);
-#   nono run ...: the sandbox, which then runs COMMAND.
-# With a policy/nono-profile.json (FILE), nono runs with --profile FILE
-# --extends PROFILE instead, since --extends takes only a profile's
-# name, and FILE (in the dossier) has none. The harness's profile is
-# then nono's base, and FILE adds to it (or overrides what it names).
-#
-# Ports are only digits (ports checks them), and profile names have no
-# spaces, so we can split them.
-#
-# policy/forward-ports (already checked) adds to the harness's own
-# forwarded ports.
+# The rest of the command line: compart-enter's options, then nono run
+# with ours (see compartments.md, "How it's built"). compart-enter runs
+# pasta, then bwrap, then nono. With a policy/nono-profile.json, nono
+# gets --profile FILE --extends PROFILE, since --extends takes only a
+# profile's name. Ports and profile names are checked and have no
+# spaces, so we can split them. policy/forward-ports adds to the
+# harness's own forwarded ports.
 for p in $forward; do
   check_forward "$hfile" "$p" || exit 1
 done
@@ -961,14 +859,15 @@ if systemctl --user show-environment > /dev/null 2>&1; then
   done 9>&- < /dev/null &
   watcher="$!"
 fi
+session() {
+  env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" "$@" 9>&-
+}
 status=0
 if [ -n "$out_log" ]; then
-  env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
-    "$@" 9>&- >> "$out_log" 2>&1 || status=$?
+  session "$@" >> "$out_log" 2>&1 || status=$?
   [ "$status" -eq 0 ] || echo "$me: $harness exited with status $status; see $out_log." >&2
 else
-  env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
-    "$@" 9>&- || status=$?
+  session "$@" || status=$?
 fi
 # A terminal answers some escape sequences (queries) by typing a reply
 # into its input. Any reply still unread was for the agent, which is
@@ -981,8 +880,7 @@ exec 9>&-
 trap - INT QUIT
 # Now, so the copies are complete when we return, whichever session's
 # copier is running.
-! "$transcripts" || "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
-  echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
+! "$transcripts" || copy_transcripts
 # Once more, now that the transcripts are complete, reading what the
 # watcher (stopped first, so it can't move $since) hasn't.
 [ -z "$watcher" ] || kill "$watcher" 2> /dev/null || :

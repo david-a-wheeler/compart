@@ -1,49 +1,16 @@
 #!/bin/sh
-# compart-enter: run a command in the current directory's
-# compartment, so that what one project's agent writes, another
-# project's agent can't read (or run). compart runs every command
-# through this; nono then sandboxes the command inside it.
-#
-# The compartment is the current directory's workspace (see
-# compart-workspace, which refuses directories no agent may start in).
-# Its state lives in the workspace's dossier (DOSSIER/state), outside
-# the workspace, so it can't arrive with the workspace's contents (see
-# compartments.md); "compart-workspace prepare" (run by compart)
-# creates it. We use bubblewrap (bwrap), unprivileged, to mount over
-# the paths that compartment-paths lists:
-# e.g., a private /tmp and a private ~/.claude. Everything else is the
-# real filesystem, still limited by nono.
-#
-# We run bwrap under pasta (from passt), which gives each run its own
-# network namespace with its own loopback, so an agent can't see the
-# VM's listening ports and sockets in /proc/self/net. nono can't make
-# the namespace itself here: Ubuntu's AppArmor profile for bwrap denies
-# it the capability (see compartments.md). pasta gives the
-# namespace a route out (nftables still applies; nono's proxy and
-# sandbox still limit the agent) and DNS through the VM's resolver.
-# It forwards no ports in either direction, and doesn't map any address
-# to the VM's loopback, except:
-# - each --forward-port PORT: a connection to 127.0.0.1:PORT inside
-#   reaches 127.0.0.1:PORT on the VM (e.g., a local model server).
-# - each --expose-port PORT (compart passes the dossier's
-#   policy/expose-ports): a connection to 127.0.0.1:PORT on the VM
-#   reaches the agent's server on PORT inside.
-#
-# --display-dir DIR (from compart-display, which compart runs) binds
-# DIR, which holds the compartment's own display and clipboard sockets,
-# read-only, at the same path (and in COMPART_DISPLAY_DIR), and puts
-# lib/clipboard first in PATH (see compartments.md, "The clipboard").
-# Every compartment gets lib/shims in PATH, before all but that
-# (see compartments.md, "systemd-run").
-#
-# --ephemeral (from policy/ephemeral) keeps what the session writes
-# outside the workspace in RAM, so it's gone when the session ends.
-#
-# --nono-extra FILE (compart passes the dossier's
-# policy/nono-profile.json, which nono's sandbox adds to the harness's
-# profile) adds what FILE grants to what the compartment sees, as it
-# does for --nono-profile's grants, and binds FILE itself read-only, so
-# nono can read it there. nono grants the agent none of the dossier.
+# compart-enter: run a command in the current directory's compartment,
+# so what one project's agent writes, another's can't read or run.
+# compart runs every command through this, and nono then sandboxes it
+# inside. See compartments.md, "How it's built", for the design: pasta
+# gives a private network namespace (passing only --forward-port and
+# --expose-port ports), and bwrap a filesystem view with only what the
+# nono profiles (--nono-profile, --nono-extends, and --nono-extra FILE,
+# the dossier's policy/nono-profile.json) grant, each writable directory
+# as the compartment's own copy (from the dossier's state/), plus what
+# compartment-paths says. --display-dir DIR binds the compartment's
+# display sockets (from compart-display). --ephemeral keeps what the
+# session writes outside the workspace in RAM.
 #
 # Usage: compart-enter [--dry-run] [--ephemeral] [--nono-profile PROFILE]
 #          [--nono-extends PROFILE]... [--nono-extra FILE]
@@ -61,7 +28,10 @@ set -eu
 # shellcheck source=SCRIPTDIR/../lib/compart.sh
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
-usage="Usage: compart-enter [--dry-run] [--ephemeral] [--nono-profile PROFILE] [--nono-extends PROFILE]... [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or compart-enter --tidy"
+usage() {
+  sed -n '/^# Usage:/,/^#        compart-enter --tidy/s/^# \{0,1\}//p' "$0" >&2
+  exit 2
+}
 dry_run=false
 ephemeral=false
 nono_profile=""
@@ -73,28 +43,25 @@ expose=""
 display_dir=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --nono-* | --display-dir | --*-port) [ "$#" -ge 2 ] || usage ;;
+  esac
+  case "$1" in
     --dry-run) dry_run=true ;;
     --ephemeral) ephemeral=true ;;
     --tidy) tidy_only=true ;;
     --nono-profile)
-      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
       nono_profile="$2"
       shift
       ;;
     --nono-extends)
-      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
-      # A profile's name, which we split on spaces below.
-      case "$2" in
-        '' | -* | *[!A-Za-z0-9._/-]*) echo "compart-enter: not a nono profile's name: $2" >&2; exit 2 ;;
-      esac
+      check_profile "$1" "$2" # We split them on spaces below.
       nono_extends="$nono_extends $2"
       shift
       ;;
     --display-dir | --nono-extra)
-      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
       case "$2" in
         /*) ;;
-        *) echo "compart-enter: $1 needs an absolute path, not $2" >&2; exit 2 ;;
+        *) say "$1 needs an absolute path, not $2"; usage ;;
       esac
       if [ "$1" = --display-dir ]; then
         display_dir="$2"
@@ -104,11 +71,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --forward-port | --expose-port)
-      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
-      # No leading zeros, so we needn't know how pasta and nono read them.
-      case "$2" in
-        '' | *[!0-9]* | 0*) echo "compart-enter: not a port: $2" >&2; exit 2 ;;
-      esac
+      check_port "$1" "$2"
       if [ "$1" = --forward-port ]; then
         forward="${forward:+$forward,}$2"
       else
@@ -120,7 +83,7 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
-"$tidy_only" || [ "$#" -gt 0 ] || { echo "$usage" >&2; exit 2; }
+"$tidy_only" || [ "$#" -gt 0 ] || usage
 
 if [ -n "${COMPART_DISABLE:-}" ] && ! "$tidy_only"; then
   say "WARNING: running without a compartment."
@@ -149,7 +112,7 @@ comp="$dossier/state"
 # nono resolves it), plus what nono itself needs and what we provide;
 # anything else isn't there at all (see design.md). So it needs the
 # profile, except for --tidy, which builds no view.
-"$tidy_only" || [ -n "$nono_profile" ] || { echo "$me: needs --nono-profile." >&2; exit 2; }
+"$tidy_only" || [ -n "$nono_profile" ] || { say "needs --nono-profile."; usage; }
 
 # Each private path so far, with its copy: "PATH<tab>COPY" lines.
 tab="$(printf '\t')"

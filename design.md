@@ -368,7 +368,23 @@ explanation, so an alarm is worth acting on:
   moment ago; that's simpler and surer than tracking PIDs, which can
   go stale or be reused. nono writes its audit events as they happen,
   so checking every 2 seconds catches a decoy sent out while the
-  session runs.
+  session runs. Each check reads only files changed since the last
+  one (a time-mark file and `find -newer`), since rescanning a long
+  session's transcripts costs about half a CPU second per 50 MB.
+- Each workspace's nono audit trail is in its dossier (a bind over
+  nono's audit directory, since nono has no option for it), so
+  `compart` can tell which requests came from which workspace. That
+  costs `nono audit list` outside a compartment its view of compartment
+  sessions.
+
+## Network record: data first, limits later
+
+We don't know yet what normal traffic looks like for each harness, so
+refusals and query bytes per host go to `logs/network` once per
+session, not into an alarm. A jq file (`lib/network-record.jq`) does
+it, run when a session ends, so it costs nothing while one runs. Once
+we have the data, we can turn these counts into limits that freeze a
+workspace.
 
 ## Snapshots before each session
 

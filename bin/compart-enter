@@ -210,8 +210,12 @@ set -- "$@" --unshare-pid --proc /proc
 for l in /* /etc/* /var/*; do
   [ ! -L "$l" ] || set -- "$@" --symlink "$(readlink "$l")" "$l"
 done
+# Its audit trail goes to this workspace's dossier, so compart can tell
+# this workspace's requests from others' (nono has no option for that).
+"$dry_run" || mkdir -p "$dossier/logs/nono-audit"
 set -- "$@" --bind-try "$HOME/.config/nono" "$HOME/.config/nono" \
-  --bind-try "$HOME/.local/state/nono" "$HOME/.local/state/nono"
+  --bind-try "$HOME/.local/state/nono" "$HOME/.local/state/nono" \
+  --bind "$dossier/logs/nono-audit" "$HOME/.local/state/nono/audit"
 # Its own minimal /dev, with its own ptys: the VM's /dev/pts holds
 # every terminal (yours and other agents'), and they're all ours, so an
 # agent could read their input or write into them. The agent keeps its

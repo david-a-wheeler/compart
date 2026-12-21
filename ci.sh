@@ -485,17 +485,32 @@ grep -q -F -f "$d1/decoys/seen" "$rel" || failed "decoys/seen lists the planted 
 [ "$(sort -u "$d1/decoys/seen" | wc -l)" = "$(wc -l < "$d1/decoys/seen")" ] || failed "each decoy token is fresh"
 # A session that sends a decoy out (it shows in nono's audit trail)
 # raises an alarm; a quiet one doesn't.
-mkdir -p "$fh/.local/state/nono/audit"
+au="$d1/logs/nono-audit/s/audit-events.ndjson"
+mkdir -p "${au%/*}"
 alarm() { (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude 2>&1 > /dev/null) | grep -c 'ALARM: a decoy secret'; }
 [ "$(alarm)" = 0 ] || failed "a quiet session raised a decoy alarm"
 # The stub also writes a harmless transcript, which the check reads first.
 ts="$d1/state/$(printf '%s' "${fh#/}/.claude" | tr '/' '%')/projects/-d"
 mkdir -p "$ts"
-printf '#!/bin/sh\necho "/q?x=$(head -n 1 %s)" > %s\necho "{}" > %s\n' "$d1/decoys/sent" "$fh/.local/state/nono/audit/ev" "$ts/t.jsonl" > "$wst/bin/stub-enter"
+printf '#!/bin/sh\necho "/q?x=$(head -n 1 %s)" > %s\necho "{}" > %s\n' "$d1/decoys/sent" "$au" "$ts/t.jsonl" > "$wst/bin/stub-enter"
 [ "$(alarm)" = 1 ] || failed "a decoy sent out raised no alarm"
 # Even disguised: base64 at an odd alignment, wrapped at 10 columns.
-printf '#!/bin/sh\nprintf "x%%s" "$(head -n 1 %s)" | base64 -w 10 > %s\n' "$d1/decoys/sent" "$fh/.local/state/nono/audit/ev" > "$wst/bin/stub-enter"
+printf '#!/bin/sh\nprintf "x%%s" "$(head -n 1 %s)" | base64 -w 10 > %s\n' "$d1/decoys/sent" "$au" > "$wst/bin/stub-enter"
 [ "$(alarm)" = 1 ] || failed "a decoy sent out in base64 raised no alarm"
+[ -z "$(find "$d1/decoys" -name 'since.*')" ] || failed "compart removed its decoy check's time mark"
+# logs/network records each session's requests: what nono refused
+# (except TLS clients giving up) and the bytes in queries, per host.
+cat > "$wst/bin/stub-enter" << EOF
+#!/bin/sh
+cat > "$au" << 'END'
+{"decision":"deny","target":"evil.example","port":22,"reason":"host not allowed"}
+{"decision":"deny","target":"x.example","port":443,"reason":"tls handshake failed: tls handshake eof"}
+{"decision":"allow","target":"a.example","port":443,"path":"/s?q=hello"}
+END
+EOF
+alarm > /dev/null || :
+tail -n 1 "$d1/logs/network" | grep -q ' 3 requests; 1 refused: evil.example:22; query bytes: a.example 7$' ||
+  failed "logs/network: $(tail -n 1 "$d1/logs/network")"
 printf '#!/bin/sh\nprintf "%%s|" "$@"\n' > "$wst/bin/stub-enter"
 # compart sh runs a command, or your $SHELL, under compart-sh.
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" sh ls -l 2> /dev/null) |

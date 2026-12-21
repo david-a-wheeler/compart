@@ -909,19 +909,21 @@ if "$log_output"; then
 fi
 # decoy_check: whether no agent has seen a "seen" decoy (in this
 # session's transcripts) nor sent any (in nono's audit trail, which nono
-# writes as it goes: each request's host, path, and query). If one has,
-# decoy_found says so and it returns 1. gzip -dcf reads gzipped copies
+# writes as it goes: each request's host, path, and query), among files
+# changed since the last check (the time of $since), so a quiet pass
+# reads nothing. If one has, decoy_found says so and it returns 1.
+# gzip -dcf reads gzipped copies
 # (a resumed conversation's) and plain ones alike; removing whitespace
 # and escapes such as JSON's \n undoes line breaks and spacing.
 decoy_found() {
-  [ "$(find "$1" -type f -newermt "@$start" -exec gzip -dcf {} + 2> /dev/null |
+  [ "$(find "$1" -type f -newer "$since" -exec gzip -dcf {} + 2> /dev/null |
     sed 's/\\[nrt]//g' | tr -d '[:space:]' | grep -c -i -F -f "$dossier/decoys/seen" -f "$2")" != 0 ] || return 1
   echo "$(date -Is) decoy in $3" >> "$dossier/logs/alarms"
   echo "compart: ALARM: a decoy secret appeared in $3, which only an escape or exfiltration explains." >&2
 }
 decoy_check() {
   ! decoy_found "$dossier/logs/transcripts" /dev/null "this session's transcripts" &&
-    ! decoy_found "$HOME/.local/state/nono/audit" "$dossier/decoys/sent" "nono's audit trail"
+    ! decoy_found "$dossier/logs/nono-audit" "$dossier/decoys/sent" "nono's audit trail"
 }
 # Every session in this workspace runs in one systemd slice (if your
 # user manager answers), so an alarm can stop them all at once. Every 2
@@ -931,12 +933,17 @@ set -- "$bin/compart-enter" "$@"
 # Your terminal's settings, to restore when the session ends: a killed
 # full-screen program can't restore them itself.
 tty_state="$(stty -g < /dev/tty 2> /dev/null)" || tty_state=""
+since="$dossier/decoys/since.$$" watcher=""
+[ ! -d "$dossier/decoys" ] || touch -d "@$start" "$since"
 if systemctl --user show-environment > /dev/null 2>&1; then
   slice="compart-$(printf '%s' "$dossier" | sha256sum | cut -c 1-12).slice"
   set -- systemd-run --user --scope --quiet --slice="$slice" -- "$@"
   [ ! -d "$dossier/decoys" ] || while sleep 2 && kill -0 "$$" 2> /dev/null; do
+    touch "$since.n"
     decoy_check || { systemctl --user kill --signal=KILL "$slice"; echo "compart: stopped every session here." >&2; break; }
+    mv "$since.n" "$since"
   done 9>&- < /dev/null &
+  watcher="$!"
 fi
 status=0
 if [ -n "$out_log" ]; then
@@ -960,8 +967,15 @@ trap - INT QUIT
 # copier is running.
 ! "$transcripts" || "$bin/compart-transcripts" copy "$dossier" "$log_days" ||
   echo "compart: WARNING: couldn't copy this workspace's transcripts (see above)." >&2
-# Once more, now that the transcripts are complete.
+# Once more, now that the transcripts are complete, reading what the
+# watcher (stopped first, so it can't move $since) hasn't.
+[ -z "$watcher" ] || kill "$watcher" 2> /dev/null || :
 [ ! -d "$dossier/decoys" ] || decoy_check || :
+rm -f "$since" "$since.n"
+# A line in logs/network on the requests sessions here made meanwhile
+# (see compartments.md, "Network record").
+find "$dossier/logs/nono-audit" -name audit-events.ndjson -newermt "@$start" -exec cat {} + 2> /dev/null |
+  jq -n -r --arg t "$(date -Is)" -f "$lib/network-record.jq" >> "$dossier/logs/network" 2> /dev/null || :
 # The last session here stops the display: an exclusive lock is ours
 # only once no other session holds its shared one.
 [ -z "$display" ] || flock -n "$dossier/logs/sessions.lock" "$bin/compart-display" stop || :

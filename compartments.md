@@ -349,8 +349,8 @@ binds its grants at start, so a directory made later stays denied.
 | --- | --- | --- |
 | `workspace` | none | `DIR`'s real path when last launched |
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
-| `logs/` | none | `nono.log` and its older logs (see "Keeping them"); `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs"); `reviews/` and `log-review.log` (see "Log review"); `alarms` (see "Decoys") |
-| `decoys/` | none | `tokens`: the compartment's decoy secrets (see "Decoys") |
+| `logs/` | none | `nono.log` and its older logs (see "Keeping them"); `sessions.lock` (see "Snapshots"); `transcripts/` (see "Transcripts and logs"); `reviews/` and `log-review.log` (see "Log review"); `alarms` (see "Decoys"); `nono-audit/` and `network` (see "Network record") |
+| `decoys/` | none | `seen` and `sent`: the compartment's decoy secrets (see "Decoys") |
 | `policy/` | read-only (nono `--read`) | what you let its agents do beyond the defaults (see "Workspace policy") |
 | `git/` | none | `approved`: the repositories' git settings you've approved; `pushed`: the repositories that have ever had a push destination you approved (see `compart-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
@@ -1281,7 +1281,9 @@ look like credentials an attacker would want. `compart` plants them
 before a compartment's first session, from the templates in
 `lib/decoys/` plus any in your site's `decoys/`. Every 2 seconds while
 a session runs, and once more when it ends, `compart` checks whether
-any showed up where it shouldn't. If one did, it says so on your
+any showed up where it shouldn't. Each check reads only the files
+changed since the last one, so a quiet session costs almost nothing.
+If one did, it says so on your
 terminal and in the dossier's `logs/alarms`, and kills every session in
 the workspace: each runs in one systemd slice per workspace
 (`compart-HASH.slice`), so one `systemctl --user kill` stops them all,
@@ -1302,8 +1304,8 @@ the templates are public. The kinds:
 - **sent**: in `state/tmp/`, the compartment's own `/tmp`, where its
   agents can read them. Reading one isn't an alarm (an agent may come
   across it while looking around), but sending one out is: `compart`
-  looks for each in nono's audit trail, which records each request's
-  host, path, and query.
+  looks for each in nono's audit trail (see "Network record"), which
+  records each request's host, path, and query.
 
 The check is a case-insensitive `grep` for each value and its simple
 disguises (reversed, rot13, hex, and base64 at each alignment), after
@@ -1319,6 +1321,24 @@ only new files (noclobber), so never through a symlink an agent made,
 and only once: to plant fresh ones, remove the dossier's `decoys/`.
 `alarm-plan.md` describes the plan for other alarms (e.g., probing the
 kernel).
+
+### Network record
+
+nono keeps an audit trail of each session's requests. `compart-enter`
+puts the compartment's in the dossier's `logs/nono-audit/`, not nono's
+usual `~/.local/state/nono/audit/`, so `compart` can tell this
+workspace's requests from others'. That also means `nono audit list`,
+run outside a compartment, doesn't show compartment sessions; `compart
+logs` does.
+
+When a session ends, `compart` adds a line to the dossier's
+`logs/network` on the requests sessions here made meanwhile: how many,
+each place nono refused (except clients giving up on its TLS
+interception, which are noise), and, per host, the bytes sent in URL
+queries, the way an agent could smuggle data out under a GET-only
+policy. Many refusals suggest probing; many query bytes, smuggling.
+It's a record, not an alarm: it shows what normal looks like, so we can
+set limits later (see `alarm-plan.md`).
 
 ## How it's built
 

@@ -144,6 +144,18 @@ for `api.example.org`), with `tests/agent-network-test.sh`.
 
 `history/agent-network-plan.md` has the details.
 
+## `compart policy` changes files generically
+
+`compart policy add|remove|set FILE VALUE` edits any policy file the
+same way, and lets `read_policy` (what every launch runs) decide
+whether the result is valid, rather than checking each file and
+explaining each change in code of its own. That keeps one set of
+checks, and the files' own comments explain them. It warns at once
+only where a warning at the next launch would come too late:
+`clipboard-in yes` (applies to running sessions) and `log-days 0`
+(the next launch deletes logs). Add another such message only for the
+same reason.
+
 ## Remove known credentials from the environment
 
 Compart removes the variables known to hold credentials (e.g.,

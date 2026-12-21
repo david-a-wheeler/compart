@@ -705,11 +705,11 @@ printf '#!/bin/sh\necho %s\n' "'{\"filesystem\":{\"grants\":[]}}'" > "$wst/nbin/
   failed "compartment binds nono-profile.json read-only"
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain \
   --nono-extra x.json cmd) > /dev/null 2>&1 && failed "compartment took a relative --nono-extra"
-# compart policy: show, add, remove, and set, each saying what it did.
+# compart policy: show, add, remove, and set, each saying what FILE now holds.
 pol() { (cd "$fh/projects/p1" && wsenv "$cbin/compart" policy "$@"); }
-pol add forward-ports 5432 2>&1 | grep -q "added 5432 to forward-ports" || failed "compart policy add"
+pol add forward-ports 5432 2>&1 | grep -q "forward-ports now holds: 5432 " || failed "compart policy add"
 [ "$(grep -c '^5432$' "$d1/policy/forward-ports")" = 1 ] || failed "compart policy add: file"
-pol add forward-ports 5432 2>&1 | grep -q "nothing to do" || failed "compart policy add, again"
+pol add forward-ports 5432 2>&1 | grep -q "unchanged" || failed "compart policy add, again"
 [ "$(grep -c '^5432$' "$d1/policy/forward-ports")" = 1 ] || failed "compart policy add, again: file"
 pol add local-ports 5432 > /dev/null 2>&1 && failed "compart policy added a forwarded port to local-ports"
 pol add forward-ports 40000 > /dev/null 2>&1 && failed "compart policy forwarded an ephemeral port"
@@ -719,7 +719,7 @@ pol add env PGHOST=localhost 2> /dev/null && pol add env PGHOST=127.0.0.1 2> /de
 [ "$(grep -v '^#' "$d1/policy/env")" = PGHOST=127.0.0.1 ] || failed "compart policy add env: a name's new value replaces its old"
 pol add env NONO_X=1 > /dev/null 2>&1 && failed "compart policy added NONO_X to env"
 pol add nono-profile.json x > /dev/null 2>&1 && failed "compart policy added to nono-profile.json"
-pol set approvals none 2>&1 | grep -q "without asking" || failed "compart policy set approvals none"
+pol set approvals none > /dev/null 2>&1 || failed "compart policy set approvals none"
 [ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy set approvals: file"
 pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals maybe"
 # clipboard-out and clipboard-in: prepare's are yes and no; each takes
@@ -729,7 +729,7 @@ pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals
 pol set clipboard-out no > /dev/null 2>&1 && [ "$(grep -v '^#' "$d1/policy/clipboard-out")" = no ] ||
   failed "compart policy set clipboard-out no"
 pol set clipboard-in yes 2>&1 | grep -q "passwords" || failed "compart policy set clipboard-in yes"
-pol set clipboard-in no 2>&1 | grep -q "running sessions too" || failed "compart policy set clipboard-in no: applies at once"
+pol set clipboard-in no 2>&1 | grep -q "passwords" && failed "compart policy set clipboard-in no warned"
 pol set clipboard-in yes > /dev/null 2>&1
 pol set clipboard-in maybe > /dev/null 2>&1 && failed "compart policy set clipboard-in maybe"
 [ "$(grep -v '^#' "$d1/policy/log-days")" = 30 ] || failed "prepare made log-days 30"
@@ -761,13 +761,15 @@ cargs "$fh/projects/p1" > /dev/null
 [ ! -e "$d1/logs/display.log.20260101T000000Z" ] && [ -f "$d1/logs/display.log.20260102T000000Z" ] ||
   failed "a launch deletes the oldest logs past 100 MB"
 rm -f "$d1/logs/display.log".2* "$d1/logs/display.log"
-pol set log-days 0 2>&1 | grep -q "deleted" || failed "compart policy set log-days 0"
+pol set log-days 0 2>&1 | grep -q "deletes" || failed "compart policy set log-days 0"
 # policy/ephemeral yes: compart passes --ephemeral, warns, and copies no
 # transcripts.
 pol set ephemeral yes > /dev/null 2>&1 || failed "compart policy set ephemeral yes"
 case "$(cargs "$fh/projects/p1")" in --ephemeral\|--nono-profile\|*) ;; *) failed "compart: ephemeral: $(cargs "$fh/projects/p1")" ;; esac
 (cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude 2>&1 > /dev/null) |
   grep -q "WARNING: ephemeral is yes" || failed "compart: warns of an ephemeral session"
+(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude 2>&1 > /dev/null) |
+  grep -q "WARNING: approvals is none" || failed "compart: warns when approvals is none"
 pol set ephemeral maybe > /dev/null 2>&1 && failed "compart policy set ephemeral maybe"
 pol set ephemeral no > /dev/null 2>&1 || failed "compart policy set ephemeral no"
 case "$(cargs "$fh/projects/p1")" in *--ephemeral*) failed "compart: ephemeral after setting it to no" ;; esac
@@ -799,8 +801,8 @@ for c in "policy set approvals ask" "policy add forward-ports 5433" "claude" "ch
   ipol $c 2>&1 | grep -q "only shows" || failed "compart $c, inside, wasn't refused"
 done
 [ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy, inside, changed approvals"
-pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"
-pol remove forward-ports 5432 2>&1 | grep -q "nothing to do" || failed "compart policy remove, again"
+pol remove forward-ports 5432 2>&1 | grep -q "forward-ports now holds: (" || failed "compart policy remove"
+pol remove forward-ports 5432 2>&1 | grep -q "unchanged" || failed "compart policy remove, again"
 pol remove env PGHOST 2> /dev/null || failed "compart policy remove env"
 for f in forward-ports env approvals log-days; do
   grep -q '^#' "$d1/policy/$f" || failed "compart policy kept $f's comments"

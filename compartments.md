@@ -547,7 +547,12 @@ its effort. Don't put secrets in it; e.g., `env`'s values are in the
 agent's environment anyway.
 
 `compart policy` (run in the workspace) shows it, and changes it,
-saying what it did:
+saying what the file then holds. `add` adds a line, `remove` removes
+one, and `set` makes a line the file's only one; for `env`, a line is
+matched by its NAME. Each change is checked as a launch would check
+it, and kept only if it passes. Two changes also warn you at once,
+since they act before any launch could: `set clipboard-in yes`, and
+`set log-days 0` (the next launch deletes the logs).
 
 ```
 compart policy                              # show it
@@ -666,7 +671,8 @@ database role that's limited to this workspace's data).
 #### approvals: "YOLO" in one workspace
 
 With `none`, each harness skips its own approval prompts while it runs
-in this workspace's compartment, quietly:
+in this workspace's compartment, and `compart` warns you at each
+launch:
 
 - `compart claude` adds `--dangerously-skip-permissions` (before your
   own arguments, so, e.g., `compart claude --continue` resumes your last

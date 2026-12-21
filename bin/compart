@@ -124,6 +124,7 @@ checked_lines() {
 # check_env NAME LINE: LINE is NAME=VALUE, with a NAME that doesn't
 # configure the sandbox itself (nono's and ours), which this file isn't
 # for: nono-profile.json changes nono's policy.
+# shellcheck disable=SC2329 # checked_lines calls it.
 check_env() {
   case "$2" in *=*) ;; *) die "$1: not NAME=VALUE: $2" ;; esac
   case "${2%%=*}" in
@@ -288,29 +289,6 @@ check_workspace() {
   echo "compart check: $(realdir .) looks as expected." >&2
 }
 
-# policy_drop FILE KIND VALUE: remove FILE's lines that KIND (line: the
-# whole line; name: an env line's name; any: every line) says match
-# VALUE, keeping comments.
-policy_drop() {
-  while IFS= read -r l || [ -n "$l" ]; do
-    case "$l" in '' | '#'*) ;; *)
-      case "$2" in
-        line) [ "$l" != "$3" ] || continue ;;
-        name) [ "${l%%=*}" != "$3" ] || continue ;;
-        any) continue ;;
-      esac
-    esac
-    printf '%s\n' "$l"
-  done < "$1" > "$1.new"
-  mv "$1.new" "$1"
-}
-
-# policy_append FILE LINE: add LINE to FILE, on a line of its own.
-policy_append() {
-  [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ] || echo >> "$1"
-  printf '%s\n' "$2" >> "$1"
-}
-
 # policy_show: print the workspace's policy.
 policy_show() {
   ps_dir="$dossier/policy"
@@ -345,66 +323,33 @@ policy_show() {
 policy_usage() {
   cat << 'EOF'
 Usage: compart policy [show]
-       compart policy add|remove FILE VALUE
-       compart policy set approvals ask|none
-       compart policy set clipboard-out|clipboard-in yes|no
-       compart policy set log-days DAYS
-       compart policy set log-review manual|after-session
-       compart policy set ephemeral yes|no
+       compart policy add|remove|set FILE VALUE
        compart policy help
 
 Show or change this workspace's policy: what its agents may do beyond
 the shared defaults. It's in the dossier's policy/ directory, which
 agents may read (so this shows it inside a compartment too) but not
-change. Changes take effect at the next launch, except clipboard-out
-and clipboard-in, which apply at once.
+change. Each FILE there says in its comments what it holds and means.
 
   show            show the policy (the default)
-  add FILE VALUE  add VALUE to FILE (for env, replace NAME's old value)
+  add FILE VALUE  add the line VALUE to FILE (for env, NAME=VALUE
+                  replaces NAME's old line)
   remove FILE VALUE
-                  remove VALUE from FILE (for env, VALUE is NAME)
-  set approvals ask|none
-                  "none" turns off each harness's approval prompts
-                  ("YOLO")
-  set clipboard-out|clipboard-in yes|no
-                  whether programs in the compartment may set (out) or
-                  read (in) your desktop's clipboard
-  set log-days DAYS
-                  keep the workspace's logs (copies of agents'
-                  transcripts, and older logs) DAYS days after they
-                  were last written; 0 keeps only the current logs
-  set log-review manual|after-session
-                  whether an AI agent reviews the workspace's logs only
-                  when you run compart logs review, or also when each
-                  session ends
-  set ephemeral yes|no
-                  "yes": what each session writes outside the workspace
-                  (transcripts, history, nono's log, /tmp) stays in RAM
-                  and is gone when it ends, so there's nothing to
-                  review later; every launch warns until you set "no".
-                  Swap may still write some to disk, and a busy session
-                  can run out of RAM (see compartments.md, "Ephemeral
-                  sessions")
+                  remove the line VALUE from FILE (for env, VALUE is
+                  NAME)
+  set FILE VALUE  make VALUE FILE's only line
 
-  FILE            VALUE
-  local-ports     a port agents may serve on, on their own loopback
-  expose-ports    a port agents may serve on, that you reach from the VM
-  forward-ports   a port of a VM service agents may reach (a real hole:
-                  agents get what any local client of it gets)
-  env             NAME=VALUE, a variable in agents' environment
-  extends         a nono profile agents get besides their harness's
-                  (e.g., compart-read-most-sites, GET and HEAD to nearly
-                  any site)
-
-Edit nono-profile.json (a nono profile adding to the harness's) in
-"$(compart dossier)/policy" yourself. Examples:
+A change is checked as a launch would check it, and kept only if it
+passes. It takes effect at the next launch, except for clipboard-out
+and clipboard-in, which apply at once. FILE is one of approvals,
+clipboard-in, clipboard-out, env, ephemeral, expose-ports, extends,
+forward-ports, local-ports, log-days, and log-review. Edit
+nono-profile.json (a nono profile adding to the harness's) yourself.
+Examples:
   compart policy add forward-ports 5432
   compart policy add env PGHOST=127.0.0.1
   compart policy set approvals none
-  compart policy set clipboard-out no
   compart policy set log-days 90
-  compart policy set log-review after-session
-  compart policy set ephemeral yes
 
 See compartments.md, "Workspace policy".
 EOF
@@ -425,7 +370,6 @@ policy_cmd() {
     "show 0" | "show 1" | "add 3" | "remove 3" | "set 3") ;;
     *) policy_usage >&2; exit 2 ;;
   esac
-  # The git check matters only for a launch.
   if [ -n "${COMPART_KEY:-}" ]; then
     dossier="$(inside_dossier)"
   else
@@ -433,55 +377,39 @@ policy_cmd() {
   fi
   pc_dir="$dossier/policy"
   read_policy "$pc_dir" || die "fix what's named above (in $pc_dir) first."
-  if [ "${1:-show}" = show ]; then
-    policy_show
-    return
-  fi
-  case "$1 $2" in
-    "set approvals" | "set clipboard-out" | "set clipboard-in" | "set log-review" | "set ephemeral") ;;
-    "set log-days") check_days "$2" "$3" ;;
-    "set "*) die "only approvals (ask or none), clipboard-out, clipboard-in, and ephemeral (yes or no), log-days, and log-review (manual or after-session) can be set." ;;
-    *" local-ports" | *" expose-ports" | *" forward-ports") check_port "$2" "$3" ;;
-    "add env") check_env "$2" "$3" ;;
-    "add extends")
-      check_profile "$2" "$3"
-      nono profile show "$3" > /dev/null 2>&1 || die "nono has no profile $3 (see nono profile list)."
-      ;;
-    "remove extends") check_profile "$2" "$3" ;;
-    "remove env") check_env "$2" "$3=x" ;;
-    *) die "FILE must be local-ports, expose-ports, forward-ports, env, or extends; edit nono-profile.json yourself." ;;
-  esac
-  if [ "$1" != remove ] && policy_lines "$pc_dir/$2" | grep -qxF -- "$3"; then
-    say "$2 already has $3; nothing to do."
-    return
-  fi
+  [ "${1:-show}" != show ] || { policy_show; return; }
+  [ -f "$lib/policy/$2" ] || die "$2 isn't a policy file (see compart policy help)."
+  [ "$1 $2" != "add extends" ] || nono profile show "$3" > /dev/null 2>&1 ||
+    die "nono has no profile $3 (see nono profile list)."
   pc_new="$(mktemp -d "$dossier/,policy.XXXXXX")"
   trap 'rm -rf "$pc_new"' EXIT
   cp -p "$pc_dir"/* "$pc_new/"
-  pc_file="$pc_new/$2"
-  [ -e "$pc_file" ] || : > "$pc_file"
-  case "$1 $2" in
-    "set "*) policy_drop "$pc_file" any "" ;;
-    "add env") policy_drop "$pc_file" name "${3%%=*}" ;;
-    "remove env") policy_drop "$pc_file" name "$3" ;;
-    "remove "*) policy_drop "$pc_file" line "$3" ;;
-  esac
-  [ "$1" = remove ] || policy_append "$pc_file" "$3"
-  if cmp -s "$pc_file" "$pc_dir/$2"; then
-    say "$2 has no $3; nothing to do."
+  pc_f="$pc_new/$2"
+  [ -e "$pc_f" ] || : > "$pc_f"
+  # The lines VALUE replaces or removes: for env, those for its NAME.
+  pc_key="$3"
+  [ "$2" != env ] || pc_key="${3%%=*}"
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in '' | '#'*) ;; *)
+      pc_l="$l"
+      [ "$2" != env ] || pc_l="${l%%=*}"
+      { [ "$1" = set ] || [ "$pc_l" = "$pc_key" ]; } && continue ;;
+    esac
+    printf '%s\n' "$l"
+  done < "$pc_f" > "$pc_f.new"
+  [ "$1" = remove ] || printf '%s\n' "$3" >> "$pc_f.new"
+  if cmp -s "$pc_f.new" "$pc_dir/$2"; then
+    say "$2 is unchanged."
     return
   fi
+  mv "$pc_f.new" "$pc_f"
   read_policy "$pc_new" || die "not changing $2 (see above)."
-  mv "$pc_file" "$pc_dir/$2"
-  case "$1 $2 $3" in
-    "set approvals none") say "approvals is now none: from the next launch, agents in the compartment act without asking you." ;;
-    "set clipboard-in yes") say "clipboard-in is now yes: programs in the compartment now get everything you copy to the clipboard anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
-    "set clipboard-"*) say "$2 is now $3, for running sessions too." ;;
-    "set log-review after-session") say "log-review is now after-session: from the next launch, an AI agent reviews this workspace's logs when each session ends, using what ~/.config/compart/log-review says (by default, pi -p)." ;;
-    "set log-days 0") say "log-days is now 0: from the next launch, no transcripts are copied, and those copied so far are deleted, as are older logs; only the current ones stay." ;;
-    "set "*) say "$2 is now $3; that takes effect at the next launch." ;;
-    "add "*) say "added $3 to $2; that takes effect at the next launch." ;;
-    *) say "removed $3 from $2; that takes effect at the next launch." ;;
+  mv "$pc_f" "$pc_dir/$2"
+  say "$2 now holds: $(policy_lines "$pc_dir/$2" | tr '\n' ' ')(see compart policy help for when that takes effect)."
+  # Where a warning at the next launch would come too late.
+  case "$2 $(policy_lines "$pc_dir/$2")" in
+    "clipboard-in yes") say "WARNING: programs in the compartment now get everything you copy to the clipboard anywhere, including passwords and tokens, except what a password manager marks as secret." ;;
+    "log-days 0") say "WARNING: the next launch deletes this workspace's copied transcripts and older logs, which can't be undone." ;;
   esac
 }
 
@@ -571,6 +499,7 @@ hfile="$(harness_file "$harness")" || {
 }
 
 launch_checks false || exit 1
+[ "$approvals" = ask ] || say "WARNING: approvals is none here: agents act without asking you (compart policy set approvals ask to change that)."
 # Every launch, in case you meant to set it back to no. No log review
 # after it, since its logs aren't kept.
 [ "$ephemeral" = no ] || { say "WARNING: ephemeral is yes here: what this session writes outside the workspace, including transcripts and logs, will be gone when it ends (compart policy set ephemeral no to keep them)."; log_review=manual; }

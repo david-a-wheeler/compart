@@ -6,6 +6,54 @@ Draft, 2026-12-20. Background: `research/sandbox-survey.md` 3.9 and
 were made on an Ubuntu VM (kernel 7.0, aarch64), inside a
 compartment unless noted.
 
+## Status (2026-12-20)
+
+We wrote this plan before we weighed costs, which now matter most:
+both the code a human must review and the CPU time while nothing's
+wrong. So we built much less than it describes, and much of it in
+shell and data rather than a Python module. Where this section and the
+rest disagree, this section wins.
+
+Built (see `compartments.md`, "Decoys" and "Network record", and
+`design.md`):
+
+- **Decoys** (sensor 4, simplified): templates in `lib/decoys/` and a
+  site's `decoys/`, planted once per workspace, with random words from
+  the system's word list. "seen" ones go outside every grant; "sent"
+  ones go in the compartment's `/tmp`. A `grep` for their values and
+  simple disguises, over this session's transcripts and nono's audit
+  trail, every 2 seconds and once at the end, reading only files
+  changed since the last check. A hit kills every session in the
+  workspace through its systemd slice. About 50 lines of shell. No
+  inotify: a transcript or request is the evidence we act on, and an
+  open alone isn't worth the code.
+- **Network record** (part of sensor 2): each workspace's nono audit
+  trail goes to its dossier, and when a session ends, one line in
+  `logs/network` gives its request count, the places nono refused,
+  and query bytes per host. A record, not an alarm, until we know
+  what normal looks like.
+
+Not built, and why:
+
+- **Syscall tripwires** (sensor 1). No seccomp tooling is installed
+  on the VM (no libseccomp headers or Python bindings), so this needs
+  a new dependency or hand-built BPF for each architecture, tens of
+  lines at least, plus a way to hand the listener out of bwrap. The
+  cheap alternative, bwrap's `--disable-userns`, is out: you need
+  nested user namespaces in compartments. Still wanted; it needs a
+  smaller design first.
+- **Freeze, notes, and `compart alarms`** (the responder). Only kill
+  exists, for decoys. Freezing waits for a sensor whose evidence is
+  weaker than a decoy's, e.g., limits on the network record.
+- **Network rules** beyond the record (sweeps, decoy hosts, metadata
+  addresses, attack payloads in URLs), transcript text rules, decoy
+  rotation, and decoys in your home directory.
+
+Next, in order: collect `logs/network` from real sessions; then turn
+its counts into limits that freeze a workspace (which brings in
+freezing and `compart alarms resume`); then a small design for the
+tripwires.
+
 ## Goal
 
 Notice when an agent tries to do something malicious, and stop it at
@@ -107,10 +155,11 @@ The design choices that keep the code small:
    leakage budgets, fanotify, model-generated decoys, checksummed
    token formats, per-harness hooks, and a proxy of our own.
 
-My estimate: about 500 lines of Python (one new module, plus about 60
-lines in `transcript-copy.py`), about 30 lines of shell in `compart`,
-and the rules and decoy templates as data. If it grows much past that,
-something should come out.
+My original estimate was about 500 lines of Python. That was far too
+much; what we built (see "Status") is about 50 lines of shell and a
+15-line jq file, plus data. Items 4 and 5 didn't survive either: the
+decoy check reads files every 2 seconds rather than waiting on the
+kernel, which is cheap because it skips files that haven't changed.
 
 ## Sensors
 
@@ -383,7 +432,7 @@ came for.
 - Attack text and network patterns are only notes: easy to avoid,
   and benign agents produce some.
 
-## Pieces
+## Pieces (the original design; see "Status")
 
 - `lib/alarm.py`: `launch` (slice and scope, socket pair, run
   `compart-enter`),
@@ -403,7 +452,7 @@ came for.
   kill; why we can't see what nono refuses; why decoys aren't
   read-trapped in the view), and `ASSURANCE_CASE.md`.
 
-## Phases
+## Phases (the original design; see "Status")
 
 1. Scope, responder, `logs/alarms`, freeze and kill, and syscall
    tripwires. This alone catches kernel probing.

@@ -30,7 +30,7 @@ Built (see `compartments.md`, "Decoys" and "Network record", and
 - **Network record** (part of sensor 2): each workspace's nono audit
   trail goes to its dossier, and when a session ends, one line in
   `logs/network` gives its request count, the places nono refused,
-  and query bytes per host. A record, not an alarm, until we know
+  and query bytes per host. You checked it on a real session. A record, not an alarm, until we know
   what normal looks like.
 
 Not built, and why:
@@ -53,6 +53,116 @@ Next, in order: collect `logs/network` from real sessions; then turn
 its counts into limits that freeze a workspace (which brings in
 freezing and `compart alarms resume`); then a small design for the
 tripwires.
+
+## What we learned, and how it shaped the code
+
+Measured or tested on the VM, 2026-12-20, unless noted.
+
+**Costs.**
+
+- A 240-line Python decoy module was far too much code to review for
+  what it did. The same job is about 50 lines of shell, because the
+  variable parts are data: templates with `@T@` (random token) and
+  `@W@` (random word) placeholders, and disguises added as extra
+  lines to the list `grep -F` reads, rather than code that decodes
+  them.
+- Scanning costs about 0.57 CPU seconds per 50 MB (gzip, `sed`, `tr`,
+  and `grep -F` with 120 patterns). Rescanning a long session's
+  transcripts every 2 seconds would take a quarter of a core, so each
+  check reads only files changed since the last (a time-mark file and
+  `find -newer`). A transcript that's growing is still reread whole;
+  tracking offsets would fix that, at a cost in code.
+- The network record runs once, when a session ends, so it costs
+  nothing while one runs.
+
+**nono's audit trail** (nono 0.84.0).
+
+- It's the only record of requests: `nono.log`, at its default level,
+  has only warnings. nono has no rule that inspects request bodies,
+  and its `diagnostics.redaction` affects only its own logs.
+- nono appends each event to `SESSION/audit-events.ndjson` within
+  about 2 seconds (your test, four requests 4 seconds apart), so a
+  2-second check catches a decoy sent out while a session runs.
+  `session.json` and the shared ledger are written only at the end.
+- All sessions share one audit directory, and no option moves it, so
+  nothing tied an event to a workspace. `compart-enter` now binds the
+  dossier's `logs/nono-audit/` over that directory inside the
+  compartment. The cost: `nono audit list` run outside a compartment
+  doesn't show compartment sessions.
+- Each line wraps the event with Merkle-chain fields (`sequence`,
+  `chain_hash`, `leaf_hash`, `prev_chain`), a copy of the event as a
+  string (`event_json`), and the event itself as `event.event`.
+  `event.type` also marks the session's start and end, which have no
+  `decision`. The decoy check reads the raw lines, so it sees each
+  value twice, which is harmless; the record reads any object with a
+  `decision` and a `target`, wherever it's nested.
+- nono records an intercepted request three times: the tunnel's
+  `CONNECT`, the request (method, path with query, and port), and its
+  response (status, but no port). A refused request is one event with
+  `decision: deny`, no method, and a `reason` such as "endpoint rules
+  denied POST /: no rule matched on example.com:443". So the record
+  drops responses and intercepted CONNECTs, counting each request
+  once; our first version counted 5 requests for 2. CONNECTs nono
+  doesn't intercept stay in, since they're the only record of those
+  tunnels.
+- In one real session, 3,239 of 3,245 refusals were "tls handshake
+  failed: tls handshake eof" (clients giving up on nono's TLS
+  interception), and most others were `ci.sh` tests connecting to
+  Unix sockets. Counting refusals means skipping these first, or every
+  session looks like probing.
+- nono records at most 20 refused network syscalls a second (bursts of
+  50), and sums the rest in one event (`--network-denial-audit-rate`).
+  A count of refusals can undercount a fast sweep.
+- The trail has the host, path, and query, but (I believe) not
+  headers or bodies. So a decoy that leaves only in a header goes
+  unseen, and the templates put tokens in host names (e.g.,
+  `secrets-TOKEN.internal`), which any use of the decoy sends.
+
+**Stopping sessions.**
+
+- You can run several sessions in one workspace, so a stop must reach
+  them all. Each runs in a systemd user scope inside one slice per
+  workspace; you own its `cgroup.freeze` and `cgroup.kill` (systemd
+  259), and your test showed one slice freezing, thawing, and killing
+  all its processes. That's simpler and surer than PID files.
+- A killed full-screen harness can't restore your terminal, which you
+  saw left in raw mode, so `compart` saves `stty -g` and restores it.
+- `nono ps` can't see compartment sessions, so the record and the
+  checks read files rather than ask nono.
+
+**Decoys.**
+
+- inotify sees opens from inside bwrap (your test), including via
+  `././`, globs, symlinks, and hard links, but can't say which process
+  opened a file (unprivileged fanotify reports PID 0). An open alone
+  could be your own backup tool, so we act only on a decoy's value
+  showing up in a transcript or a request, and left inotify out.
+- The word list is `/usr/share/dict/words` (`wamerican` on Debian and
+  Ubuntu, `words` on Fedora, Arch, and openSUSE), installed rather
+  than downloaded. It needn't be secret; only the choice is random.
+- A site's templates (e.g., a fake session token for a site's own
+  secrets server) fit what an agent there would hunt for. Public
+  templates are fine: the values, not the templates, are secret.
+
+**Kernel probing.**
+
+- When seccomp filters disagree, refusing outranks notifying, so we
+  can't see attempts at what nono's filter already refuses (e.g.,
+  io_uring). Kernel settings already refuse bpf, perf, and
+  userfaultfd. A compartment can still make nested user namespaces
+  (even with a new network namespace), and use keyrings and SysV
+  message queues.
+- bwrap's `--disable-userns` would close user namespaces for free,
+  but you need them in compartments. Tripwires need seccomp tooling
+  the VM doesn't have, so they wait for a smaller design.
+
+**A lesson for detection code.** `find -exec grep {} +` exits nonzero
+when nothing matches, and under `set -e`, dash then quit the check
+inside its command substitution: the decoy check silently stopped
+checking whenever a transcript existed. A detector that fails quietly
+looks the same as one that finds nothing, so each check now has a
+test that it fires (a CI case that failed on the old code), and CI
+checks the record against events shaped like a real trail.
 
 ## Goal
 

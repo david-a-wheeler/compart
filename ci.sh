@@ -499,13 +499,16 @@ printf '#!/bin/sh\nprintf "x%%s" "$(head -n 1 %s)" | base64 -w 10 > %s\n' "$d1/d
 [ "$(alarm)" = 1 ] || failed "a decoy sent out in base64 raised no alarm"
 [ -z "$(find "$d1/decoys" -name 'since.*')" ] || failed "compart removed its decoy check's time mark"
 # logs/network records each session's requests: what nono refused
-# (except TLS clients giving up) and the bytes in queries, per host.
+# (except TLS clients giving up) and the bytes in queries, per host,
+# counting each request once, as nono records it (from a real trail).
 cat > "$wst/bin/stub-enter" << EOF
 #!/bin/sh
 cat > "$au" << 'END'
-{"decision":"deny","target":"evil.example","port":22,"reason":"host not allowed"}
-{"decision":"deny","target":"x.example","port":443,"reason":"tls handshake failed: tls handshake eof"}
-{"decision":"allow","target":"a.example","port":443,"path":"/s?q=hello"}
+{"event":{"event":{"mode":"connect_intercept","decision":"deny","target":"evil.example","port":22,"reason":"host not allowed"}}}
+{"event":{"event":{"mode":"connect_intercept","decision":"deny","target":"x.example","port":443,"reason":"tls handshake failed: tls handshake eof"}}}
+{"event":{"event":{"mode":"connect_intercept","decision":"allow","method":"CONNECT","target":"a.example","port":443}}}
+{"event":{"event":{"mode":"connect_intercept","decision":"allow","method":"GET","target":"a.example","port":443,"path":"/s?q=hello"}}}
+{"event":{"event":{"mode":"connect_intercept","decision":"allow","method":"GET","target":"a.example","status":200,"path":"/s?q=hello"}}}
 END
 EOF
 alarm > /dev/null || :

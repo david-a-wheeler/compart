@@ -1814,17 +1814,16 @@ goose_request() {
 }
 logs() { HOME="$thp" bin/compart-logs --dir "$td/logs" "$@"; }
 gl="$tr_out/goose-llm"
-if python3 -I -c 'import compression.zstd' 2> /dev/null; then zst=true; else zst=false; fi
+if python3 -I -c 'import compression.zstd' 2> /dev/null; then zst=.zst; else zst=.gz; fi
+# TRANSITION(2026-12-21): older chained copies go.
+mkdir -p "$gl"
+: > "$gl/000001.key.jsonl.zst"
+: > "$gl/.prev"
 goose_request 1
 printf '{"temp":1}\n' > "$gs/logs/llm_request.9999-uuid.jsonl"
 trc 2> "$tmp/tr-err"
 [ "$(logs show transcripts/goose-cli/2026-12-14%2Frun.log)" = '{"cli":1}' ] || failed "goose's CLI log is copied"
-if "$zst"; then
-  [ -s "$gl/000001.key.jsonl.zst" ] || failed "goose's first request is a keyframe: $(ls "$gl")"
-else
-  [ -s "$gl/000001.jsonl.gz" ] || failed "goose's first request is gzipped: $(ls "$gl")"
-fi
-[ "$(ls "$gl" | wc -l)" -eq 1 ] || failed "goose's unfinished request is copied: $(ls "$gl")"
+[ ! -e "$gl/000001.key.jsonl.zst" ] && [ ! -e "$gl/.prev" ] || failed "older chained goose copies are deleted: $(ls -a "$gl")"
 i=2
 while [ "$i" -le 12 ]; do
   goose_request "$i"
@@ -1833,37 +1832,26 @@ while [ "$i" -le 12 ]; do
 done
 [ ! -s "$tmp/tr-err" ] || failed "goose's renames are warnings: $(cat "$tmp/tr-err")"
 ! events | grep -q 'goose-llm' || failed "goose's renames are events: $(events)"
-[ "$(ls "$gl" | wc -l)" -eq 12 ] || failed "each goose request is copied once: $(ls "$gl")"
-"$zst" && { [ -s "$gl/000012.jsonl.zst" ] || failed "a later goose request is chained"; }
-goose_request 7
-cp "$gs/logs/llm_request.0.jsonl" "$tmp/req7"
-[ "$(logs show 'transcripts/goose-llm/000007.jsonl' | cksum)" = "$(cksum < "$tmp/req7")" ] ||
-  failed "compart logs shows a chained goose request as it was"
+r1="$(ls "$gl")"
+case "$r1" in requests-*.jsonl) ;; *) failed "goose's requests go in one file: $r1" ;; esac
+want="$(i=1; while [ "$i" -le 12 ]; do printf '{"data":"answer %d"}\n' "$i"; i=$((i + 1)); done)"
+[ "$(logs show "transcripts/goose-llm/$r1" | grep '^{"data"')" = "$want" ] ||
+  failed "each finished goose request is copied once, in order: $(logs show "transcripts/goose-llm/$r1" | grep '^{"data"')"
+# Idle, it's compressed, and the next request starts a new file.
+touch -d '11 minutes ago' "$gl/$r1"
 trc
-[ "$(logs show 'transcripts/goose-llm/000013.jsonl' | cksum)" = "$(cksum < "$tmp/req7")" ] ||
-  failed "compart logs shows the newest goose request"
-if "$zst"; then
-  [ "$(cat "$gl"/0000*.zst | wc -c)" -lt "$(($(cksum < "$tmp/req7" | cut -d' ' -f2) * 2))" ] ||
-    failed "chained goose requests are small: $(du -b "$gl")"
-  # A chain goes only when its newest request is old.
-  touch -d '40 days ago' "$gl/000001.key.jsonl.zst" "$gl/000002.jsonl.zst"
-  trc
-  [ -e "$gl/000001.key.jsonl.zst" ] || failed "a chain's old start is deleted while its newer part needs it"
-  touch -d '40 days ago' "$gl"/0*
-  trc
-  [ -z "$(ls "$gl")" ] || failed "an old chain is deleted whole: $(ls "$gl")"
-  goose_request 14
-  trc
-  [ -s "$gl/000014.key.jsonl.zst" ] || failed "a request after a chain aged out is a keyframe: $(ls "$gl")"
-  # Every 50th request starts a new chain.
-  i=15
-  while [ "$i" -le 64 ]; do
-    goose_request "$i"
-    trc
-    i=$((i + 1))
-  done
-  [ -s "$gl/000064.key.jsonl.zst" ] && [ -s "$gl/000063.jsonl.zst" ] || failed "every 50th request is a keyframe: $(ls "$gl" | tail -3)"
+[ -s "$gl/$r1$zst" ] && [ ! -e "$gl/$r1" ] || failed "an idle goose request file is compressed: $(ls "$gl")"
+[ "$(logs show "transcripts/goose-llm/$r1" | grep '^{"data"')" = "$want" ] || failed "compart logs shows compressed goose requests"
+if [ "$zst" = .zst ]; then
+  [ "$(wc -c < "$gl/$r1$zst")" -lt "$(wc -c < "$gs/logs/llm_request.0.jsonl")" ] ||
+    failed "compressed goose requests are small: $(du -b "$gl")"
 fi
+goose_request 13
+trc
+[ "$(ls "$gl" | wc -l)" -eq 2 ] || failed "a goose request after compression starts a new file: $(ls "$gl")"
+touch -d '40 days ago' "$gl"/*
+trc
+[ -z "$(ls "$gl")" ] || failed "old goose request files are deleted: $(ls "$gl")"
 # compart logs: names without how they're stored, exact bytes when
 # piped, and control characters made visible on a terminal.
 logs list | grep -q ' transcripts/pi/--w--%2Fp1.jsonl$' || failed "compart logs list: $(logs list)"

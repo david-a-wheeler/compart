@@ -299,12 +299,14 @@ agent can. Decisions a later change might undo:
 - goose renames those logs as it goes, so that store is "rotating": we
   track each file by inode, mtime, and size, not path, and copy it once.
   Tracked by path, every request would look like tampering.
-- We compress each goose request against the one before (zstd), since
-  each repeats the conversation before it: about 50 times smaller than
-  gzipping each alone. That's what makes keeping them affordable.
-  Keyframes (each day, and every 50) bound how much one damaged file
-  costs, and we delete a chain only whole, so no copy outlives one it
-  needs. Without Python 3.14's zstd, we gzip each alone instead.
+- We append goose's requests to one file and compress it whole with
+  zstd's long window once it's idle 10 minutes, since each request
+  repeats the conversation before it: about 70 times smaller than
+  gzip. That's what makes keeping them affordable without hitting the
+  1 GB cap, which stops all copying. (We used to compress each request
+  against the one before, in chains with keyframes; that saved a little
+  more space but took far more code.) Without Python 3.14's zstd, we
+  gzip instead.
 - Other copies are gzipped once idle a day; one that grows again gets
   another gzip member, rather than being decompressed and rewritten, so
   a pass that dies midway loses nothing.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Show what's recorded in a dossier's logs/ as plain text, however
-it's stored (plain, gzip, or chained zstd; see transcript-copy.py).
+it's stored (plain, gzip, or zstd; see transcript-copy.py).
 
 Usage: log-read.py LOGS list [PATTERN]
        log-read.py LOGS show NAME...
@@ -9,8 +9,7 @@ Usage: log-read.py LOGS list [PATTERN]
        log-read.py LOGS span
 
 compart-logs runs this outside every sandbox. A log's NAME is its path
-under LOGS without the storage's suffixes (".gz", ".zst", and a
-rotating store's ".key"), so how we store a log can change without
+under LOGS without the storage's suffixes (".gz" and ".zst"), so how we store a log can change without
 changing its name. NAME and PATTERN may be shell patterns.
 
 "list" prints each log's stored size, last change, and name, newest
@@ -35,7 +34,6 @@ oldest and newest, leaving out log reviews.
 import fnmatch
 import gzip
 import os
-import re
 import sys
 import time
 import unicodedata
@@ -45,16 +43,13 @@ try:
 except ImportError:
     zstd = None
 
-SEQ = re.compile(r"(\d+)(\.key)?\.jsonl\.zst")
-
 
 def display(rel):
     """The name we show for a stored file at REL."""
     head, base = os.path.split(rel)
-    if base.endswith(".zst"):
-        base = base[: -len(".zst")].replace(".key.", ".", 1)
-    elif base.endswith(".gz"):
-        base = base[: -len(".gz")]
+    for ext in (".zst", ".gz"):
+        if base.endswith(ext):
+            base = base[: -len(ext)]
     return os.path.join(head, base)
 
 
@@ -74,52 +69,13 @@ def catalog(logs):
     return names
 
 
-def decode(path, cache):
-    """PATH's contents, decompressed. CACHE maps a path to its contents,
-    for the chain of zstd copies, each of which needs the one before."""
-    if path in cache:
-        return cache[path]
-    if path.endswith(".gz"):
-        with gzip.open(path, "rb") as f:
-            return f.read()
-    if not path.endswith(".zst"):
-        with open(path, "rb") as f:
-            return f.read()
-    if zstd is None:
-        sys.exit(f"compart logs: {path} needs Python 3.14 or later (or zstd -d --patch-from=PREVIOUS) to read.")
-    # The chain back to its keyframe, then forward.
-    chain = []
-    d = os.path.dirname(path)
-    p = path
-    while True:
-        chain.append(p)
-        m = SEQ.fullmatch(os.path.basename(p))
-        if not m:
-            sys.exit(f"compart logs: {p}: not a name I know.")
-        if m.group(2) or p in cache:
-            break
-        seq = int(m.group(1)) - 1
-        for cand in (f"{seq:06d}.jsonl.zst", f"{seq:06d}.key.jsonl.zst"):
-            if os.path.exists(os.path.join(d, cand)):
-                p = os.path.join(d, cand)
-                break
-        else:
-            sys.exit(f"compart logs: {path} needs {seq:06d}, which is gone.")
-    prev = None
-    for p in reversed(chain):
-        if p in cache:
-            prev = cache[p]
-            continue
-        with open(p, "rb") as f:
-            data = f.read()
-        if prev is None:
-            prev = zstd.decompress(data)
-        else:
-            prev = zstd.decompress(data, zstd_dict=zstd.ZstdDict(prev, is_raw=True).as_prefix)
-    # Keep only the newest, which the next in a chain needs.
-    cache.clear()
-    cache[path] = prev
-    return prev
+def decode(path):
+    """PATH's contents, decompressed."""
+    if path.endswith(".zst") and zstd is None:
+        sys.exit(f"compart logs: {path} needs Python 3.14 or later (or zstd -d) to read.")
+    opener = {".gz": gzip.open, ".zst": getattr(zstd, "open", None)}.get(os.path.splitext(path)[1], open)
+    with opener(path, "rb") as f:
+        return f.read()
 
 
 def visible(data):
@@ -158,7 +114,6 @@ def main(argv):
         return 2
     logs, cmd, args = argv[1], argv[2], argv[3:]
     names = catalog(logs)
-    cache = {}
     if cmd == "list" and len(args) <= 1:
         rows = []
         for n, p in names.items():
@@ -171,14 +126,14 @@ def main(argv):
     elif cmd == "show" and args:
         tty = sys.stdout.isatty()
         for n in matching(names, args):
-            data = decode(names[n], cache)
+            data = decode(names[n])
             if tty:
                 sys.stdout.write(visible(data))
                 sys.stdout.flush()
             else:
                 sys.stdout.buffer.write(data)
     elif cmd == "summary" and len(args) == 1:
-        lines = decode(names[matching(names, args)[0]], cache).split(b"\n")
+        lines = decode(names[matching(names, args)[0]]).split(b"\n")
         while lines and not lines[0].strip():
             lines.pop(0)
         lines = lines[1:]
@@ -207,7 +162,7 @@ def main(argv):
             except FileExistsError:
                 sys.exit(f"compart logs: {target} already exists; not replacing it.")
             with os.fdopen(fd, "wb") as f:
-                f.write(decode(names[n], cache))
+                f.write(decode(names[n]))
             st = os.lstat(names[n])
             os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
         print(f"compart logs: wrote {len(names)} logs to {args[0]}.", file=sys.stderr)

@@ -34,12 +34,8 @@ it ends, unless its own PID exits first. A pass:
 - in a rotating store (e.g., goose's last 10 LLM requests, renamed
   .0 to .9 as each new one arrives), copies each finished file once,
   however it's renamed: we track files by inode, mtime, and size, not
-  path. Each request repeats the conversation before it, so we compress
-  each against the one before (zstd, from Python 3.14's standard
-  library), which makes it tiny: NNNNNN.jsonl.zst needs NNNNNN-1 to
-  decode, back to a keyframe, NNNNNN.key.jsonl.zst, compressed alone.
-  A keyframe starts each chain, every KEY_EVERY requests, and each UTC
-  day. Without zstd, we gzip each request alone (NNNNNN.jsonl.gz).
+  path. It appends each to requests-TIME.jsonl, and starts a new one
+  once that's compressed (below).
 - notes what no harness does, and which may hide what an agent did:
   each of these, and a path in a store that's a symlink, unreadable, a
   regular file with another hard link, or a file it'd copy that isn't
@@ -51,10 +47,11 @@ it ends, unless its own PID exits first. A pass:
 - gzips each copy that hasn't grown in a day (FILE.gz, keeping its
   mtime), and each day's event log once the day's over. A gzipped copy
   that grows again gets a new gzip member appended, which every gzip
-  reader treats as one stream.
-- deletes copies and event logs that gained nothing in DAYS days, and
-  each chain of a rotating store once its newest request is that old,
-  so we never delete a request a later one needs.
+  reader treats as one stream. A rotating store's file is compressed
+  once it hasn't grown in ROT_IDLE seconds, with zstd's long window
+  (FILE.zst; Python 3.14 or later, else gzip): each request repeats
+  the conversation before it, so that makes it tiny.
+- deletes copies and event logs that gained nothing in DAYS days.
 - stops copying once DEST holds COMPART_TRANSCRIPTS_MAX_BYTES (default
   1 GB), saying so on stderr and in the event log, so an agent that
   shrinks a file over and over can't fill your disk. It resumes, where
@@ -84,6 +81,9 @@ try:
     from compression import zstd
 except ImportError:
     zstd = None
+else:
+    _P = zstd.CompressionParameter
+    ZSTD_LONG = {_P.compression_level: 15, _P.window_log: 27, _P.enable_long_distance_matching: 1}
 
 CHUNK = 1 << 20
 TAIL = 4096
@@ -92,9 +92,9 @@ MAX_FILES = 20000
 INTERVAL = 2
 NAME_MAX = 200
 IDLE = 86400
-KEY_EVERY = 50
-ZSTD_LEVEL = 15
+ROT_IDLE = 600
 EVENTS = re.compile(r"events-(\d{4}-\d{2}-\d{2})\.log")
+OLD_CHAIN = re.compile(r"\d{6}(\.key)?\.jsonl\.(zst|gz)")
 
 
 class Store(NamedTuple):
@@ -372,7 +372,7 @@ class Pass:
             os.close(out)
 
     def copy_rotating(self, s, ident, fd, st):
-        """Copy the file FD (IDENT, with stat ST) once, unless we have."""
+        """Append the file FD (IDENT, with stat ST) once, unless we have."""
         rot = self.state.setdefault("rot", {}).setdefault(s.name, {})
         sig = [st.st_mtime_ns, st.st_size]
         if rot.get(ident) == sig:
@@ -383,98 +383,70 @@ class Pass:
             if not chunk:
                 break
             data += chunk
-        ch = self.state.setdefault("chain", {}).setdefault(s.name, {"seq": 0, "since": 0, "day": ""})
-        seq = ch["seq"] + 1
-        d = os.path.join(self.dest, s.name)
-        prev_path = os.path.join(d, ".prev")
-        if zstd is None:
-            name, packed, since = f"{seq:06d}.jsonl.gz", gzip.compress(data), 0
-        elif (
-            ch["since"] + 1 >= KEY_EVERY
-            or ch["day"] != today()
-            or not os.path.exists(prev_path)
-            # The one before, which this would need, may have aged out.
-            or not any(os.path.exists(os.path.join(d, f"{ch['seq']:06d}{k}.jsonl.zst")) for k in ("", ".key"))
-        ):
-            name, packed, since = f"{seq:06d}.key.jsonl.zst", zstd.compress(data, level=ZSTD_LEVEL), 0
-        else:
-            with open(prev_path, "rb", opener=private) as f:
-                prefix = zstd.ZstdDict(f.read(), is_raw=True).as_prefix
-            name, packed, since = f"{seq:06d}.jsonl.zst", zstd.compress(data, level=ZSTD_LEVEL, zstd_dict=prefix), ch["since"] + 1
-        if len(packed) > self.budget:
+        if len(data) > self.budget:
             self.full()
             return
-        write_new(os.path.join(d, name), packed)
-        if zstd is not None:
-            write_new(prev_path + ".new", data, replace=True)
-            os.replace(prev_path + ".new", prev_path)
-        self.budget -= len(packed)
-        ch.update(seq=seq, since=since, day=today())
+        cur = self.state.setdefault("rotfile", {})
+        path = os.path.join(self.dest, s.name, cur.get(s.name, ""))
+        # Compressed (so gone) or never started: a new one.
+        if not cur.get(s.name) or not os.path.exists(path):
+            cur[s.name] = f"requests-{now_utc():%Y%m%dT%H%M%S%fZ}.jsonl"
+            path = os.path.join(self.dest, s.name, cur[s.name])
+        with open(path, "ab", opener=private) as f:
+            f.write(data)
+        self.budget -= len(data)
         rot[ident] = sig
         self.dirty = True
 
     def age_out(self):
         cutoff = time.time() - self.days * 86400
         rotating = {s.name for s in self.stores if s.rotating}
+        # TRANSITION(2026-12-21): drop goose's older chained copies.
+        if self.state.pop("chain", None) is not None:
+            self.dirty = True
         for top, _dirs, files in os.walk(self.dest):
-            sub = os.path.relpath(top, self.dest)
-            if sub in rotating:
-                self.age_chains(top, files, cutoff)
-                continue
+            old = os.path.relpath(top, self.dest) in rotating
             for f in files:
                 if f.startswith(".") and top == self.dest:
                     continue
                 p = os.path.join(top, f)
-                if os.lstat(p).st_mtime < cutoff:
+                if os.lstat(p).st_mtime < cutoff or (old and (f == ".prev" or OLD_CHAIN.fullmatch(f))):
                     os.unlink(p)
         files = self.state["files"]
         for key in [k for k, e in files.items() if e.get("gone") and not os.path.exists(mirror(self.dest, k, e))]:
             del files[key]
             self.dirty = True
 
-    def age_chains(self, top, files, cutoff):
-        """Delete each chain (a keyframe and what follows) in a rotating
-        store's directory TOP once its newest file is older than CUTOFF."""
-        chain = []
-
-        def end_chain():
-            if chain and max(os.lstat(p).st_mtime for p in chain) < cutoff:
-                for p in chain:
-                    os.unlink(p)
-            chain.clear()
-
-        for f in sorted(x for x in files if not x.startswith(".")):
-            if ".key." in f or f.endswith(".gz"):
-                end_chain()
-            chain.append(os.path.join(top, f))
-        end_chain()
-
     def compress_idle(self):
-        """gzip copies that haven't grown in IDLE seconds, and past days'
-        event logs, keeping each one's mtime, so it ages as before."""
+        """Compress copies that haven't grown in IDLE seconds (a rotating
+        store's in ROT_IDLE), and past days' event logs, keeping each
+        one's mtime, so it ages as before."""
         cutoff = time.time() - IDLE
+        rot_cutoff = time.time() - ROT_IDLE
         current = {mirror(self.dest, k, e): e for k, e in self.state["files"].items() if not e.get("gz")}
         rotating = {s.name for s in self.stores if s.rotating}
         for top, _dirs, files in os.walk(self.dest):
-            sub = os.path.relpath(top, self.dest)
-            if sub in rotating:
-                continue
+            rot = os.path.relpath(top, self.dest) in rotating
             for f in files:
                 p = os.path.join(top, f)
-                if f.startswith(".") or f.endswith(".gz") or os.path.exists(p + ".gz"):
+                if f.startswith(".") or f.endswith((".gz", ".zst")) or os.path.exists(p + ".gz"):
                     continue
                 if top == self.dest:
                     m = EVENTS.fullmatch(f)
                     if not m or m.group(1) >= today():
                         continue
-                elif os.lstat(p).st_mtime >= cutoff:
+                elif os.lstat(p).st_mtime >= (rot_cutoff if rot else cutoff):
                     continue
                 with open(p, "rb") as src:
                     data = src.read()
-                write_new(p + ".gz.new", gzip.compress(data), replace=True)
+                if rot and zstd is not None:
+                    ext, packed = ".zst", zstd.compress(data, options=ZSTD_LONG)
+                else:
+                    ext, packed = ".gz", gzip.compress(data)
+                write_new(p + ext + ".new", packed, replace=True)
                 st = os.lstat(p)
-                os.utime(p + ".gz.new", ns=(st.st_atime_ns, st.st_mtime_ns))
-                os.replace(p + ".gz.new", p + ".gz")
+                os.utime(p + ext + ".new", ns=(st.st_atime_ns, st.st_mtime_ns))
+                os.replace(p + ext + ".new", p + ext)
                 e = current.get(p)
                 if e is not None:
                     e["gz"] = True

@@ -9,8 +9,8 @@
 # compartment-paths makes private; PATTERN (a shell pattern) says which
 # files under PATH to copy. OPTIONs are "flat" (only files directly in
 # PATH) and "rotating" (the harness renames and deletes them as it
-# goes; we copy each finished file once, compressed against the one
-# before). We copy from every store, whichever harness wrote it (e.g.,
+# goes; we copy each finished file once, into a file that's compressed
+# once it's idle). We copy from every store, whichever harness wrote it (e.g.,
 # pi run from compart claude's shell), so list every harness's here. A
 # site lists its own harnesses' stores in its own transcript-stores (in
 # COMPART_SITE_DIR), with the same rules and new names.

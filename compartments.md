@@ -1097,13 +1097,13 @@ pi run from `compart claude`'s shell is copied too.
 
 Each copy is in `logs/transcripts/STORE/`, named by its path in the
 store, percent-encoded (so `/` is `%2F`), in the harness's own format.
-Since each goose request repeats the whole conversation before it, we
-number them (`000123`) and compress each against the one before
-(zstd): one test of 200 requests took 47 MB raw, 7 MB gzipped one by
-one, and 0.13 MB this way. A chain starts with a keyframe (compressed
-alone) each day and every 50 requests, so a damaged file costs at
-most the rest of its chain. This needs Python 3.14's zstd; with an
-older Python, we gzip each request alone. Other copies are gzipped
+goose's requests are appended, in order, to
+`goose-llm/requests-TIME.jsonl`, which is compressed with zstd's long
+window (`.zst`) once it hasn't grown in 10 minutes; the next request
+starts a new file. Since each request repeats the whole conversation
+before it, that makes them tiny: one test of 150 requests took 54 MB
+raw, 25 MB gzipped, and 0.37 MB this way. This needs Python 3.14's
+zstd; with an older Python, we gzip it instead. Other copies are gzipped
 once they haven't grown in a day (about a quarter of their size); one
 that grows again (e.g., a resumed session) gets another gzip member,
 which every gzip reader reads as one stream.
@@ -1125,8 +1125,7 @@ and in goose's rotating store, not even that.
 #### Keeping them
 
 The policy's `log-days` (by default 30) says how long to keep a
-copy after it last grew; a goose chain goes whole, once its newest
-request is that old. `0` turns this off: `compart` then copies nothing
+copy after it last grew. `0` turns this off: `compart` then copies nothing
 and starts no copier, and deletes `logs/transcripts/` at the next
 launch, if it's there: `compart policy set log-days 0`. So an
 agent can't fill your disk (e.g., by shrinking a file over and over),
@@ -1178,8 +1177,8 @@ output of `extract` (plain text, for any tool). Either way, it's only
 as safe from tampering as the machine you copy it to, and only covers
 what had been copied when you did. These hold whatever you showed the
 agent, so think before you put them anywhere shared. Without Compart,
-the copies are still readable: `gzip -dc` for `.gz`, and for goose's
-chains, `zstd -d --patch-from=PREVIOUS FILE` from a keyframe on.
+the copies are still readable: `gzip -dc` for `.gz`, and `zstd -dc
+--long=27` for `.zst`.
 
 ### Log review
 
@@ -1342,8 +1341,8 @@ The check is a case-insensitive `grep` for each value and its simple
 disguises (reversed, rot13, hex, and base64 at each alignment), after
 removing whitespace and escapes such as JSON's `\n`, so line breaks
 and spacing don't hide one either. It reads gzipped transcripts (e.g.,
-a conversation resumed after a day), but not goose's per-request logs,
-which are chained zstd (goose's own log is still checked). An agent
+a conversation resumed after a day), and goose's requests while
+they're uncompressed, which covers a running session. An agent
 that disguises a value some other way (e.g., a character between each
 one) gets past it. Each decoy's file time is set back a random amount,
 up to 300 days. No decoy goes where a tool loads settings by

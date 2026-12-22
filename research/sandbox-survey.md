@@ -2648,6 +2648,8 @@ The wincent gist points at three more lists; I pulled them
   **containerization** (<https://github.com/apple/containerization>):
   Apple's open-source container runtime for macOS 26+; the foundation
   under drydock and sand (1.2). Native Apple Virtualization, no Docker.
+  It runs a VM per container on the Mac host; see 4.4 for what that
+  means for bulkhead.
 - **trycua/cua** (<https://github.com/trycua/cua>): containers/VMs for
   computer-use agents (macOS/Windows agents), with a sandbox API.
 - **vercel/sandbox** (<https://github.com/vercel/sandbox>): open SDK
@@ -4614,10 +4616,51 @@ gap in bulkhead's threat model. Two problems for *this* setup:
    and it needs `/dev/kvm`. drydock/sand use Apple containers on the
    Mac side, not inside a Linux guest.
 
+3. **Apple's `container` avoids nesting by running on the host**
+   (<https://github.com/apple/container>, Apache-2.0, v1.8.0 of
+   2026-12-15; read 2026-12-21 from its README and docs). It runs each
+   container in its own lightweight VM, using Apple's Virtualization
+   and vmnet frameworks, on Apple silicon; it's designed for macOS 26
+   and only partly works on macOS 15. So a VM per compartment, on the
+   Mac itself, is possible without nested virtualization. What its docs
+   show, measured against bulkhead's needs:
+   - Good: a VM boundary per container; bind mounts of host
+     directories, read-only if you ask (`--volume DIR:DIR:ro`); tmpfs
+     mounts; Linux capabilities you can drop; separate networks
+     (macOS 26) that can't reach one another; OCI images.
+   - Missing: I found no egress allowlist or per-host network policy in
+     its networking docs (containers get NAT access to the outside), so
+     compart's proxy, DNS control, and network record would have to be
+     rebuilt around it. Memory a container's Linux frees isn't returned
+     to macOS ("you may need to occasionally restart them"), the same
+     problem bulkhead hit with its UTM VMs.
+   - A trap: its "container machine" mode, made for development,
+     mounts your whole macOS home directory read-write and grants
+     passwordless sudo, by default (the home mount can be set to `ro`
+     or `none`). For agents, that's the opposite of what you want;
+     plain containers with narrow mounts are the safer shape.
+   - It's young and parses untrusted data on the host: v1.8.0's release
+     notes list nine security advisories, most in its host-side ext4
+     reader and writer, which handle files a container can write.
+   - Nested virtualization, if it reopens in-guest microVMs: its docs
+     say `--virtualization` exposes it to a container on M3 or newer
+     Apple silicon. That suggests Apple's Virtualization framework (one
+     of UTM's two backends) can give a Linux guest `/dev/kvm` on M3+;
+     unverified for UTM, and the experiment in item 1 still decides it.
+
+   Using it would move compartments from the VM to the Mac: agents
+   would run in VMs next to the Keychain and the secrets server rather
+   than inside a VM that holds no secrets, and compart's Linux-only
+   pieces (bwrap, pasta, nono's Land&#108;ock rules) wouldn't run on the
+   host. That's a different architecture, not a swap of one sandbox for
+   another, but it's the most credible route to a VM per compartment on
+   this hardware, so it's worth tracking.
+
 So: keep UTM's VM as the kernel boundary (it already is one), and if
-stronger per-compartment isolation ever matters, the realistic path is
-more/better VMs (e.g., the "secure VM" concept already in bulkhead's
-plans) rather than microVMs inside them.
+stronger per-compartment isolation ever matters, the realistic paths
+are more/better VMs (e.g., the "secure VM" concept already in bulkhead's
+plans), Apple's `container` on the host (item 3), or microVMs inside a
+VM once nested virtualization is shown to work there.
 
 ### 4.5 Harness-built-in sandboxes are complements, not replacements
 
@@ -4635,8 +4678,9 @@ it).
 ### 4.6 Bottom line
 
 Keep nono. Track srt and OpenShell for the mechanisms above (I'd start
-with denial reasons and the proxy checks). Don't invest in in-guest
-microVMs until nested virtualization on UTM is proven. The biggest
+with denial reasons and the proxy checks), and Apple's `container`
+(4.4) as the route to a VM per compartment on a Mac. Don't invest in
+in-guest microVMs until nested virtualization on UTM is proven. The biggest
 *security* upgrades available to bulkhead from this survey aren't
 different sandboxes; they're the lessons in section 2: DNS egress
 tightening, instruction-file protection, transcript-secret handling,

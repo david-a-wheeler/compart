@@ -1723,7 +1723,9 @@ Without nono, we'd have to write and maintain all of this ourselves:
 
 - **A filtering proxy.** It allows only listed sites and, per site,
   only listed HTTP methods and paths; to see those inside HTTPS it
-  terminates TLS with a per-session certificate authority. Land&#108;ock
+  terminates TLS with a per-session certificate authority (we make it
+  valid for 365 days, nono's maximum, since its default of 1 day cut
+  off longer sessions). Land&#108;ock
   then makes sure the agent can't go around it.
 - **Filesystem rules.** bwrap could build an allowlisted view by
   mounting only granted paths, but we'd have to write code turning a

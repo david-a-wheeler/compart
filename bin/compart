@@ -686,10 +686,14 @@ fi
 # splits --allow's path at each comma (e.g., ~/projects/,x.dossier would
 # grant ~/projects/ instead), but not --read's or --write's.
 export COMPART_INBOX="$dossier/inbox" COMPART_OUTBOX="$dossier/outbox"
+# nono's proxy reads HTTPS through a CA it makes for each session, valid
+# for 1 day by default, so a longer session lost the network. Only that
+# session trusts the CA, and its key stays outside the sandbox, so we
+# use nono's maximum, 365 days.
 # shellcheck disable=SC2086 # $compartment_opts, $extends_opts, and $open_opts split on purpose.
 set -- ${nono_extra:+--nono-extra "$nono_extra"} $compartment_opts \
   nono run --profile "${nono_extra:-$profile}" ${nono_extra:+--extends "$profile"} \
-  --allow-cwd --extends compart --extends compart-loopback $extends_opts \
+  --allow-cwd --extends compart --extends compart-loopback $extends_opts --proxy-ca-validity 365 \
   ${log:+--log-file "$log"} --read "$COMPART_INBOX" --read "$COMPART_OUTBOX" --write "$COMPART_OUTBOX" \
   --read "$dossier/policy" --read "$lib/shims" \
   $open_opts ${display:+--read "$lib/clipboard"} "$@"

@@ -483,7 +483,7 @@ cargs() {
   (cd "$d" && wsenv PATH="$wst/bin:$PATH" "$cbin/compart" claude "$@" 2> /dev/null)
 }
 nono_head="nono|run|--profile|compart-claude|--allow-cwd|--extends|compart|--extends|compart-loopback"
-inout="--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox|--read|$d1/policy|--read|${cbin%/bin}/lib/shims"
+inout="--proxy-ca-validity|365|--log-file|$d1/logs/nono.log|--read|$d1/inbox|--read|$d1/outbox|--write|$d1/outbox|--read|$d1/policy|--read|${cbin%/bin}/lib/shims"
 [ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|compart-claude|--nono-extends|compart|--nono-extends|compart-read-most-sites|$nono_head|--extends|compart-read-most-sites|$inout|--|claude|x|" ] ||
   failed "compart: nono options: $(cargs "$fh/projects/p1" x)"
 # Those sessions planted decoys (see compartments.md, "Decoys"), once.

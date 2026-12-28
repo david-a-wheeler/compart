@@ -1,13 +1,30 @@
 # Compart
 
-Compart runs an AI agent harness (e.g., Claude Code, Gemini CLI,
-Antigravity's agy, pi, and goose),
-or any other command, as a *compartment* (set of processes) that is constrained
+Compart lets you securely run AI agents or other commands on a project
+as a *compartment* (set of processes) that is constrained
 within its *workspace* (the directory you start it in and its descendents).
-This lets you securely run agents or other commands on a project.
-
 Compart is intended for people using agentic AI to write or modify software,
 perform a research task, write a document, or something similar.
+
+It supports many AI agents including Claude Code, Gemini CLI,
+Antigravity's agy, pi, and goose.
+
+Compartments are generally read-write within their workspace.
+By default they can
+only *read* shared public data installed on the machine (such as programs),
+and *cannot* read or write data to other compartment workspaces.
+By default, compartments can GET data from many websites,
+but cannot POST/PUT to them.
+Copy/paste is controlled; by default, compartments cannot receive pasted
+data marked "secret" (e.g., by a password manager).
+
+Compart focuses on preventing unauthorized data reads and writes.
+However, it has other security mechanisms too.
+It ensures AI agents cannot tamper
+with older records, separates logs by compartment,
+has a built-in log analysis system, and automatically manages
+honeytokens to catch misbehaving AI agents.
+
 We presume you'll have *many* workspaces, one for each task
 (e.g., a workspace might have one or two software repositories).
 Compart builds on some of the same primitives containers use, but
@@ -17,6 +34,8 @@ This makes compartments less heavyweight than containers; once you install
 or update a program in a shared location, all the compartments can use it.
 You *can* use Compart to constrain a general AI personal assistant,
 but it's not currently focused on that use.
+
+## Examples
 
 For example:
 
@@ -59,29 +78,39 @@ may go in or out, depending on that compartment's policy. Data marked "secret"
 into a clipboard is *never* directly shared to the compartment;
 a human action is required in that case.
 
-Compart's first job is to *prevent* what an agent mustn't do. Its
-second is to *record* what agents did, securely, so you can find out
+Compart *records* what agents did, securely, so you can find out
 what happened, including what prevention missed. Unlike typical agent
 setups, Compart copies every harness's transcripts (what the agent
 did, said, and, as far as its model provider shares it, thought) out
 of the compartment as they grow, where no agent can change them. An
 agent can add to them, but can't change or remove what's been copied.
-They're compressed and kept for a period of time (by default 30
+Logs are compressed and kept for a period of time (by default 30
 days), per workspace, so you don't mix up different workspaces'
 activities. `compart logs` reads them, and `compart logs review` has
 an AI agent review them for you, so you needn't read every line to
-spot trouble. Both halves are why Compart makes using AI agents safer:
-prevention limits the damage, and the record lets you detect and
-understand it.
+spot trouble. This means that prevention limits the damage,
+while the record lets you detect and understand it.
+
+Finally, Compart implements *honeytokens*, tokens that *look* desirable
+but are traps for a misbehaving AI system. An AI agent may read some
+malicious instructions that it chooses to obey (the underlying LLM
+technology cannot differentiate different input types). Or, an AI model
+may have some embedded malicious instructions that are triggered on
+certain conditions (possibly through poisoned training data).
+If a model tries to exfiltrate secret data out, it's likely to eventually
+try to exfiltrate a token.
 
 The expectation is that you'd let the agent do a lot of work within
 its workspace to create *proposed* results, and that you'd then gate
-the *release* of those results to the outside world. Compart backs
-this up at the network layer: agents can read the web (GET and HEAD)
+the *release* of those results to the world outside the workspace.
+Compart backs
+this up at the network layer: agents can often read the web (GET and HEAD)
 but not publish to it, and git can't push. They can still send data
 in a URL's query string, so the gate stays yours. You would then run
 commands *outside* the compartment to release materials outside the
 workspace (e.g., by running `git push`) when you're ready.
+We presume that the workspace is a temporary staging area for work; the
+final version would be somewhere else.
 
 We strongly recommend that you run Compart within a virtual machine (VM),
 which provides an additional security boundary.

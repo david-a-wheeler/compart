@@ -22,7 +22,7 @@ harnesses="$(dirname "$bin")/harnesses"
 usage() {
   cat << EOF
 Usage: compart HARNESS [ARGUMENT...]
-       compart sh [COMMAND [ARGUMENT...]]
+       compart sh|run|exec [COMMAND [ARGUMENT...]]
        compart dossier | check | paste-in | help
        compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
@@ -35,7 +35,8 @@ Run an AI harness, or a command, in this workspace's compartment. For a
 command's details, run compart COMMAND --help (a harness's is its own).
 
   HARNESS         one of: $(harness_names | grep -vx sh | tr '\n' ' ')
-  sh              run COMMAND (or your \$SHELL) in the compartment
+  sh, run, exec   run COMMAND (or your \$SHELL) in the compartment;
+                  run and exec are synonyms for sh
   dossier         print the pathname of the workspace's dossier
   check           check the workspace as a launch would; start nothing
   logs            show what agents did here, or have an AI agent review it
@@ -424,10 +425,17 @@ inside_dossier() {
 [ $# -gt 0 ] || { usage >&2; exit 2; }
 harness="$1"
 shift
+# Synonyms, mapped here and nowhere else, so everything below sees
+# one name per command: run and exec run the sh harness ("compart run
+# rake" reads as its intent), and mv moves the workspace like move.
+case "$harness" in
+  run | exec) harness="sh" ;;
+  mv) harness="move" ;;
+esac
 # The simple commands have no help of their own beyond this.
 case "${1:-}" in
   -h | --help)
-    case "$harness" in dossier | check | move | mv | paste-in | delete | orphans) harness=help ;; esac
+    case "$harness" in dossier | check | move | paste-in | delete | orphans) harness=help ;; esac
     ;;
 esac
 # nargs N: unless there are N arguments left, show usage and exit 2.
@@ -468,7 +476,7 @@ case "$harness" in
   logs)
     exec "$bin/compart-logs" "$@"
     ;;
-  move | mv)
+  move)
     nargs 2
     exec "$bin/compart-workspace" move "$@"
     ;;

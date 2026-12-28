@@ -274,6 +274,9 @@ full access. So run it in the compartment instead:
 compart sh make test     # or any command; with none, your $SHELL
 ```
 
+`run` and `exec` are synonyms for `sh`, so `compart run make test`
+works too.
+
 It runs under the same shared policy as any harness. Its exit status
 is the command's, and its standard output is the command's alone
 (`compart`'s own messages go to standard error), so you can use it in

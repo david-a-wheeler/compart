@@ -37,5 +37,10 @@ gemini ~/.gemini/tmp *.jsonl
 # agy: each conversation's full transcript, one JSON line per step
 # (transcript.jsonl beside it is the same, with long outputs cut).
 agy ~/.gemini/antigravity-cli/brain transcript_full.jsonl
+# agy: runtime CLI/language-server logs (tool approvals, errors) and
+# crash logs. Point at log/ directly: ~/.gemini/antigravity-cli/cli.log
+# is a symlink to log/cli-*.log, which transcript-copy.py would flag.
+agy-log ~/.gemini/antigravity-cli/log *.log
+agy-crashes ~/.gemini/antigravity-cli/crashes *.log
 # The Antigravity App's and IDE's agent: the same, in its own directory.
 agy-app ~/.gemini/antigravity/brain transcript_full.jsonl

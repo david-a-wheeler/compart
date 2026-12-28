@@ -24,7 +24,8 @@
   },
   "filesystem": {
     "allow": [
-      "$HOME/.gemini"
+      "$HOME/.gemini",
+      "$HOME/.config/antigravity"
     ]
   },
   "network": {

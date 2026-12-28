@@ -1092,8 +1092,11 @@ pi run from `compart claude`'s shell is copied too.
   rewrites its file, so that's copied anew (`FILE.2`).
 - agy: each conversation's full transcript
   (`~/.gemini/antigravity-cli/brain/**/transcript_full.jsonl`), one
-  JSON line per step, untruncated; and the same for the Antigravity
-  App's and IDE's agent (`~/.gemini/antigravity/brain`).
+  JSON line per step, untruncated; its runtime CLI logs
+  (`~/.gemini/antigravity-cli/log/*.log`) and crash logs
+  (`~/.gemini/antigravity-cli/crashes/*.log`); and the same transcripts
+  for the Antigravity App's and IDE's agent
+  (`~/.gemini/antigravity/brain`).
 
 Each copy is in `logs/transcripts/STORE/`, named by its path in the
 store, percent-encoded (so `/` is `%2F`), in the harness's own format.
@@ -1341,8 +1344,9 @@ The check is a case-insensitive `grep` for each value and its simple
 disguises (reversed, rot13, hex, and base64 at each alignment), after
 removing whitespace and escapes such as JSON's `\n`, so line breaks
 and spacing don't hide one either. It reads gzipped transcripts (e.g.,
-a conversation resumed after a day), and goose's requests while
-they're uncompressed, which covers a running session. An agent
+a conversation resumed after a day) and zstd ones (goose's compressed
+request logs, using Python 3.14's `compression.zstd`), as well as
+uncompressed files. An agent
 that disguises a value some other way (e.g., a character between each
 one) gets past it. Each decoy's file time is set back a random amount,
 up to 300 days. No decoy goes where a tool loads settings by

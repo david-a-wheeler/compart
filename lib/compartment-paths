@@ -134,6 +134,8 @@ ro ~/.gemini/agents
 # and local storage) and the IDE's extensions, which are code it runs,
 # so each compartment's own. Their agents keep conversations in
 # ~/.gemini/antigravity, inside the private ~/.gemini above.
+# agy also writes its credential user scope to ~/.config/antigravity.
+private ~/.config/antigravity
 private ~/.config/Antigravity
 private ~/.config/Antigravity IDE
 private ~/.antigravity-ide

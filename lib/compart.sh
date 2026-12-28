@@ -91,7 +91,7 @@ review_tell() {
   else
     say "the log review of ${rt_name%.md} found something to look at:"
   fi
-  python3 -I "$lib/log-read.py" "${1%/reviews/*}" summary "reviews/$rt_name" || :
+  python3 -I "$lib/log-read.py" summary "${1%/reviews/*}" "reviews/$rt_name" || :
   say "run compart logs report to see the full report."
 }
 

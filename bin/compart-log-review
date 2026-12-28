@@ -121,7 +121,7 @@ prompt="$(LOGS="$dossier/logs" WORKSPACE="$root" SNAPSHOTS="$snapshots" awk '
 eval "set -- $command"
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
 report="$reviews/$stamp.md"
-span="$(python3 -I "$lib/log-read.py" "$dossier/logs" span)"
+span="$(python3 -I "$lib/log-read.py" span "$dossier/logs")"
 say "reviewing $root: $span, with \"$command\"; this can take a while..."
 began="$(date +%s)"
 status=0

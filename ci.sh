@@ -1073,13 +1073,13 @@ rr="$(ls "$rd/logs/reviews/"*.md | tail -n 1)"
 # It says how much it reviews, and when, and the report says so too,
 # with how long the review took.
 # Log reviews don't count.
-[ "$(python3 -I "$SCRIPT_DIR/lib/log-read.py" "$rd/logs" span)" = "no logs" ] || failed "log-read span: no logs"
+[ "$(python3 -I "$SCRIPT_DIR/lib/log-read.py" span "$rd/logs")" = "no logs" ] || failed "log-read span: no logs"
 printf '%s\n' "$out" | grep -q 'reviewing .*: no logs, with' || failed "logs review: said what it reviews: $out"
 head -c 1500 /dev/zero > "$rd/logs/old.log"
 touch -d '2026-01-02 12:00' "$rd/logs/old.log"
 : > "$rd/logs/new.log"
-[ "$(python3 -I "$SCRIPT_DIR/lib/log-read.py" "$rd/logs" span)" = "2 KiB of logs, from about 2026-01-02 to $(date +%Y-%m-%d)" ] ||
-  failed "log-read span: $(python3 -I "$SCRIPT_DIR/lib/log-read.py" "$rd/logs" span)"
+[ "$(python3 -I "$SCRIPT_DIR/lib/log-read.py" span "$rd/logs")" = "2 KiB of logs, from about 2026-01-02 to $(date +%Y-%m-%d)" ] ||
+  failed "log-read span: $(python3 -I "$SCRIPT_DIR/lib/log-read.py" span "$rd/logs")"
 rm "$rd/logs/old.log" "$rd/logs/new.log"
 grep -q "^compart logs review: reviewed $(cd "$r" && pwd -P) (no logs) with \"sh -c \"exit 0\"\", in 0h 00m 0.s, ending " "$rr" ||
   failed "logs review: the report says what, when, and how long: $(tail -n 2 "$rr")"
@@ -1842,8 +1842,8 @@ touch -d '11 minutes ago' "$gl/$r1"
 trc
 [ -s "$gl/$r1$zst" ] && [ ! -e "$gl/$r1" ] || failed "an idle goose request file is compressed: $(ls "$gl")"
 [ "$(logs show "transcripts/goose-llm/$r1" | grep '^{"data"')" = "$want" ] || failed "compart logs shows compressed goose requests"
-[ "$(python3 -I lib/log-read.py --cat "$gl/$r1$zst" | grep '^{"data"')" = "$want" ] ||
-  failed "log-read --cat decodes $zst goose requests"
+[ "$(python3 -I lib/log-read.py cat "$gl/$r1$zst" | grep '^{"data"')" = "$want" ] ||
+  failed "log-read cat decodes $zst goose requests"
 if [ "$zst" = .zst ]; then
   [ "$(wc -c < "$gl/$r1$zst")" -lt "$(wc -c < "$gs/logs/llm_request.0.jsonl")" ] ||
     failed "compressed goose requests are small: $(du -b "$gl")"

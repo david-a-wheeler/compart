@@ -2,12 +2,12 @@
 """Show what's recorded in a dossier's logs/ as plain text, however
 it's stored (plain, gzip, or zstd; see transcript-copy.py).
 
-Usage: log-read.py LOGS list [PATTERN]
-       log-read.py LOGS show NAME...
-       log-read.py LOGS extract DIR
-       log-read.py LOGS summary NAME
-       log-read.py LOGS span
-       log-read.py --cat FILE...
+Usage: log-read.py list LOGS [PATTERN]
+       log-read.py show LOGS NAME...
+       log-read.py extract LOGS DIR
+       log-read.py summary LOGS NAME
+       log-read.py span LOGS
+       log-read.py cat FILE...
 
 compart-logs runs this outside every sandbox. A log's NAME is its path
 under LOGS without the storage's suffixes (".gz" and ".zst"), so how we store a log can change without
@@ -30,7 +30,7 @@ messages.
 "span" prints, for compart-log-review, how much there is to review:
 the logs' stored size and the dates (from their last changes) of the
 oldest and newest, leaving out log reviews.
-"--cat" writes each named FILE's decoded bytes to stdout (for compart's
+"cat" writes each named FILE's decoded bytes to stdout (for compart's
 decoy check), skipping files that can't be read or decoded.
 """
 
@@ -115,7 +115,11 @@ def matching(names, args):
 
 
 def main(argv):
-    if len(argv) >= 3 and argv[1] == "--cat":
+    if len(argv) < 3:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    cmd = argv[1]
+    if cmd == "cat":
         for p in argv[2:]:
             if zstd is None and p.endswith(".zst"):
                 continue
@@ -124,10 +128,7 @@ def main(argv):
             except DECODE_ERRORS:
                 pass
         return 0
-    if len(argv) < 3:
-        print(__doc__.split("\n\n")[1], file=sys.stderr)
-        return 2
-    logs, cmd, args = argv[1], argv[2], argv[3:]
+    logs, args = argv[2], argv[3:]
     names = catalog(logs)
     if cmd == "list" and len(args) <= 1:
         rows = []

@@ -762,7 +762,7 @@ fi
 # log-read.py decodes plain, gzip, and zstd copies alike; removing
 # whitespace and escapes such as JSON's \n undoes line breaks and spacing.
 decoy_found() {
-  [ "$(find "$1" -type f -newer "$since" -exec python3 -I "$lib/log-read.py" --cat {} + 2> /dev/null |
+  [ "$(find "$1" -type f -newer "$since" -exec python3 -I "$lib/log-read.py" cat {} + 2> /dev/null |
     sed 's/\\[nrt]//g' | tr -d '[:space:]' | grep -c -i -F -f "$dossier/decoys/seen" -f "$2")" != 0 ] || return 1
   echo "$(date -Is) decoy in $3" >> "$dossier/logs/alarms"
   echo "compart: ALARM: a decoy secret appeared in $3, which only an escape or exfiltration explains." >&2

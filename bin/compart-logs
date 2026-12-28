@@ -77,8 +77,8 @@ if [ "$cmd" = report ]; then
   [ -n "$newest" ] || die "there's no log review here yet; run compart logs review to make one."
   # You've seen it, so compart needn't tell you of it (if we may write).
   { printf '%s\n' "$newest" > "$logs/reviews/.seen"; } 2> /dev/null || :
-  set -- show "reviews/$newest"
+  set -- show "$logs" "reviews/$newest"
 else
-  set -- "$cmd" "$@"
+  set -- "$cmd" "$logs" "$@"
 fi
-exec python3 -I "$lib/log-read.py" "$logs" "$@"
+exec python3 -I "$lib/log-read.py" "$@"

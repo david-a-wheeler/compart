@@ -759,24 +759,10 @@ fi
 # writes as it goes: each request's host, path, and query), among files
 # changed since the last check (the time of $since), so a quiet pass
 # reads nothing. If one has, decoy_found says so and it returns 1.
-# gzip -dcf reads gzipped copies (a resumed conversation's) and plain
-# ones alike; Python's compression.zstd reads zstd ones (goose's),
-# without needing a zstd command. Removing whitespace and escapes such
-# as JSON's \n undoes line breaks and spacing.
+# log-read.py decodes plain, gzip, and zstd copies alike; removing
+# whitespace and escapes such as JSON's \n undoes line breaks and spacing.
 decoy_found() {
-  [ "$({
-    find "$1" -type f -newer "$since" ! -name '*.zst' -exec gzip -dcf {} +
-    find "$1" -type f -newer "$since" -name '*.zst' -exec python3 -I -c '
-import sys
-from compression import zstd
-for p in sys.argv[1:]:
-    try:
-        with zstd.open(p, "rb") as f:
-            sys.stdout.buffer.write(f.read())
-    except (OSError, zstd.ZstdError):
-        pass
-' {} +
-  } 2> /dev/null |
+  [ "$(find "$1" -type f -newer "$since" -exec python3 -I "$lib/log-read.py" --cat {} + 2> /dev/null |
     sed 's/\\[nrt]//g' | tr -d '[:space:]' | grep -c -i -F -f "$dossier/decoys/seen" -f "$2")" != 0 ] || return 1
   echo "$(date -Is) decoy in $3" >> "$dossier/logs/alarms"
   echo "compart: ALARM: a decoy secret appeared in $3, which only an escape or exfiltration explains." >&2

@@ -7,6 +7,7 @@ Usage: log-read.py LOGS list [PATTERN]
        log-read.py LOGS extract DIR
        log-read.py LOGS summary NAME
        log-read.py LOGS span
+       log-read.py --cat FILE...
 
 compart-logs runs this outside every sandbox. A log's NAME is its path
 under LOGS without the storage's suffixes (".gz" and ".zst"), so how we store a log can change without
@@ -29,6 +30,8 @@ messages.
 "span" prints, for compart-log-review, how much there is to review:
 the logs' stored size and the dates (from their last changes) of the
 oldest and newest, leaving out log reviews.
+"--cat" writes each named FILE's decoded bytes to stdout (for compart's
+decoy check), skipping files that can't be read or decoded.
 """
 
 import fnmatch
@@ -42,6 +45,9 @@ try:
     from compression import zstd
 except ImportError:
     zstd = None
+    DECODE_ERRORS = (OSError, EOFError, gzip.BadGzipFile)
+else:
+    DECODE_ERRORS = (OSError, EOFError, gzip.BadGzipFile, zstd.ZstdError)
 
 
 def display(rel):
@@ -109,6 +115,15 @@ def matching(names, args):
 
 
 def main(argv):
+    if len(argv) >= 3 and argv[1] == "--cat":
+        for p in argv[2:]:
+            if zstd is None and p.endswith(".zst"):
+                continue
+            try:
+                sys.stdout.buffer.write(decode(p))
+            except DECODE_ERRORS:
+                pass
+        return 0
     if len(argv) < 3:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2

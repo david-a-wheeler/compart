@@ -507,15 +507,6 @@ printf '#!/bin/sh\necho "/q?x=$(head -n 1 %s)" > %s\necho "{}" > %s\n' "$d1/deco
 # Even disguised: base64 at an odd alignment, wrapped at 10 columns.
 printf '#!/bin/sh\nprintf "x%%s" "$(head -n 1 %s)" | base64 -w 10 > %s\n' "$d1/decoys/sent" "$au" > "$wst/bin/stub-enter"
 [ "$(alarm)" = 1 ] || failed "a decoy sent out in base64 raised no alarm"
-# A seen decoy inside a zstd-compressed transcript (goose-llm) also trips it.
-if python3 -I -c 'import compression.zstd' 2> /dev/null; then
-  rm -f "$au"
-  tz="$d1/logs/transcripts/goose-llm/decoy.jsonl.zst"
-  mkdir -p "${tz%/*}"
-  printf '#!/bin/sh\npython3 -I -c "import sys; from compression import zstd; open(sys.argv[2], '\''wb'\'').write(zstd.compress(open(sys.argv[1], '\''rb'\'').readline()))" %s %s\n' "$d1/decoys/seen" "$tz" > "$wst/bin/stub-enter"
-  [ "$(alarm)" = 1 ] || failed "a seen decoy in a zstd transcript raised no alarm"
-  rm -f "$tz"
-fi
 [ -z "$(find "$d1/decoys" -name 'since.*')" ] || failed "compart removed its decoy check's time mark"
 # logs/network records each session's requests: what nono refused
 # (except TLS clients giving up) and the bytes in queries, per host,
@@ -1851,6 +1842,8 @@ touch -d '11 minutes ago' "$gl/$r1"
 trc
 [ -s "$gl/$r1$zst" ] && [ ! -e "$gl/$r1" ] || failed "an idle goose request file is compressed: $(ls "$gl")"
 [ "$(logs show "transcripts/goose-llm/$r1" | grep '^{"data"')" = "$want" ] || failed "compart logs shows compressed goose requests"
+[ "$(python3 -I lib/log-read.py --cat "$gl/$r1$zst" | grep '^{"data"')" = "$want" ] ||
+  failed "log-read --cat decodes $zst goose requests"
 if [ "$zst" = .zst ]; then
   [ "$(wc -c < "$gl/$r1$zst")" -lt "$(wc -c < "$gs/logs/llm_request.0.jsonl")" ] ||
     failed "compressed goose requests are small: $(du -b "$gl")"

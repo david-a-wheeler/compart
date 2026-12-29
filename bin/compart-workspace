@@ -95,7 +95,7 @@ check() {
       $pattern) die "no agent may start in $root: it matches \"$line\" in $forbidden." ;;
     esac
   done < "$forbidden"
-  key="$(printf '%s' "${root#/}" | tr '/' '%')"
+  key="$(path_key "$root")"
   dossier="$central/$key"
 }
 

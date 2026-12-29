@@ -19,6 +19,14 @@ die() {
   exit 1
 }
 
+# usage_from_comments END: print this script's usage: its comment lines
+# from the "# Usage:" header to the line matching END, with the leading
+# "# " (or "#") stripped. A command's usage and help call it with the
+# END pattern that ends its header.
+usage_from_comments() {
+  sed -n "/^# Usage:/,/$1/s/^# \{0,1\}//p" "$0"
+}
+
 # ask QUESTION: ask QUESTION on the terminal; true only for yes. With no
 # terminal, the answer is no.
 ask() {
@@ -112,6 +120,15 @@ under() {
   return 1
 }
 
+# path_key PATH: PATH as a name inside a dossier: without the leading
+# "/", with each "/" as "%" (compartments.md, "Workspaces and their
+# dossiers"). A workspace's key, and the compartment's private copy of
+# a path (compart-enter, compart-transcripts, and the harnesses' state
+# path), use it, so a path always gets the same name.
+path_key() {
+  printf '%s' "${1#/}" | tr '/' '%'
+}
+
 # read_paths: read lib/compartment-paths, setting $paths to its
 # "KIND PATH" lines, with "~/" and "$XDG_RUNTIME_DIR/" expanded (a line
 # using an unset XDG_RUNTIME_DIR is left out), and $covered to just the
@@ -167,4 +184,10 @@ check_profile() {
   case "$2" in
     '' | -* | *[!A-Za-z0-9._/-]*) die "$1: not a nono profile's name: $2" ;;
   esac
+}
+
+# check_number NAME VALUE: die, naming NAME (e.g., "PID"), unless VALUE
+# is a plain number (one or more digits).
+check_number() {
+  case "$2" in '' | *[!0-9]*) die "$1 isn't a number: $2" ;; esac
 }

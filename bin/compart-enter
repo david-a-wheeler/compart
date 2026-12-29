@@ -29,7 +29,7 @@ set -eu
 . "$(dirname "$(readlink -f "$0")")/../lib/compart.sh"
 
 usage() {
-  sed -n '/^# Usage:/,/^#        compart-enter --tidy/s/^# \{0,1\}//p' "$0" >&2
+  usage_from_comments '^#        compart-enter --tidy' >&2
   exit 2
 }
 dry_run=false
@@ -121,7 +121,7 @@ privates=""
 # the dossier, named by PATH with "/" as "%"), making it if need be, and
 # record it for tidy.
 private_copy() {
-  src="$comp/$(printf '%s' "${1#/}" | tr '/' '%')"
+  src="$comp/$(path_key "$1")"
   "$dry_run" || [ -d "$src" ] || mkdir -m 700 "$src"
   privates="$privates$1$tab$src
 "

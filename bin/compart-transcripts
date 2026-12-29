@@ -30,12 +30,12 @@ days="$3"
 case "$mode $#" in
   "copy 3") ;;
   "follow 4")
-    case "$4" in '' | *[!0-9]*) die "PID isn't a number: $4" ;; esac
+    check_number PID "$4"
     mode="follow=$4"
     ;;
   *) usage ;;
 esac
-case "$days" in '' | *[!0-9]*) die "DAYS isn't a number: $days" ;; esac
+check_number DAYS "$days"
 [ -d "$dossier/logs" ] || die "$dossier has no logs/; is it a dossier?"
 if [ "$days" -eq 0 ]; then
   rm -rf "$dossier/logs/transcripts"
@@ -71,7 +71,7 @@ PATHS
     case "$o" in flat | rotating) ;; *) die "transcript-stores: $name: unknown option: $o" ;; esac
   done
   options="$(printf '%s' "$options" | tr -s ' ' ',')"
-  set -- "$@" "$name" "$dossier/state/$(printf '%s' "${top#/}" | tr '/' '%')" "${rel#/}" "$pattern" "${options:--}"
+  set -- "$@" "$name" "$dossier/state/$(path_key "$top")" "${rel#/}" "$pattern" "${options:--}"
 done << STORES
 $(cat "$lib/transcript-stores" && if [ -f "$site/transcript-stores" ]; then cat "$site/transcript-stores"; fi)
 STORES

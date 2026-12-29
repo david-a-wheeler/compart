@@ -42,7 +42,7 @@ KEEP=3
 MAX_AGE_DAYS=30
 
 help() {
-  sed -n '/^# Usage:/,/^# relative to/s/^# \{0,1\}//p' "$0"
+  usage_from_comments '^# relative to'
 }
 usage() {
   help >&2

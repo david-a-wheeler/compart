@@ -28,7 +28,7 @@ set -eu
 me="compart logs"
 
 help() {
-  sed -n '/^# Usage:/,/^#   --dir/s/^# \{0,1\}//p' "$0"
+  usage_from_comments '^#   --dir'
 }
 usage() {
   help >&2

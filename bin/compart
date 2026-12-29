@@ -96,7 +96,7 @@ state_path() {
   if [ -n "${COMPART_DISABLE:-}" ]; then
     printf '%s\n' "$1"
   else
-    printf '%s/state/%s\n' "$dossier" "$(printf '%s' "${1#/}" | tr '/' '%')"
+    printf '%s/state/%s\n' "$dossier" "$(path_key "$1")"
   fi
 }
 

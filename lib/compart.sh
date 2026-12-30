@@ -129,6 +129,46 @@ path_key() {
   printf '%s' "${1#/}" | tr '/' '%'
 }
 
+# compartment_shm KEY DOSSIER: print the workspace's RAM-backed /dev/shm
+# directory, /dev/shm/KEY, and link DOSSIER/shm to it so "compart
+# dossier" leads there. Create /dev/shm/KEY (user-only, mode 700) if
+# missing, and never touch what's already in it, since a compartment's
+# files can be there before it starts. /dev/shm is world-writable on
+# many systems, so another user could pre-create /dev/shm/KEY, or a
+# symlink there pointing at someone's files, to read or redirect what a
+# compartment writes: a tempdir attack. So require an existing
+# /dev/shm/KEY to be a real directory we own at mode 700, and check the
+# same after creating it, dying rather than use anything else.
+compartment_shm() {
+  cs_shm="/dev/shm/$1"
+  if [ -e "$cs_shm" ] || [ -L "$cs_shm" ]; then
+    cs_shm_usable "$cs_shm" ||
+      die "$cs_shm exists but isn't a directory we own at mode 700; not using it (remove it, or look for an attack)."
+  else
+    mkdir -m 700 "$cs_shm" || die "couldn't create $cs_shm."
+    cs_shm_usable "$cs_shm" ||
+      die "$cs_shm isn't a directory we own at mode 700 after creating it; not using it."
+  fi
+  # The dossier's link, when there's a dossier to hold it: make it if
+  # it's missing or points elsewhere, and leave any real file alone.
+  if [ -d "$2" ]; then
+    if [ -L "$2/shm" ]; then
+      [ "$(readlink "$2/shm")" = "$cs_shm" ] || { rm -f "$2/shm"; ln -s "$cs_shm" "$2/shm"; }
+    elif [ ! -e "$2/shm" ]; then
+      ln -s "$cs_shm" "$2/shm"
+    fi
+  fi
+  printf '%s\n' "$cs_shm"
+}
+
+# cs_shm_usable DIR: whether DIR is a real directory (not a symlink) we
+# own at mode 700, so it's safe to use as a compartment's /dev/shm.
+# stat's %u is the owner's uid and %a the octal mode ("700", no leading
+# zero), as compartment-test.sh already relies on.
+cs_shm_usable() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c '%u %a' "$1")" = "$(id -u) 700" ]
+}
+
 # read_paths: read lib/compartment-paths, setting $paths to its
 # "KIND PATH" lines, with "~/" and "$XDG_RUNTIME_DIR/" expanded (a line
 # using an unset XDG_RUNTIME_DIR is left out), and $covered to just the

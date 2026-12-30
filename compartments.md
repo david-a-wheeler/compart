@@ -85,7 +85,7 @@ An agent in a compartment **can't**:
 
 - Read or change another compartment's state, `/tmp`, or workspace.
 - Open another terminal (yours or another agent's): it has its own
-  `/dev`, with only its own ptys, and its own empty `/dev/shm` (where,
+  `/dev`, with only its own ptys, and its own `/dev/shm` (where,
   e.g., Python's `multiprocessing` makes its semaphores).
 - Read or change its own dossier, except `inbox/` (read only) and
   `outbox/`. So it can't change its own policy or erase its own log.
@@ -359,6 +359,7 @@ binds its grants at start, so a directory made later stays denied.
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
 | `inbox/` | read-only (nono `--read`) | files you give the agent |
 | `outbox/` | read-write (nono `--allow`) | files the agent gives you |
+| `shm` | none | a link to the compartment's `/dev/shm`, its own RAM-backed directory in the VM's (see below) |
 
 nono grants the workspace (`--allow-cwd`) and its profiles' paths, and
 none of those covers a sibling or `~/.local/state/compart/dossiers`,
@@ -368,6 +369,21 @@ so "none" needs no rule of its own.
 over its path. The shared Claude credentials aren't here
 (`~/.local/state/compart/claude-credentials`): they're shared on
 purpose.
+
+The compartment's `/dev/shm` is a directory of its own in the VM's,
+named by the workspace's key and made mode 700; we bind it in at
+launch instead of a fresh tmpfs. What its agents write there is RAM,
+which doesn't wear the way the disk `/tmp` is on; we bind that one
+directory, not the VM's `/dev/shm`, so no other compartment can see
+it; and it outlives the session, the dossier's `shm` link leading to
+it. `compart path /dev/shm` prints that directory (making it if a
+launch hasn't yet), and maps the compartment's other remapped paths
+(`/tmp`, the workspace) too. `--ephemeral` keeps a fresh `/dev/shm`,
+so nothing outlives the session. Since `/dev/shm` is world-writable
+on many systems, another user could pre-create the key's directory,
+or a symlink there, to read or redirect what a compartment writes; so
+we refuse a `/dev/shm/<key>` that exists but isn't a real directory
+we own at mode 700.
 
 ### Where dossiers live
 
@@ -1227,7 +1243,8 @@ the background, its messages go to `logs/log-review.log`, and if it
 finds something, `compart` prints its summary at the next launch or
 `compart check` (once, or not at all if you've already run `compart
 logs report`). One review waits at a time per workspace: it reads
-every log, so that's enough.
+every log, so that's enough. `compart stop` stops a review that
+waits or runs, like any other session here.
 
 The reviewer read text an agent chose, so its report is untrusted
 too: the summary always has control characters made visible, and so
@@ -1323,8 +1340,9 @@ If one did, it says so on your
 terminal and in the dossier's `logs/alarms`, and kills every session in
 the workspace: each runs in one systemd slice per workspace
 (`compart-HASH.slice`), so one `systemctl --user kill` stops them all,
-including processes started a moment ago. Without a systemd user
-manager, `compart` only checks when the session ends, and reports.
+including processes started a moment ago. `compart stop` makes that
+kill on demand. Without a systemd user manager, `compart` only checks
+when the session ends, and reports.
 
 A template is data: its first line is `KIND FILE` (FILE is a path in
 the dossier), and the rest is the file's content. Each `@T@` becomes a

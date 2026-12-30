@@ -1910,6 +1910,53 @@ wait "$f2" || failed "the second follow exits when its PID does"
 wait "$p1" "$p2" 2> /dev/null || :
 HOME="$thp" bin/compart-transcripts copy "$td" x > /dev/null 2>&1 && failed "compart-transcripts took DAYS x"
 HOME="$thp" bin/compart-transcripts follow "$td" 30 > /dev/null 2>&1 && failed "compart-transcripts follow took no PID"
+# A copy while a follow runs (as when a session exits, or another starts):
+# neither repeats what the other copied, so nothing "shrank" later. And
+# growth alone doesn't rewrite the saved state.
+race="$cc/projects/-w/race.jsonl"
+mr="$tr_out/claude/-w%2Frace.jsonl"
+# wait_lines N: wait (up to 10 seconds) until race's copy has N lines.
+wait_lines() {
+  tries=0
+  while [ "$(cat "$mr" 2> /dev/null | wc -l)" -lt "$1" ] && [ "$tries" -lt 100 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+}
+sleep 60 &
+p1=$!
+HOME="$thp" bin/compart-transcripts follow "$td" 30 "$p1" &
+f1=$!
+echo 1 > "$race"
+wait_lines 1
+trc
+saved="$(stat -c '%i %y' "$tr_out/.state.json")"
+echo 2 >> "$race"
+wait_lines 2
+[ "$(stat -c '%i %y' "$tr_out/.state.json")" = "$saved" ] || failed "a copy's growth alone rewrites the saved state"
+# The follow has just made a pass, so this copy gets there first.
+echo 3 >> "$race"
+trc
+echo 4 >> "$race"
+wait_lines 4
+echo 5 >> "$race"
+trc
+kill "$p1"
+wait "$f1" || failed "follow exits when its PID does, after a copy"
+cmp -s "$race" "$mr" || failed "a copy and a follow repeat or miss lines: $(cat "$mr")"
+trc 2> "$tmp/tr-err"
+[ ! -s "$tmp/tr-err" ] && [ ! -e "$mr.2" ] || failed "a copy during a follow causes a false warning: $(cat "$tmp/tr-err")"
+# A copy begun again after its older part aged out: its size no longer
+# says how far we got, but nothing repeats.
+echo 6 >> "$race"
+trc
+touch -d '40 days ago' "$mr"
+trc
+[ ! -e "$mr" ] || failed "an old copy whose source remains is deleted"
+echo 7 >> "$race"
+trc
+trc 2> "$tmp/tr-err"
+[ "$(cat "$mr")" = 7 ] && [ ! -s "$tmp/tr-err" ] || failed "a copy begun again repeats lines: $(cat "$mr" "$tmp/tr-err")"
 
 step "compart (usage and unknown harnesses)"
 # As outside a compartment, even when this runs in one.

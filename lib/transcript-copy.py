@@ -57,13 +57,14 @@ it ends, unless its own PID exits first. A pass:
   shrinks a file over and over can't fill your disk. It resumes, where
   each file left off, once aging frees space.
 
-We keep each source's progress in DEST/.state.json; a follow saves it
-at most every SAVE_INTERVAL seconds, and on its last pass, since
-rewriting all of it every pass wears the storage out. A pass copies
-before it saves, and a crash can leave a copy ahead of the saved
-offsets; the next run rolls each offset forward to its copy's real
-size, so nothing copies twice. compart-logs (via log-read.py) reads
-all of these as plain text.
+We keep each source's progress in DEST/.state.json. "copy" and "follow"
+overlap (e.g., as each session exits), so every pass takes .lock, loads
+that state, and saves what the next pass needs before it lets go:
+nothing is remembered only in a process. To spare the drive, we don't
+save the state when a plain copy just grew: its size says how far we
+got, so loading reads that instead. We save a new copy's entry before
+we write the copy, so there's always an entry to update. compart-logs
+(via log-read.py) reads all of these as plain text.
 """
 
 import base64
@@ -100,8 +101,6 @@ IDLE = 86400
 ROT_IDLE = 600
 EVENTS = re.compile(r"events-(\d{4}-\d{2}-\d{2})\.log")
 OLD_CHAIN = re.compile(r"\d{6}(\.key)?\.jsonl\.(zst|gz)")
-# How often a follow saves .state.json (seconds), if it changed.
-SAVE_INTERVAL = 30
 
 
 class Store(NamedTuple):
@@ -122,43 +121,32 @@ def today():
 
 
 class Pass:
-    """One pass over every store."""
+    """One pass over every store. Make it, and run it, holding .lock."""
 
     def __init__(self, dest, days, stores, budget):
         self.dest = dest
         self.days = days
         self.stores = stores
         self.budget = budget
-        self.cap = budget
-        self.last_save = 0.0
         self.state_path = os.path.join(dest, ".state.json")
         try:
             with open(self.state_path, encoding="ascii") as f:
                 self.state = json.load(f)
         except FileNotFoundError:
             self.state = {"files": {}, "full": False}
-        # A pass copies before it saves, and a follow saves at most
-        # every SAVE_INTERVAL seconds, so a crash can leave a copy
-        # ahead of the saved offsets; roll each one forward to its
-        # copy's real size, so nothing copies twice. A gzipped copy
-        # hides its content's size, but none is ever ahead: it's only
-        # compressed after a day without growth, and that growth was
-        # saved long before.
+        # A plain copy that grew since the state was saved: its size says
+        # how far we got (see append, which saves when it wouldn't).
         for key, e in self.state["files"].items():
             if e.get("gz") or e.get("gone"):
                 continue
-            path = mirror(self.dest, key, e)
             try:
-                csize = os.stat(path).st_size
-            except OSError:
+                with open(mirror(self.dest, key, e), "rb") as f:
+                    size = os.fstat(f.fileno()).st_size
+                    if size > e["off"]:
+                        e["off"] = size
+                        set_tail(e, os.pread(f.fileno(), TAIL, max(0, size - TAIL)))
+            except FileNotFoundError:
                 continue
-            if csize > e["off"]:
-                e["off"] = csize
-                with open(path, "rb") as f:
-                    f.seek(max(0, csize - TAIL))
-                    tail = f.read()
-                e["tlen"] = len(tail)
-                e["tail"] = digest(tail)
         self.dirty = False
         self.tampered_now = set()
         self.reported = []
@@ -191,8 +179,15 @@ class Pass:
             self.dirty = True
             self.event(f"transcripts are full ({cap()} bytes); copying nothing more until older ones age out")
 
-    def run(self, report=False, force=False):
-        self.budget = self.cap - tree_size(self.dest)
+    def save(self):
+        tmp = self.state_path + ".new"
+        with open(tmp, "w", encoding="ascii", opener=private) as f:
+            json.dump(self.state, f)
+        os.replace(tmp, self.state_path)
+        self.dirty = False
+
+    def run(self, report):
+        self.budget -= tree_size(self.dest)
         if self.budget > 0 and self.state["full"]:
             self.state["full"] = False
             self.dirty = True
@@ -204,16 +199,8 @@ class Pass:
             self.reported = self.state["unreported"]
             self.state["unreported"] = []
             self.dirty = True
-        # Save at most every SAVE_INTERVAL seconds, unless FORCED (a
-        # follow's last pass), since rewriting all of it every pass
-        # wears the storage out.
-        if self.dirty and (force or time.time() - self.last_save >= SAVE_INTERVAL):
-            tmp = self.state_path + ".new"
-            with open(tmp, "w", encoding="ascii", opener=private) as f:
-                json.dump(self.state, f)
-            os.replace(tmp, self.state_path)
-            self.last_save = time.time()
-            self.dirty = False
+        if self.dirty:
+            self.save()
 
     def copy_store(self, s):
         os.makedirs(os.path.join(self.dest, s.name), mode=0o700, exist_ok=True)
@@ -351,6 +338,7 @@ class Pass:
         if e is None:
             e = {"store": s.name, "seg": 1, "off": 0}
             self.state["files"][key] = e
+            self.dirty = True
         elif e.get("gone") or [e["dev"], e["ino"]] != [st.st_dev, st.st_ino]:
             self.restart(key, e, "reappeared" if e.get("gone") else "replaced by another file")
         elif st.st_size < e["off"]:
@@ -361,12 +349,10 @@ class Pass:
             self.restart(key, e, f"rewritten before byte {e['off']}")
         e.update(dev=st.st_dev, ino=st.st_ino, size=st.st_size, ctime=st.st_ctime_ns)
         e.pop("gone", None)
-        # A pass that copies nothing (e.g., no room left) has nothing
-        # to save.
-        off = e["off"]
+        # A new copy's entry must be saved before the copy exists.
+        if self.dirty:
+            self.save()
         self.append(key, e, fd, st.st_size)
-        if e["off"] != off:
-            self.dirty = True
 
     def restart(self, key, e, why):
         e["seg"] += 1
@@ -397,17 +383,21 @@ class Pass:
                     tail = (base64.b64decode(e["gztail"]) + data)[-TAIL:]
                     e["gztail"] = base64.b64encode(tail).decode("ascii")
                 else:
-                    os.write(out, data)
+                    # A nearly full disk can take only part of it.
+                    data = data[: os.write(out, data)]
                     self.budget -= len(data)
                 e["off"] += len(data)
+            msize = os.fstat(out).st_size
             if e.get("gz"):
                 tail = base64.b64decode(e["gztail"])
             else:
                 # The copy's last bytes are the source's just before e["off"].
-                msize = os.fstat(out).st_size
-                tail = os.pread(out, min(TAIL, msize), msize - min(TAIL, msize))
-            e["tlen"] = len(tail)
-            e["tail"] = digest(tail)
+                tail = os.pread(out, TAIL, max(0, msize - TAIL))
+            set_tail(e, tail)
+            # The next pass can't tell e["off"] from the size of a gzipped
+            # copy, or one begun again after its older part aged out.
+            if e.get("gz") or msize != e["off"]:
+                self.dirty = True
         finally:
             os.close(out)
 
@@ -452,6 +442,8 @@ class Pass:
                 p = os.path.join(top, f)
                 if os.lstat(p).st_mtime < cutoff or (old and (f == ".prev" or OLD_CHAIN.fullmatch(f))):
                     os.unlink(p)
+                    # Its size may have been our only record of its growth.
+                    self.dirty = True
         files = self.state["files"]
         for key in [k for k, e in files.items() if e.get("gone") and not os.path.exists(mirror(self.dest, k, e))]:
             del files[key]
@@ -534,6 +526,12 @@ def digest(data):
     return base64.b64encode(hashlib.sha256(data).digest()).decode("ascii") + f":{len(data)}"
 
 
+def set_tail(e, tail):
+    """Record TAIL, the last bytes we copied, in entry E."""
+    e["tlen"] = len(tail)
+    e["tail"] = digest(tail)
+
+
 def tree_size(top):
     return sum(os.lstat(os.path.join(d, f)).st_size for d, _s, fs in os.walk(top) for f in fs)
 
@@ -562,21 +560,16 @@ class Lock:
         self.f.close()
 
 
-def run_pass(p, report=False, force=False):
-    """Run PASS's next pass, under .lock (shared with "copy")."""
-    lock = Lock(os.path.join(p.dest, ".lock"), fcntl.LOCK_EX)
-    try:
-        lock.take()
-        p.run(report, force)
-    finally:
-        lock.release()
-
-
 def one_pass(dest, days, stores, report=False):
     """Make one pass; with REPORT, warn on stderr of what's new to warn
     of. Return whether there's room for more copies."""
-    p = Pass(dest, days, stores, cap())
-    run_pass(p, report)
+    lock = Lock(os.path.join(dest, ".lock"), fcntl.LOCK_EX)
+    try:
+        lock.take()
+        p = Pass(dest, days, stores, cap())
+        p.run(report)
+    finally:
+        lock.release()
     if p.reported:
         print("compart: WARNING: this workspace's transcripts were changed as no harness does, which may hide what an agent did:", file=sys.stderr)
         for line in p.reported:
@@ -618,28 +611,14 @@ def main(argv):
         while not lock.take(block=False):
             if not alive(INTERVAL):
                 return 0
-        # One Pass for the whole follow, so its state stays in memory:
-        # the saved state lags SAVE_INTERVAL behind, and a new Pass
-        # per pass would reload that lagging state and warn again and
-        # re-copy from it. Keeps going after an error (e.g., a full
-        # disk), which may pass.
-        p = Pass(dest, days, stores, cap())
         while alive(0):
+            # Keep going after an error (e.g., a full disk), which may pass.
             try:
-                run_pass(p)
+                one_pass(dest, days, stores)
             except OSError as err:
                 print(f"{now_utc():%Y-%m-%dT%H:%M:%SZ} {err}", file=sys.stderr, flush=True)
             alive(INTERVAL)
-        # The last pass, saving its state even before SAVE_INTERVAL.
-        try:
-            run_pass(p, force=True)
-        except OSError as err:
-            print(f"{now_utc():%Y-%m-%dT%H:%M:%SZ} {err}", file=sys.stderr, flush=True)
-        lock.release()
-        full = p.state["full"]
-    else:
-        full = not one_pass(dest, days, stores, report=True)
-    if full:
+    if not one_pass(dest, days, stores, report=mode == "copy"):
         print(f"compart: WARNING: this workspace's transcripts reached {cap()} bytes, so I've stopped copying them; see {dest}.", file=sys.stderr)
     return 0
 

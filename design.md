@@ -274,6 +274,12 @@ agent can. Decisions a later change might undo:
 - A source that shrinks, is replaced, or no longer ends as it did gets a
   new copy from byte 0, keeping the old: nothing copied is lost, though
   an agent can forge entries.
+- Copiers overlap (each session's `follow`, and the `copy` as a session
+  starts and exits), so each pass loads the saved state under the lock,
+  and keeps none in memory for the next. A `follow` that kept its own
+  copied what the exit's `copy` just had again, and the next session
+  then warned that the source shrank. To spare the drive we don't save
+  the state each time a copy grows; we read the copy's size instead.
 - What no harness does (a symlink in a store, an unreadable transcript
   or directory, another hard link, a non-regular `*.jsonl`) is
   tampering: we warn rather than copy through it, since following it

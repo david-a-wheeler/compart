@@ -23,7 +23,7 @@ usage() {
   cat << EOF
 Usage: compart HARNESS [ARGUMENT...]
        compart sh|run|exec [COMMAND [ARGUMENT...]]
-       compart dossier | check | paste-in | help
+       compart dossier | check | stop | paste-in | help
        compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
        compart orphans
@@ -39,6 +39,7 @@ command's details, run compart COMMAND --help (a harness's is its own).
                   run and exec are synonyms for sh
   dossier         print the pathname of the workspace's dossier
   check           check the workspace as a launch would; start nothing
+  stop            stop every session and log review in this workspace
   logs            show what agents did here, or have an AI agent review it
   move, mv        move workspace OLD to NEW, with its dossier
   delete          delete workspace DIR and its dossier, once you confirm
@@ -422,6 +423,39 @@ inside_dossier() {
   printf '%s\n' "$id_dossier"
 }
 
+# session_slice DOSSIER: the systemd slice this workspace's sessions run
+# in (one per workspace; the launch below starts them in it), which
+# "compart stop" and the decoy alarm kill.
+session_slice() {
+  printf 'compart-%s.slice\n' "$(printf '%s' "$1" | sha256sum | cut -c 1-12)"
+}
+
+# stop_sessions: kill every session running in this workspace's
+# compartment ("compart stop"), by killing slices: this workspace's,
+# and the log reviewer's, which runs in DOSSIER%%review/work and so in
+# a slice of its own. No slice, no session: the launch only puts
+# sessions in slices when systemd answers, and then only while it does.
+stop_sessions() {
+  ss_dossier="$("$bin/compart-workspace" dossier)" || exit 1
+  ss_stopped=false
+  # A log review's own process waits or runs outside any slice, so
+  # kill it first, by the PID it records there (the command-line check
+  # makes a stale file harmless); before the slices, so a review
+  # waiting on this workspace's sessions can't wake and start.
+  ss_pid="$(cat "$ss_dossier/logs/reviews/pid" 2> /dev/null || :)"
+  if [ -n "$ss_pid" ] && grep -q compart-log-review "/proc/$ss_pid/cmdline" 2> /dev/null; then
+    kill "$ss_pid" 2> /dev/null && ss_stopped=true
+  fi
+  for ss_slice in "$(session_slice "$ss_dossier")" "$(session_slice "$ss_dossier%%review")"; do
+    systemctl --user kill --signal=KILL "$ss_slice" 2> /dev/null && ss_stopped=true
+  done
+  if "$ss_stopped"; then
+    say "stopped every session here."
+  else
+    say "no session is running here."
+  fi
+}
+
 [ $# -gt 0 ] || { usage >&2; exit 2; }
 harness="$1"
 shift
@@ -435,7 +469,7 @@ esac
 # The simple commands have no help of their own beyond this.
 case "${1:-}" in
   -h | --help)
-    case "$harness" in dossier | check | move | paste-in | delete | orphans) harness=help ;; esac
+    case "$harness" in dossier | check | stop | move | paste-in | delete | orphans) harness=help ;; esac
     ;;
 esac
 # nargs N: unless there are N arguments left, show usage and exit 2.
@@ -467,6 +501,11 @@ case "$harness" in
   check)
     nargs 0
     check_workspace false || exit 1
+    exit 0
+    ;;
+  stop)
+    nargs 0
+    stop_sessions
     exit 0
     ;;
   dossier)
@@ -790,7 +829,7 @@ tty_state="$(stty -g < /dev/tty 2> /dev/null)" || tty_state=""
 since="$dossier/decoys/since.$$" watcher=""
 [ ! -d "$dossier/decoys" ] || touch -d "@$start" "$since"
 if systemctl --user show-environment > /dev/null 2>&1; then
-  slice="compart-$(printf '%s' "$dossier" | sha256sum | cut -c 1-12).slice"
+  slice="$(session_slice "$dossier")"
   set -- systemd-run --user --scope --quiet --slice="$slice" -- "$@"
   [ ! -d "$dossier/decoys" ] || while sleep 2 && kill -0 "$$" 2> /dev/null; do
     touch "$since.n"

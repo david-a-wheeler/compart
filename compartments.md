@@ -1227,7 +1227,8 @@ the background, its messages go to `logs/log-review.log`, and if it
 finds something, `compart` prints its summary at the next launch or
 `compart check` (once, or not at all if you've already run `compart
 logs report`). One review waits at a time per workspace: it reads
-every log, so that's enough.
+every log, so that's enough. `compart stop` stops a review that
+waits or runs, like any other session here.
 
 The reviewer read text an agent chose, so its report is untrusted
 too: the summary always has control characters made visible, and so
@@ -1323,8 +1324,9 @@ If one did, it says so on your
 terminal and in the dossier's `logs/alarms`, and kills every session in
 the workspace: each runs in one systemd slice per workspace
 (`compart-HASH.slice`), so one `systemctl --user kill` stops them all,
-including processes started a moment ago. Without a systemd user
-manager, `compart` only checks when the session ends, and reports.
+including processes started a moment ago. `compart stop` makes that
+kill on demand. Without a systemd user manager, `compart` only checks
+when the session ends, and reports.
 
 A template is data: its first line is `KIND FILE` (FILE is a path in
 the dossier), and the rest is the file's content. Each `@T@` becomes a

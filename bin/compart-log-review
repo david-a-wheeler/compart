@@ -64,6 +64,11 @@ prompt_file="$config/log-review-prompt"
 
 reviews="$dossier/logs/reviews"
 [ -d "$reviews" ] || mkdir -m 700 "$reviews"
+# "compart stop" kills this process if it waits or reviews: record its
+# PID there (stop checks the PID's command line, so a stale file is
+# harmless).
+printf '%s\n' "$$" > "$reviews/pid"
+trap 'rm -f "$reviews/pid"' EXIT
 if [ -n "$after" ]; then
   while kill -0 "$after" 2> /dev/null; do sleep 5; done
   # Each review reads every log, so one waiting is enough.

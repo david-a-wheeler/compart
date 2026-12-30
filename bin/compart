@@ -811,11 +811,12 @@ flock -s 9
   echo "compart: continuing without a display (see above)." >&2
 # Copy transcripts as they grow, until we exit (or, if another
 # session's copier is running, after it), in its own session so Ctrl-C
-# doesn't reach it. Its messages go to the dossier, not your terminal.
+# doesn't reach it. Its messages go to the dossier, but its alerts (its
+# stdout; e.g., of tampering) come to you, on our stderr.
 if "$transcripts"; then
   rotate_log "$dossier/logs/transcripts.log"
   setsid "$bin/compart-transcripts" follow "$dossier" "$log_days" "$$" \
-    < /dev/null >> "$dossier/logs/transcripts.log" 2>&1 9>&- &
+    < /dev/null >&2 2>> "$dossier/logs/transcripts.log" 9>&- &
 fi
 # A per-directory cache directory, not the shared ~/.cache, so a tool
 # run in one directory (e.g., pip or npm) can't read or poison

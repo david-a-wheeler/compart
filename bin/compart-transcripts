@@ -11,7 +11,9 @@
 #        compart-transcripts follow DOSSIER DAYS PID
 #   copy    one pass (compart runs it before and after each session)
 #   follow  a pass every few seconds until process PID (the compart
-#           running a session) exits; one per dossier at a time
+#           running a session) exits; one per dossier at a time. It
+#           alerts you of tampering, or no room left, on stdout and
+#           your desktop.
 # DAYS 0 copies nothing, and deletes what's been copied (all of
 # logs/transcripts/).
 set -eu

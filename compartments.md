@@ -1138,10 +1138,18 @@ a symlink in a store, a transcript or directory you can't read (e.g.,
 that isn't a regular file. We copy nothing through them (a symlink or
 hard link could lead to your other files). These, and the rewrites
 above, go in `logs/transcripts/events-DATE.log` (once, while each
-lasts), and `compart` warns you of them when the session ends (or, if
-it couldn't then, at the next launch). That's when you'd see them: the
-copier can't write over the harness's screen. A deleted source is
-only an event, since harnesses delete sessions (e.g., pi's `/resume`),
+lasts). While the session runs, the copier alerts you of them within a
+few seconds, and when copying stops for lack of room (see "Keeping
+them"): on the session's stderr, ringing the terminal's bell, and, since
+a harness's full screen can hide that, as a desktop notification that
+stays until you dismiss it (if you have `notify-send` and a desktop; not
+over SSH). An agent can cause alerts, so you get at most one a minute,
+with everything new since the last. If several sessions share a
+workspace, the alert is on the terminal of whichever one's copier is
+running. `compart` warns you again when the session ends (or, if it
+couldn't then, at the next launch). An alert doesn't stop anything:
+`compart stop` does. Some harnesses cause a false alert (e.g., Gemini
+CLI, when it resumes a session). A deleted source is only an event, since harnesses delete sessions (e.g., pi's `/resume`),
 and in goose's rotating store, not even that.
 
 #### Keeping them
@@ -1152,8 +1160,8 @@ and starts no copier, and deletes `logs/transcripts/` at the next
 launch, if it's there: `compart policy set log-days 0`. So an
 agent can't fill your disk (e.g., by shrinking a file over and over),
 copying stops at 1 GB per workspace (set
-`COMPART_TRANSCRIPTS_MAX_BYTES` to change that), with a warning at the
-next launch; it resumes where it left off once old copies age out.
+`COMPART_TRANSCRIPTS_MAX_BYTES` to change that), with an alert then, and
+a warning when the session ends and at each launch; it resumes where it left off once old copies age out.
 
 The other logs in `logs/` (e.g., `nono.log`, `transcripts.log`, and
 `log-review.log`) are kept the same way. At launch, once one passes 1
@@ -2089,7 +2097,7 @@ Use these only to work around a breakage.
   questions in each; your shared goose setup (e.g., its `AGENTS.md` and
   skills) is read-only there.
 - Changing transcripts as no harness does (see "Transcripts and logs") only gets
-  a warning, after the session. We could stop the workspace's sessions
+  an alert and a warning. We could stop the workspace's sessions
   instead: bwrap's `--unshare-pid` makes every process in a
   compartment a descendant of its `compart`, so killing those kills
   them all. That needs each `compart` to record its PID in the dossier,

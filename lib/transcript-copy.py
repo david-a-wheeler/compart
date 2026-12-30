@@ -17,7 +17,8 @@ copy only regular files with one link (a hard link could be one of your
 files).
 
 "copy" makes one pass; "follow=PID" makes one every few seconds until
-process PID (the compart that started it) exits, then a last one. Only
+process PID (the compart that started it) exits, then a last one, and
+alerts you meanwhile of what "copy" would warn of (see class Alerts). Only
 one follow runs per dossier at a time; another waits, taking over when
 it ends, unless its own PID exits first. A pass:
 
@@ -73,12 +74,15 @@ import fcntl
 import fnmatch
 import gzip
 import hashlib
+import html
 import json
 import os
 import re
 import select
 import stat
+import subprocess
 import sys
+import threading
 import time
 from typing import NamedTuple
 from urllib.parse import quote
@@ -99,6 +103,8 @@ INTERVAL = 2
 NAME_MAX = 200
 IDLE = 86400
 ROT_IDLE = 600
+ALERT_INTERVAL = 60
+ALERT_LINES = 5
 EVENTS = re.compile(r"events-(\d{4}-\d{2}-\d{2})\.log")
 OLD_CHAIN = re.compile(r"\d{6}(\.key)?\.jsonl\.(zst|gz)")
 
@@ -150,6 +156,8 @@ class Pass:
         self.dirty = False
         self.tampered_now = set()
         self.reported = []
+        # What this pass found that you should hear of now.
+        self.alarms = []
 
     def event(self, message):
         t = now_utc()
@@ -159,8 +167,9 @@ class Pass:
             f.write(line)
 
     def warn(self, key, why):
-        """Record WHY about KEY, and say it at the next "copy"."""
+        """Record WHY about KEY, and say it now and at the next "copy"."""
         self.event(f"{key}: {why}")
+        self.alarms.append(f"{key}: {why}")
         self.state.setdefault("unreported", []).append(f"{key}: {why}")
         self.dirty = True
 
@@ -177,7 +186,9 @@ class Pass:
         if not self.state["full"]:
             self.state["full"] = True
             self.dirty = True
-            self.event(f"transcripts are full ({cap()} bytes); copying nothing more until older ones age out")
+            why = f"transcripts are full ({cap()} bytes); copying nothing more until older ones age out"
+            self.event(why)
+            self.alarms.append(why)
 
     def save(self):
         tmp = self.state_path + ".new"
@@ -560,9 +571,62 @@ class Lock:
         self.f.close()
 
 
-def one_pass(dest, days, stores, report=False):
+class Alerts:
+    """Tell you of alarms while the session runs: on stdout (compart makes
+    that the session's stderr), and as a desktop notification if we can,
+    since a harness's full screen can hide the first. An agent can cause
+    alarms, so we tell you at most every ALERT_INTERVAL seconds, of all
+    since the last time. The text is ours, or percent-encoded names, so
+    an agent can't put escape sequences in it."""
+
+    def __init__(self, dest):
+        self.dest = dest
+        self.waiting = []
+        self.last = None
+
+    def send(self):
+        now = time.monotonic()
+        if not self.waiting or (self.last is not None and now - self.last < ALERT_INTERVAL):
+            return
+        lines = self.waiting[:ALERT_LINES]
+        if len(self.waiting) > ALERT_LINES:
+            lines.append(f"and {len(self.waiting) - ALERT_LINES} more")
+        self.waiting = []
+        self.last = now
+        text = "\n".join([*lines, f"See {self.dest}/events-*.log."])
+        # In threads, so a stuck terminal or desktop can't stop the copying.
+        for tell in (tell_session, tell_desktop):
+            threading.Thread(target=tell, args=(text,), daemon=True).start()
+
+
+ALERT_TITLE = "compart: WARNING: an agent may be hiding what it does"
+
+
+def tell_session(text):
+    message = f"{ALERT_TITLE}:\n{text}\n"
+    if os.isatty(1):
+        # Ring the bell; and a full-screen program's terminal needs the \r.
+        message = "\a\r\n" + message.replace("\n", "\r\n")
+    try:
+        os.write(1, message.encode())
+    except OSError:
+        pass  # The terminal's gone.
+
+
+def tell_desktop(text):
+    # Critical, so it stays until you dismiss it. Its body is markup.
+    command = ["notify-send", "--app-name=compart", "--urgency=critical", "--", ALERT_TITLE, html.escape(text, quote=False)]
+    try:
+        subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # There's no notify-send, or no desktop.
+
+
+def one_pass(dest, days, stores, report=False, alerts=None):
     """Make one pass; with REPORT, warn on stderr of what's new to warn
-    of. Return whether there's room for more copies."""
+    of; with ALERTS, add it there. Return whether there's room for more
+    copies."""
+    p = None
     lock = Lock(os.path.join(dest, ".lock"), fcntl.LOCK_EX)
     try:
         lock.take()
@@ -570,6 +634,8 @@ def one_pass(dest, days, stores, report=False):
         p.run(report)
     finally:
         lock.release()
+        if p and alerts:
+            alerts.waiting += p.alarms
     if p.reported:
         print("compart: WARNING: this workspace's transcripts were changed as no harness does, which may hide what an agent did:", file=sys.stderr)
         for line in p.reported:
@@ -611,12 +677,14 @@ def main(argv):
         while not lock.take(block=False):
             if not alive(INTERVAL):
                 return 0
+        alerts = Alerts(dest)
         while alive(0):
             # Keep going after an error (e.g., a full disk), which may pass.
             try:
-                one_pass(dest, days, stores)
+                one_pass(dest, days, stores, alerts=alerts)
             except OSError as err:
                 print(f"{now_utc():%Y-%m-%dT%H:%M:%SZ} {err}", file=sys.stderr, flush=True)
+            alerts.send()
             alive(INTERVAL)
     if not one_pass(dest, days, stores, report=mode == "copy"):
         print(f"compart: WARNING: this workspace's transcripts reached {cap()} bytes, so I've stopped copying them; see {dest}.", file=sys.stderr)

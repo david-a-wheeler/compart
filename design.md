@@ -285,6 +285,10 @@ agent can. Decisions a later change might undo:
   tampering: we warn rather than copy through it, since following it
   could copy your other files. A deleted source isn't, since harnesses
   delete sessions. Stopping the session instead is a known gap.
+- We alert you during the session, on its stderr and your desktop, since
+  either can fail alone. An agent can cause alerts, so they're limited
+  to one a minute, and sent from threads: a stuck terminal mustn't stop
+  the copying, which would hide more than the alert shows.
 - Every harness that runs an agent must have a store (`ci.sh` checks
   Compart's), and a site lists its own harnesses' stores in its own
   `transcript-stores`. Without that, a site's harness would go

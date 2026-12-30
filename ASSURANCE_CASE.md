@@ -390,7 +390,8 @@ we could find two, so one mistake doesn't break it.
   said, and thought) to the dossier as they grow, where the agent can't
   change or remove them; a source it shrinks or rewrites is copied
   anew, keeping the old copy, and changes that would hide later
-  entries (e.g., `chmod 000`) get a warning (see compartments.md,
+  entries (e.g., `chmod 000`) get an alert at once, and a warning when
+  the session ends (see compartments.md,
   "Transcripts and logs").
 - `compart logs review` (on demand, or after each session if you set it)
   has an AI agent review all of a workspace's logs against its

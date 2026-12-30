@@ -1958,6 +1958,63 @@ trc
 trc 2> "$tmp/tr-err"
 [ "$(cat "$mr")" = 7 ] && [ ! -s "$tmp/tr-err" ] || failed "a copy begun again repeats lines: $(cat "$mr" "$tmp/tr-err")"
 
+# Alerts: a follow tells you of tampering, and of no room left, while the
+# session runs, on its stdout and your desktop (here, a stand-in), once a
+# minute at most. A stuck desktop or terminal doesn't stop the copying.
+mkdir -p "$tmp/alert-bin"
+cat > "$tmp/alert-bin/notify-send" << STUB
+#!/bin/sh
+printf '%s\\n' "\$@" >> "$tmp/notified"
+exec sleep 20
+STUB
+chmod a+x "$tmp/alert-bin/notify-send"
+# wait_for PATTERN FILE: wait (up to 10 seconds) until FILE has PATTERN.
+wait_for() {
+  tries=0
+  while ! grep -q -- "$1" "$2" 2> /dev/null && [ "$tries" -lt 100 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  grep -q -- "$1" "$2" 2> /dev/null
+}
+trc 2> /dev/null
+sleep 60 &
+p1=$!
+mkfifo "$tmp/stuck"
+# Open both ways, so it opens now, though nothing reads it; and filled,
+# so writing to it blocks.
+exec 8<> "$tmp/stuck"
+timeout 1 cat /dev/zero >&8 || :
+PATH="$tmp/alert-bin:$PATH" HOME="$thp" bin/compart-transcripts follow "$td" 30 "$p1" >&8 2> /dev/null &
+f1=$!
+echo 1 > "$cc/projects/-w/alert.jsonl"
+wait_for 1 "$tr_out/claude/-w%2Falert.jsonl" || failed "follow copies before an alert"
+ln -s /nonexistent "$cc/projects/-w/a&b.jsonl"
+wait_for 'a%26b.jsonl: is a symlink' "$tmp/notified" || failed "tampering is a desktop alert during the session"
+grep -q -- '--urgency=critical' "$tmp/notified" || failed "an alert stays until dismissed"
+echo 2 >> "$cc/projects/-w/alert.jsonl"
+wait_for 2 "$tr_out/claude/-w%2Falert.jsonl" || failed "a stuck terminal or desktop stops the copying"
+ln -s /nonexistent "$cc/projects/-w/second.jsonl"
+sleep 5
+events | grep -q 'second.jsonl: is a symlink' || failed "a second tampering is an event"
+! grep -q 'second.jsonl' "$tmp/notified" || failed "alerts come more than once a minute"
+kill "$p1"
+wait "$f1" || failed "follow exits though its alerts are stuck"
+exec 8>&-
+trc 2> "$tmp/tr-err"
+grep -q 'second.jsonl: is a symlink' "$tmp/tr-err" || failed "what an alert left out is still a warning after the session"
+rm "$cc/projects/-w/a&b.jsonl" "$cc/projects/-w/second.jsonl"
+trc 2> /dev/null
+sleep 60 &
+p1=$!
+PATH="$tmp/alert-bin:$PATH" HOME="$thp" COMPART_TRANSCRIPTS_MAX_BYTES=1 bin/compart-transcripts follow "$td" 30 "$p1" > "$tmp/alerted" 2> /dev/null &
+f1=$!
+echo 3 >> "$cc/projects/-w/alert.jsonl"
+wait_for 'transcripts are full (1 bytes)' "$tmp/alerted" || failed "no room left is an alert during the session"
+kill "$p1"
+wait "$f1" || failed "follow exits after an alert"
+trc 2> /dev/null
+
 step "compart (usage and unknown harnesses)"
 # As outside a compartment, even when this runs in one.
 unset COMPART_KEY

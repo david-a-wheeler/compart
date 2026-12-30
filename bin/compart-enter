@@ -191,10 +191,28 @@ set -- "$@" --bind-try "$HOME/.config/nono" "$HOME/.config/nono" \
 # Its own minimal /dev, with its own ptys: the VM's /dev/pts holds
 # every terminal (yours and other agents'), and they're all ours, so an
 # agent could read their input or write into them. The agent keeps its
-# own terminal through the descriptors it inherits. Its own empty
-# /dev/shm, which the profiles grant (e.g., Python's multiprocessing
-# makes its semaphores there); the VM's is everyone's.
-set -- "$@" --dev /dev --tmpfs /dev/shm
+# own terminal through the descriptors it inherits. Its own /dev/shm,
+# which the profiles grant (e.g., Python's multiprocessing makes its
+# semaphores there). The VM's /dev/shm is everyone's, and a fresh tmpfs
+# would lose its contents when the compartment ends, so instead we bind
+# a directory of our own in it, named by the workspace's key (see
+# compartment_shm): a reference to /dev/shm is still RAM, no other
+# compartment can see it (we bind only our own, never the VM's
+# /dev/shm itself), and you can reach it from outside through the
+# dossier's "shm" link. --ephemeral keeps a fresh tmpfs, so nothing of
+# the session outlives it.
+if "$ephemeral"; then
+  set -- "$@" --dev /dev --tmpfs /dev/shm
+else
+  shm="/dev/shm/$key"
+  # compartment_shm makes it (refusing an unsafe one) and links the
+  # dossier. A dry run only names what a launch would bind, and --tidy
+  # builds no view, so neither makes anything.
+  if ! "$dry_run" && ! "$tidy_only"; then
+    shm="$(compartment_shm "$key" "$dossier")"
+  fi
+  set -- "$@" --dev /dev --bind "$shm" /dev/shm
+fi
 # Its own empty /run, with only what compartment-paths lists there: the
 # VM's /run holds every local service's socket (e.g., Docker's, the
 # session bus, systemd's, and your SSH and GPG agents), and a socket is

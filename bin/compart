@@ -24,6 +24,7 @@ usage() {
 Usage: compart HARNESS [ARGUMENT...]
        compart sh|run|exec [COMMAND [ARGUMENT...]]
        compart dossier | check | stop | paste-in | help
+       compart path PATH
        compart logs [list|show|extract|review|report] ...
        compart move|mv OLD NEW
        compart orphans
@@ -38,6 +39,8 @@ command's details, run compart COMMAND --help (a harness's is its own).
   sh, run, exec   run COMMAND (or your \$SHELL) in the compartment;
                   run and exec are synonyms for sh
   dossier         print the pathname of the workspace's dossier
+  path            print where a path inside the compartment (e.g.,
+                  /dev/shm) lives outside it
   check           check the workspace as a launch would; start nothing
   stop            stop every session and log review in this workspace
   logs            show what agents did here, or have an AI agent review it
@@ -469,7 +472,7 @@ esac
 # The simple commands have no help of their own beyond this.
 case "${1:-}" in
   -h | --help)
-    case "$harness" in dossier | check | stop | move | paste-in | delete | orphans) harness=help ;; esac
+    case "$harness" in dossier | check | stop | move | paste-in | delete | orphans | path) harness=help ;; esac
     ;;
 esac
 # nargs N: unless there are N arguments left, show usage and exit 2.
@@ -511,6 +514,34 @@ case "$harness" in
   dossier)
     nargs 0
     exec "$bin/compart-workspace" dossier
+    ;;
+  path)
+    nargs 1
+    cp_root="$("$bin/compart-workspace" root)" || exit 1
+    cp_key="$("$bin/compart-workspace" key)" || exit 1
+    cp_dossier="$("$bin/compart-workspace" dossier)" || exit 1
+    case "$1" in
+      /dev/shm | /dev/shm/*)
+        cp_shm="$(compartment_shm "$cp_key" "$cp_dossier")" || exit 1
+        printf '%s\n' "$cp_shm${1#/dev/shm}"
+        ;;
+      /tmp | /tmp/*)
+        cp_tmp="$cp_dossier/state/tmp"
+        # As a launch's private copy would, if there's a dossier to hold it.
+        if [ -d "$cp_dossier/state" ] && [ ! -d "$cp_tmp" ]; then
+          mkdir -m 700 "$cp_tmp"
+        fi
+        printf '%s\n' "$cp_tmp${1#/tmp}"
+        ;;
+      *)
+        if under "$1" "$cp_root"; then
+          printf '%s\n' "$1"
+        else
+          die "compart path: $1 isn't one compart remaps. It maps /dev/shm (the compartment's RAM-backed shared memory), /tmp, and the workspace; the other paths a compartment sees come from a harness's nono profile, so where they live outside depends on the harness."
+        fi
+        ;;
+    esac
+    exit 0
     ;;
   logs)
     exec "$bin/compart-logs" "$@"

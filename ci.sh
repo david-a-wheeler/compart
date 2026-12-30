@@ -361,7 +361,7 @@ ln -s /etc/passwd "$piagent/skills"
 rm -r "$fh/.pi" "$fh/run"
 # Its own /dev, /run, and keyring, and no list of our keys.
 dry="$(printf '%s\n' "$out" | tr '\n' '|')"
-for want in "|--dev|/dev|--tmpfs|/dev/shm|" "|--tmpfs|/run|" "|--perms|0700|--dir|/run/user/9|" \
+for want in "|--dev|/dev|--bind|/dev/shm/${d1##*/}|/dev/shm|" "|--tmpfs|/run|" "|--perms|0700|--dir|/run/user/9|" \
   "|--ro-bind|$d1/state/no-listener.sock|/run/nscd/socket|" \
   "|--ro-bind|$d1/state/no-listener.sock|/run/dbus/system_bus_socket|" "|--dev-bind|/dev/null|/proc/keys|" "|--dev-bind|/dev/null|/proc/key-users|" \
   "|--|$SCRIPT_DIR/lib/new-session-keyring|cmd|a b|"; do
@@ -463,6 +463,10 @@ printf '%s' "$eph" | grep -qE -- '\|--overlay-src\|[^|]*/state/tmp\|--tmp-overla
   failed "compartment --ephemeral: $eph"
 (cd "$fh/projects/p1" && enter --dry-run --nono-profile plain cmd) | grep -qx -- '--overlay-src' &&
   failed "compartment made an overlay without --ephemeral"
+# --ephemeral keeps a fresh /dev/shm (nothing outlives the session);
+# without it, the compartment binds its own RAM-backed directory.
+printf '%s' "$eph" | grep -qF -- "|--dev|/dev|--tmpfs|/dev/shm|" ||
+  failed "compartment --ephemeral didn't keep a fresh /dev/shm: $eph"
 
 # compart's command line, with a stand-in stub-enter that prints its
 # arguments: nono's options for the workspace (the inbox read-only, the

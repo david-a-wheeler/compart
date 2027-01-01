@@ -324,11 +324,20 @@ policy_show() {
   fi
 }
 
+# policy_nono_starter: the nono-profile.json compart starts from when it
+# makes one: an empty read list, the shape allow-read fills in.
+policy_nono_starter() {
+  printf '{\n  "filesystem": {\n    "read": []\n  }\n}\n'
+}
+
 # policy_usage: compart policy's own help.
 policy_usage() {
   cat << 'EOF'
 Usage: compart policy [show]
        compart policy add|remove|set FILE VALUE
+       compart policy allow-read PATH
+       compart policy disallow-read PATH
+       compart policy template
        compart policy help
 
 Show or change this workspace's policy: what its agents may do beyond
@@ -343,18 +352,29 @@ change. Each FILE there says in its comments what it holds and means.
                   remove the line VALUE from FILE (for env, VALUE is
                   NAME)
   set FILE VALUE  make VALUE FILE's only line
+  allow-read PATH
+                  let this workspace's agents read PATH (absolute, or
+                  starting with ~/), adding it to nono-profile.json's
+                  read list; it says what's under PATH so you can
+                  check it holds no credentials you don't want read
+  disallow-read PATH
+                  remove PATH from that read list
+  template        write a starter nono-profile.json, if there isn't one
 
 A change is checked as a launch would check it, and kept only if it
 passes. It takes effect at the next launch, except for clipboard-out
 and clipboard-in, which apply at once. FILE is one of approvals,
 clipboard-in, clipboard-out, env, ephemeral, expose-ports, extends,
-forward-ports, local-ports, log-days, and log-review. Edit
-nono-profile.json (a nono profile adding to the harness's) yourself.
+forward-ports, local-ports, log-days, and log-review. nono-profile.json
+(a nono profile adding to the harness's) holds the grants beyond those
+files: allow-read and disallow-read manage its read list for you;
+edit it yourself for the rest, or start one with template.
 Examples:
   compart policy add forward-ports 5432
   compart policy add env PGHOST=127.0.0.1
   compart policy set approvals none
   compart policy set log-days 90
+  compart policy allow-read ~/.local/share/ruby-advisory-db
 
 See compartments.md, "Workspace policy".
 EOF
@@ -372,7 +392,8 @@ policy_cmd() {
   esac
   # The command's shape, before we touch the dossier.
   case "${1:-show} $#" in
-    "show 0" | "show 1" | "add 3" | "remove 3" | "set 3") ;;
+    "show 0" | "show 1" | "add 3" | "remove 3" | "set 3" | "template 1") ;;
+    "allow-read 2" | "disallow-read 2") ;;
     *) policy_usage >&2; exit 2 ;;
   esac
   if [ -n "${COMPART_KEY:-}" ]; then
@@ -382,7 +403,80 @@ policy_cmd() {
   fi
   pc_dir="$dossier/policy"
   read_policy "$pc_dir" || die "fix what's named above (in $pc_dir) first."
-  [ "${1:-show}" != show ] || { policy_show; return; }
+  case "${1:-show}" in
+    show)
+      policy_show
+      return
+      ;;
+    template)
+      if [ -e "$pc_dir/nono-profile.json" ]; then
+        say "$pc_dir/nono-profile.json exists; edit it, or use compart policy allow-read PATH for a read grant."
+        return
+      fi
+      policy_nono_starter > "$pc_dir/nono-profile.json"
+      if ! read_policy "$pc_dir"; then
+        rm -f "$pc_dir/nono-profile.json"
+        die "the starter nono-profile.json didn't pass (above); not keeping it."
+      fi
+      say "wrote $pc_dir/nono-profile.json; edit it for grants beyond reads (writes, hosts, ports)."
+      return
+      ;;
+    allow-read | disallow-read)
+      # Reads are the one nono grant with a one-line shape, so they get
+      # a verb over nono-profile.json; the rest of that file stays
+      # yours. Same copy, check, and swap as a FILE change, so a bad
+      # merge never reaches the dossier.
+      pc_path="$2"
+      # The "~" is quoted: an unquoted ~ in a case pattern is special.
+      case "$pc_path" in
+        "~"/* | /*) ;;
+        *) die "give an absolute path or one starting with ~/" ;;
+      esac
+      pc_new="$(mktemp -d "$dossier/,policy.XXXXXX")"
+      trap 'rm -rf "$pc_new"' EXIT
+      cp -p "$pc_dir"/* "$pc_new/"
+      pc_np="$pc_new/nono-profile.json"
+      [ -e "$pc_np" ] || policy_nono_starter > "$pc_np"
+      if [ "$1" = allow-read ]; then
+        jq --arg p "$pc_path" '
+            .filesystem //= {}
+          | .filesystem.read //= []
+          | if (.filesystem.read | type) != "array" then error("filesystem.read must be a list")
+            elif (.filesystem.read | index($p)) then .
+            else .filesystem.read += [$p] end' \
+          "$pc_np" > "$pc_np.new" ||
+          die "can't merge the read grant; is nono-profile.json's filesystem.read a list?"
+      else
+        jq --arg p "$pc_path" '
+            if (.filesystem.read // null) == null then .
+            elif (.filesystem.read | type) != "array" then error("filesystem.read must be a list")
+            else .filesystem.read |= map(select(. != $p)) end' \
+          "$pc_np" > "$pc_np.new" ||
+          die "can't merge the read grant; is nono-profile.json's filesystem.read a list?"
+      fi
+      if [ -e "$pc_dir/nono-profile.json" ] && cmp -s "$pc_np.new" "$pc_dir/nono-profile.json"; then
+        say "nono-profile.json is unchanged."
+        return
+      fi
+      mv "$pc_np.new" "$pc_np"
+      read_policy "$pc_new" || die "not changing nono-profile.json (see above)."
+      mv "$pc_np" "$pc_dir/nono-profile.json"
+      if [ "$1" = allow-read ]; then
+        case "$pc_path" in "~"/*) pc_abs="${HOME%/}/${pc_path#"~/"}" ;; *) pc_abs="$pc_path" ;; esac
+        if [ ! -e "$pc_abs" ]; then
+          say "NOTE: $pc_abs doesn't exist yet; nothing there is readable until it does."
+        else
+          # shellcheck disable=SC2012 # A human-facing note; ls -A lists
+          # short names portably, find's name formatting does not.
+          pc_ls="$(ls -A "$pc_abs" 2> /dev/null | head -5 | tr '\n' ' ')"
+          say "NOTE: the compartment now reads $pc_abs; check it holds no credentials you don't want read. Under it: ${pc_ls:-(nothing)}"
+        fi
+      fi
+      pc_reads="$(jq -r '(.filesystem.read // []) | join(" ")' "$pc_dir/nono-profile.json")"
+      say "nono-profile.json's read list now holds: ${pc_reads:-(nothing)} (takes effect at the next launch; see compart policy help)."
+      return
+      ;;
+  esac
   [ -f "$lib/policy/$2" ] || die "$2 isn't a policy file (see compart policy help)."
   [ "$1 $2" != "add extends" ] || nono profile show "$3" > /dev/null 2>&1 ||
     die "nono has no profile $3 (see nono profile list)."

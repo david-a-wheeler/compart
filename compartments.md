@@ -581,6 +581,8 @@ compart policy remove env PGHOST            # remove a port, or a variable by na
 compart policy set approvals none           # "YOLO" here; "ask" undoes it
 compart policy set clipboard-out no         # programs in the compartment can't set your clipboard
 compart policy remove extends compart-read-most-sites # only the allowlist; "add" undoes it
+compart policy allow-read ~/share/ruby-advisory-db   # agents read a directory of your choice
+compart policy template                # a starter nono-profile.json for other grants
 compart policy help                         # explain these
 ```
 
@@ -591,6 +593,15 @@ launch, and `compart check` checks them too; a bad line stops the
 launch. Changes take effect at the next launch: a running session
 keeps what it started with. `clipboard-out` and `clipboard-in` are the
 exception: they apply at once (see "The clipboard").
+
+Three verbs work on `nono-profile.json` for you: `compart policy
+allow-read PATH` and `compart policy disallow-read PATH` add or remove
+a path from its `filesystem.read` list, and `compart policy template`
+writes a starter when there isn't one. A read is the one nono grant
+with a one-line shape, so it gets a verb; writes, hosts, and ports stay
+yours to edit in that file. The verbs check as a launch would, like the
+files, and `allow-read` says what's under the path so you can check it
+holds no credentials you don't want read.
 
 | File | Format | Lets agents |
 | --- | --- | --- |

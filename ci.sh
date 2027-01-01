@@ -723,6 +723,35 @@ pol add env PGHOST=localhost 2> /dev/null && pol add env PGHOST=127.0.0.1 2> /de
 [ "$(grep -v '^#' "$d1/policy/env")" = PGHOST=127.0.0.1 ] || failed "compart policy add env: a name's new value replaces its old"
 pol add env NONO_X=1 > /dev/null 2>&1 && failed "compart policy added NONO_X to env"
 pol add nono-profile.json x > /dev/null 2>&1 && failed "compart policy added to nono-profile.json"
+# compart policy allow-read, disallow-read, and template: they work on
+# nono-profile.json's read list, check as a launch would, and say what
+# a grant sits on.
+mkdir -p "$fh/.local/share/ruby-advisory-db"
+pol allow-read '~/.local/share/ruby-advisory-db' 2>&1 | grep -q "takes effect" ||
+  failed "compart policy allow-read"
+[ "$(jq -r '.filesystem.read[0]' "$d1/policy/nono-profile.json")" = '~/.local/share/ruby-advisory-db' ] ||
+  failed "compart policy allow-read: file"
+pol allow-read '~/.local/share/ruby-advisory-db' 2>&1 | grep -q "unchanged" ||
+  failed "compart policy allow-read, again"
+pol allow-read "relative/path" 2>&1 | grep -q "absolute" ||
+  failed "compart policy allow-read took a relative path"
+pol disallow-read '~/.local/share/ruby-advisory-db' 2>&1 | grep -q "takes effect" ||
+  failed "compart policy disallow-read"
+[ "$(jq -r '(.filesystem.read // []) | length' "$d1/policy/nono-profile.json")" = 0 ] ||
+  failed "compart policy disallow-read: file"
+pol disallow-read '~/.local/share/ruby-advisory-db' 2>&1 | grep -q "unchanged" ||
+  failed "compart policy disallow-read, again"
+pol allow-read "$fh/no-such-dir" 2>&1 | grep -q "doesn't exist" ||
+  failed "compart policy allow-read: missing-path note"
+pol disallow-read "$fh/no-such-dir" > /dev/null 2>&1 || failed "compart policy disallow-read: cleanup"
+rm "$d1/policy/nono-profile.json"
+pol template 2>&1 | grep -q "wrote" || failed "compart policy template"
+pol template 2>&1 | grep -q "exists" || failed "compart policy template overwrote"
+[ "$(jq -r '.filesystem.read | length' "$d1/policy/nono-profile.json")" = 0 ] ||
+  failed "compart policy template: starter"
+pol allow-read '~/.local/share/ruby-advisory-db' > /dev/null 2>&1 ||
+  failed "compart policy allow-read on a template file"
+rm "$d1/policy/nono-profile.json"
 pol set approvals none > /dev/null 2>&1 || failed "compart policy set approvals none"
 [ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy set approvals: file"
 pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals maybe"
